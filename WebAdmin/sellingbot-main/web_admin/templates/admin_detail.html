@@ -1,0 +1,456 @@
+{% extends "base.html" %}
+{% block title %}Manage admin{% endblock %}
+{% block content %}
+{% set replacement_summary = stats.replacement_summary if stats else {} %}
+<div class="page-header admin-detail-header">
+  <div>
+    <a class="small-button admin-back-link" href="{{ url_for('admins_panel') }}">← Back to Admins</a>
+    <h1>Manage {{ account.username }}</h1>
+    <p>{{ admin_role_labels.get(account.role, account.role) }} account details and permissions.</p>
+  </div>
+</div>
+
+<section class="panel">
+  <h2>Account details</h2>
+  <div class="detail-grid admin-detail-grid">
+    <div><span>Username</span><strong>{{ account.username }}</strong></div>
+    <div><span>Role</span><strong>{{ admin_role_labels.get(account.role, account.role) }}</strong></div>
+    <div><span>Created</span><strong>{{ fmt_dt(account.created_at) }}</strong></div>
+  </div>
+  <p class="muted">{{ admin_role_descriptions.get(account.role, '') }}</p>
+  <form method="post" action="{{ url_for('update_admin_account_credentials', account_id=account.id) }}" class="form-grid admin-credentials-form" data-account-credentials-form data-account-username="{{ account.username|e }}" data-account-role="{{ admin_role_labels.get(account.role, account.role)|e }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Username
+      <input name="admin_username" value="{{ account.username }}" required autocomplete="off">
+    </label>
+    <label>New password optional
+      <input name="admin_password" type="password" autocomplete="new-password" placeholder="Leave blank to keep current password">
+    </label>
+    <button class="secondary-button" type="submit">Update login</button>
+  </form>
+</section>
+
+{% if account.role == 'stock_manager' %}
+<section class="grid cards stock-manager-summary-cards">
+  <div class="card"><span>Total stock submitted</span><strong>{{ summary.total_added }}</strong><small>Normal stock uploads only. Replacement uploads are excluded.</small></div>
+  <div class="card replacement-due-card"><span>Pending replacements</span><strong>{{ summary.pending_replacement_count }}</strong><small>Replacement stock this manager still needs to submit.</small></div>
+  <div class="card"><span>Current stock</span><strong>{{ summary.current_stock }}</strong><small>Unsold stock still available from this manager.</small></div>
+  <div class="card"><span>Sold stock</span><strong>{{ summary.sold_stock }}</strong><small>Delivered, non-revoked order items added by this manager.</small></div>
+  <div class="card"><span>Removed / cleared</span><strong>{{ summary.removed_stock }}</strong><small>Stock removed from live inventory before sale.</small></div>
+  <div class="card"><span>Other / legacy</span><strong>{{ summary.other_legacy_stock }}</strong><small>Old or untracked stock gap, including legacy records before full item tracking.</small></div>
+  <div class="card"><span>Lifetime earnings</span><strong>{{ money_usdt(summary.manager_earning_usdt) }}</strong><small>Stock added × earning rate.</small></div>
+  <div class="card payout-due-card"><span>Payout due</span><strong>{{ money_usdt(summary.payable_due_usdt) }}</strong><small>{% if summary.pending_payment_request %}Request pending{% else %}No pending request{% endif %}</small></div>
+</section>
+
+<section class="panel assigned-products-panel">
+  <div class="toolbar">
+    <div>
+      <h2>Assigned products</h2>
+      <p class="muted">Choose which products this stock manager can view and add/remove stock for.</p>
+    </div>
+    <span class="badge">{{ (account.assigned_products or [])|length }} assigned</span>
+  </div>
+
+  {% if all_products %}
+  <form method="post" action="{{ url_for('assign_stock_manager_products', account_id=account.id) }}" class="assigned-products-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% set assigned_names = account.assigned_products or [] %}
+    <div class="assigned-product-options">
+      {% for product in all_products %}
+        {% set product_name = product.name or '' %}
+        <label class="assigned-product-option" title="{{ product_name }}">
+          <input type="checkbox" name="assigned_products" value="{{ product_name }}" {% if product_name in assigned_names %}checked{% endif %}>
+          <span>{{ product_name }}</span>
+        </label>
+      {% endfor %}
+    </div>
+    <div class="assigned-products-actions">
+      <button class="success" type="submit">Save assigned products</button>
+      <span class="muted">Unchecked products will be hidden from this stock manager.</span>
+    </div>
+  </form>
+  {% else %}
+    <p class="muted">No products exist yet. Create products first, then assign them to this stock manager.</p>
+  {% endif %}
+</section>
+
+<section class="panel manual-replacement-due-panel">
+  <div class="toolbar">
+    <div>
+      <h2>Add manual replacement due</h2>
+      <p class="muted">Owner can add replacement quantity directly to this stock manager dashboard.</p>
+    </div>
+  </div>
+  {% if all_products %}
+  <form method="post" action="{{ url_for('add_owner_manual_replacement_due', account_id=account.id) }}" class="form-grid manual-replacement-due-form" data-manual-replacement-due-form data-manager-username="{{ account.username|e }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Product
+      <select name="product_name" required>
+        {% for product in all_products %}
+          <option value="{{ product.name }}">{{ product.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Replacements needed
+      <input name="quantity" type="number" min="1" max="500" step="1" value="1" required>
+    </label>
+    <label>Owner note optional
+      <input name="note" placeholder="Reason / batch note">
+    </label>
+    <button class="success" type="submit">Add replacement due</button>
+  </form>
+  {% else %}
+    <p class="muted">Create a product first, then you can assign manual replacement due.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="toolbar">
+    <div>
+      <h2>Pending replacements</h2>
+      <p class="muted">Replacement stock this manager still needs to submit.</p>
+    </div>
+    {% if summary.pending_replacement_count %}<span class="badge warning">{{ summary.pending_replacement_count }} pending</span>{% endif %}
+  </div>
+  {% if replacement_summary.pending_by_product %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Product</th><th class="status-col">Needed</th><th>Reports / manual due</th></tr></thead>
+      <tbody>
+      {% for row in replacement_summary.pending_by_product %}
+        <tr>
+          <td><strong>{{ row.product_name }}</strong></td>
+          <td class="center-cell"><span class="badge warning compact-badge">{{ row.count }}</span></td>
+          <td>
+            {% for report_id in row.report_ids %}
+              <a class="small-button" href="{{ url_for('replacement_detail', report_id=report_id) }}">{{ report_id }}</a>
+            {% endfor %}
+            {% for due_id in row.manual_due_ids %}
+              <span class="badge compact-badge">{{ due_id }}</span>
+            {% endfor %}
+            {% if not row.report_ids and not row.manual_due_ids %}
+              <span class="muted">Owner manual due</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">No pending replacement stock is due from this manager.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="toolbar">
+    <div>
+      <h2>Payout details</h2>
+      <p class="muted">Clear due only after you have paid this stock manager.</p>
+    </div>
+    {% if summary.pending_payment_request %}<span class="badge warning">Request pending</span>{% endif %}
+  </div>
+  <div class="payout-grid payout-grid-centered">
+    <div class="payment-details-box">
+      <strong>Saved payment method: {{ payment_method_label or 'Not saved' }}</strong>
+      {% if payment_details_text %}
+        <pre>{{ payment_details_text }}</pre>
+      {% else %}
+        <p class="muted">No complete payment details saved by this stock manager.</p>
+      {% endif %}
+    </div>
+    <div class="payout-request-box payout-request-box-centered">
+      <div>
+        <h3>Clear payout due</h3>
+        <p>{% if summary.pending_payment_request %}Requested payout amount{% else %}Current payout due{% endif %}: <strong>{{ money_usdt(summary.clearable_payout_usdt) }}</strong></p>
+        {% if summary.pending_payment_request and summary.payable_due_usdt > summary.clearable_payout_usdt %}
+          <p class="muted">Newer unpaid earnings after this request will stay due: {{ money_usdt(summary.payable_due_usdt - summary.clearable_payout_usdt) }}.</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('clear_stock_manager_payout', account_id=account.id) }}" class="clear-payout-form detail-clear-payout-form" data-clear-payout-form data-payout-admin="{{ account.username|e }}" data-payout-amount="{{ money_usdt(summary.clearable_payout_usdt)|e }}" data-payout-method="{{ payment_method_label|e }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Owner note optional
+            <input name="note" placeholder="Transaction ID / paid via / notes">
+          </label>
+          <button class="success" type="submit" {% if summary.clearable_payout_usdt <= 0 %}disabled{% endif %}>Clear paid request</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="toolbar">
+    <div>
+      <h2>Product stock summary</h2>
+      <p class="muted">Breakdown: submitted = current + sold + removed/cleared + other/legacy.</p>
+    </div>
+  </div>
+  {% if stats.products %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Product</th><th>Added</th><th>Current</th><th>Sold</th><th>Removed</th><th>Other / legacy</th><th>Earning rate</th><th>Earnings</th><th>Last activity</th></tr></thead>
+      <tbody>
+      {% for row in stats.products %}
+        <tr>
+          <td><strong>{{ row.product_name }}</strong></td>
+          <td>{{ row.added }}</td>
+          <td>{{ row.current }}</td>
+          <td>{{ row.sold }}</td>
+          <td>{{ row.removed }}</td>
+          <td>{{ row.other_legacy }}</td>
+          <td>{{ money_usdt(row.configured_manager_rate_usdt) }}</td>
+          <td>{{ money_usdt(row.manager_earning_usdt) }}</td>
+          <td>{{ fmt_dt(row.last_activity_at) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">No stock activity for assigned products yet.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Payout request history</h2>
+  {% if payout_requests %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Amount</th><th>Method</th><th class="status-col">Status</th><th>Requested</th><th>Paid at</th><th>Paid by</th><th>Note</th></tr></thead>
+      <tbody>
+      {% for req in payout_requests %}
+        <tr>
+          <td>{{ money_usdt(req.amount_usdt) }}</td>
+          <td>{{ req.payment_method_label or stock_manager_payment_method_label(req.payment_method) }}</td>
+          <td class="center-cell status-cell"><span class="badge {{ 'success' if req.status == 'paid' else 'warning' }}">{{ (req.status or 'pending')|title }}</span></td>
+          <td>{{ fmt_dt(req.requested_at) }}</td>
+          <td>{{ fmt_dt(req.paid_at) if req.paid_at else '—' }}</td>
+          <td>{{ req.paid_by_label or '—' }}</td>
+          <td><pre class="compact-pre">{{ req.note_label or req.note or '—' }}</pre></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">No payout requests from this stock manager yet.</p>
+  {% endif %}
+</section>
+
+<div id="account-credentials-confirm-modal" class="action-confirm-shell" hidden>
+  <div class="action-confirm-backdrop" data-close-account-credentials-confirm></div>
+  <div class="action-confirm-panel" role="dialog" aria-modal="true" aria-labelledby="account-credentials-confirm-title">
+    <h3 id="account-credentials-confirm-title">Update admin login?</h3>
+    <p class="muted">This changes the WebAdmin login for this account. Existing stock-manager history stays attached if the username changes.</p>
+    <div class="action-confirm-summary">
+      <div><span>Account</span><strong id="account-credentials-confirm-admin">-</strong></div>
+      <div><span>Role</span><strong id="account-credentials-confirm-role">-</strong></div>
+      <div><span>New username</span><strong id="account-credentials-confirm-username">-</strong></div>
+      <div><span>Password</span><strong id="account-credentials-confirm-password">-</strong></div>
+    </div>
+    <div class="action-confirm-buttons">
+      <button type="button" class="secondary-button" data-close-account-credentials-confirm>Cancel</button>
+      <button type="button" class="action-button success" id="account-credentials-confirm-submit">Update login</button>
+    </div>
+  </div>
+</div>
+
+<div id="manual-replacement-due-confirm-modal" class="action-confirm-shell" hidden>
+  <div class="action-confirm-backdrop" data-close-manual-replacement-due-confirm></div>
+  <div class="action-confirm-panel" role="dialog" aria-modal="true" aria-labelledby="manual-replacement-due-confirm-title">
+    <h3 id="manual-replacement-due-confirm-title">Add manual replacement due?</h3>
+    <p class="muted">This adds pending replacement obligation(s) to the stock manager dashboard. It does not add stock.</p>
+    <div class="action-confirm-summary">
+      <div><span>Stock manager</span><strong id="manual-replacement-due-confirm-admin">-</strong></div>
+      <div><span>Product</span><strong id="manual-replacement-due-confirm-product">-</strong></div>
+      <div><span>Quantity</span><strong id="manual-replacement-due-confirm-quantity">-</strong></div>
+      <div><span>Note</span><strong id="manual-replacement-due-confirm-note">-</strong></div>
+    </div>
+    <div class="action-confirm-buttons">
+      <button type="button" class="secondary-button" data-close-manual-replacement-due-confirm>Cancel</button>
+      <button type="button" class="action-button success" id="manual-replacement-due-confirm-submit">Add due</button>
+    </div>
+  </div>
+</div>
+
+<div id="clear-payout-confirm-modal" class="action-confirm-shell" hidden>
+  <div class="action-confirm-backdrop" data-close-clear-payout-confirm></div>
+  <div class="action-confirm-panel" role="dialog" aria-modal="true" aria-labelledby="clear-payout-confirm-title">
+    <h3 id="clear-payout-confirm-title">Clear payout due?</h3>
+    <p class="muted">Confirm only after you have paid this stock manager. This saves the paid amount in payout request history. Any newer earnings added after the request stay due.</p>
+    <div class="action-confirm-summary">
+      <div><span>Stock manager</span><strong id="clear-payout-confirm-admin">-</strong></div>
+      <div><span>Amount</span><strong id="clear-payout-confirm-amount">-</strong></div>
+      <div><span>Payment method</span><strong id="clear-payout-confirm-method">-</strong></div>
+      <div><span>Owner note</span><strong id="clear-payout-confirm-note">-</strong></div>
+    </div>
+    <div class="action-confirm-buttons">
+      <button type="button" class="secondary-button" data-close-clear-payout-confirm>Cancel</button>
+      <button type="button" class="action-button success" id="clear-payout-confirm-submit">Yes, mark paid</button>
+    </div>
+  </div>
+</div>
+{% else %}
+<section class="panel">
+  <h2>Role access</h2>
+  <p class="muted">This role has no stock-manager payout details.</p>
+  <div class="role-help-card">
+    <strong>{{ admin_role_labels.get(account.role, account.role) }}</strong>
+    <small>{{ admin_role_descriptions.get(account.role, '') }}</small>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let pendingCredentialsForm = null;
+  let pendingManualDueForm = null;
+  let pendingClearPayoutForm = null;
+  const credentialsModal = document.getElementById('account-credentials-confirm-modal');
+  const manualDueModal = document.getElementById('manual-replacement-due-confirm-modal');
+  const clearPayoutModal = document.getElementById('clear-payout-confirm-modal');
+
+  function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value || '-';
+  }
+
+  function closeCredentialsConfirm() {
+    if (credentialsModal) credentialsModal.hidden = true;
+    pendingCredentialsForm = null;
+    document.body.classList.remove('modal-open');
+  }
+
+  function openCredentialsConfirm(form) {
+    if (!credentialsModal) return false;
+    pendingCredentialsForm = form;
+    const usernameInput = form.querySelector('input[name="admin_username"]');
+    const passwordInput = form.querySelector('input[name="admin_password"]');
+    setText('account-credentials-confirm-admin', form.dataset.accountUsername);
+    setText('account-credentials-confirm-role', form.dataset.accountRole);
+    setText('account-credentials-confirm-username', usernameInput && usernameInput.value.trim() ? usernameInput.value.trim() : '-');
+    setText('account-credentials-confirm-password', passwordInput && passwordInput.value.trim() ? 'Will be changed' : 'No change');
+    credentialsModal.hidden = false;
+    document.body.classList.add('modal-open');
+    return true;
+  }
+
+  function closeManualDueConfirm() {
+    if (manualDueModal) manualDueModal.hidden = true;
+    pendingManualDueForm = null;
+    document.body.classList.remove('modal-open');
+  }
+
+  function openManualDueConfirm(form) {
+    if (!manualDueModal) return false;
+    pendingManualDueForm = form;
+    const productInput = form.querySelector('select[name="product_name"]');
+    const quantityInput = form.querySelector('input[name="quantity"]');
+    const noteInput = form.querySelector('input[name="note"]');
+    setText('manual-replacement-due-confirm-admin', form.dataset.managerUsername);
+    setText('manual-replacement-due-confirm-product', productInput && productInput.value ? productInput.value : '-');
+    setText('manual-replacement-due-confirm-quantity', quantityInput && quantityInput.value ? quantityInput.value : '-');
+    setText('manual-replacement-due-confirm-note', noteInput && noteInput.value.trim() ? noteInput.value.trim() : 'No note');
+    manualDueModal.hidden = false;
+    document.body.classList.add('modal-open');
+    return true;
+  }
+
+  function closeClearPayoutConfirm() {
+    if (clearPayoutModal) clearPayoutModal.hidden = true;
+    pendingClearPayoutForm = null;
+    document.body.classList.remove('modal-open');
+  }
+
+  function openClearPayoutConfirm(form) {
+    if (!clearPayoutModal) return false;
+    pendingClearPayoutForm = form;
+    const noteInput = form.querySelector('input[name="note"]');
+    setText('clear-payout-confirm-admin', form.dataset.payoutAdmin);
+    setText('clear-payout-confirm-amount', form.dataset.payoutAmount);
+    setText('clear-payout-confirm-method', form.dataset.payoutMethod);
+    setText('clear-payout-confirm-note', noteInput && noteInput.value.trim() ? noteInput.value.trim() : 'No note');
+    clearPayoutModal.hidden = false;
+    document.body.classList.add('modal-open');
+    return true;
+  }
+
+  document.addEventListener('submit', (event) => {
+    const credentialsForm = event.target.closest && event.target.closest('[data-account-credentials-form]');
+    if (credentialsForm && credentialsForm.dataset.confirmed !== '1') {
+      event.preventDefault();
+      if (!openCredentialsConfirm(credentialsForm)) {
+        credentialsForm.dataset.confirmed = '1';
+        credentialsForm.submit();
+      }
+      return;
+    }
+
+    const manualDueForm = event.target.closest && event.target.closest('[data-manual-replacement-due-form]');
+    if (manualDueForm && manualDueForm.dataset.confirmed !== '1') {
+      event.preventDefault();
+      if (!openManualDueConfirm(manualDueForm)) {
+        manualDueForm.dataset.confirmed = '1';
+        manualDueForm.submit();
+      }
+      return;
+    }
+
+    const clearPayoutForm = event.target.closest && event.target.closest('[data-clear-payout-form]');
+    if (clearPayoutForm && clearPayoutForm.dataset.confirmed !== '1') {
+      event.preventDefault();
+      if (!openClearPayoutConfirm(clearPayoutForm)) {
+        clearPayoutForm.dataset.confirmed = '1';
+        clearPayoutForm.submit();
+      }
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (event.target.hasAttribute('data-close-account-credentials-confirm')) {
+      closeCredentialsConfirm();
+      return;
+    }
+    if (event.target.closest && event.target.closest('#account-credentials-confirm-submit') && pendingCredentialsForm) {
+      const form = pendingCredentialsForm;
+      form.dataset.confirmed = '1';
+      closeCredentialsConfirm();
+      form.submit();
+      return;
+    }
+
+    if (event.target.hasAttribute('data-close-manual-replacement-due-confirm')) {
+      closeManualDueConfirm();
+      return;
+    }
+    if (event.target.closest && event.target.closest('#manual-replacement-due-confirm-submit') && pendingManualDueForm) {
+      const form = pendingManualDueForm;
+      form.dataset.confirmed = '1';
+      closeManualDueConfirm();
+      form.submit();
+      return;
+    }
+
+    if (event.target.hasAttribute('data-close-clear-payout-confirm')) {
+      closeClearPayoutConfirm();
+      return;
+    }
+    if (event.target.closest && event.target.closest('#clear-payout-confirm-submit') && pendingClearPayoutForm) {
+      const form = pendingClearPayoutForm;
+      form.dataset.confirmed = '1';
+      closeClearPayoutConfirm();
+      form.submit();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (credentialsModal && !credentialsModal.hidden) closeCredentialsConfirm();
+    if (manualDueModal && !manualDueModal.hidden) closeManualDueConfirm();
+    if (clearPayoutModal && !clearPayoutModal.hidden) closeClearPayoutConfirm();
+  });
+})();
+</script>
+{% endblock %}

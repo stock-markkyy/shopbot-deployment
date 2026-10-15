@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Order {{ order.order_id }}{% endblock %}
+{% block content %}
+{% set delivery_revoked = order.get('delivery_revoked') %}
+{% set display_status = 'revoked' if delivery_revoked else order.status %}
+<div class="page-header">
+  <div><h1>Order {{ order.order_id }}</h1><p><span class="{{ status_badge_class(display_status) }}">{{ status_label(display_status) }}</span> · {{ fmt_dt(order.created_at) }}</p></div>
+  {% if order.status == 'delivered' and order.get('items') %}
+  <div class="toolbar-actions">
+    {% if not delivery_revoked %}
+    <form method="post" action="{{ url_for('resend_order', order_id=order.order_id) }}" class="inline-form" data-confirm-order-action data-order-action="resend" data-order-ref="{{ order.order_id }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="primary" type="submit">Resend product to user</button>
+    </form>
+    <form method="post" action="{{ url_for('revoke_order_delivery', order_id=order.order_id) }}" class="inline-form" data-confirm-order-action data-order-action="revoke" data-order-ref="{{ order.order_id }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <button class="danger" type="submit">Delete from Telegram / Revoke</button>
+    </form>
+    {% else %}
+    <span class="status-badge status-red">Delivery revoked</span>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if order.telegram_delivery_status %}
+<section class="panel"><h2>Telegram delivery</h2><p>Status: <strong>{{ order.telegram_delivery_status }}</strong>. Check Delivery queue for progress or errors.</p>{% if order.telegram_delivery_error %}<p>{{ order.telegram_delivery_error }}</p>{% endif %}</section>
+{% endif %}
+{% if order.stock_reservation_enabled %}
+<section class="panel"><h2>Stock reservation</h2>
+  {% if order.stock_reservation_released_at %}<p>Reservation finished: {{ fmt_dt(order.stock_reservation_released_at) }}.</p>
+  {% else %}<p>Reserved local units: <strong>{{ order.stock_reserved_quantity or 0 }}</strong>.</p>
+    {% if order.stock_reservation_protected %}<p>Payment processing / paid reservation. An expired clock alone will not release it. If processing was interrupted, check the wallet and payment records before resolving the order.</p>
+    {% else %}<p>Unpaid checkout deadline: {{ fmt_dt(order.stock_reservation_expires_at) }}. Submitted payment proof stays reserved for admin review.</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% if order.api_purchase %}
+<section class="panel">
+  <h2>API purchase</h2>
+  <p>Uses the customer's main USDT wallet. Processing stage: {{ order.api_stage or 'complete' }}.</p>
+  {% if order.api_client_order_id %}<p>Client order ID: <code>{{ order.api_client_order_id }}</code></p>{% endif %}
+  {% if order.api_error_code %}
+  <p><strong>Failure reason:</strong> {{ order.api_error_message }} (<code>{{ order.api_error_code }}</code>).</p>
+  {% if order.failed_at %}<p>Failed at: {{ fmt_dt(order.failed_at) }}</p>{% endif %}
+  {% if order.api_error_code == 'insufficient_balance' %}<p>No funds were deducted and no products were delivered. Available at rejection: {{ order.api_error_response.balance }} USDT; required: {{ order.api_error_response.requiredBalance }} USDT; shortfall: {{ order.api_error_response.shortfall }} USDT. This is a final failed attempt. After topping up, submit a new client_order_id.</p>{% endif %}
+  {% endif %}
+  <p>Telegram receipt: <strong>{{ order.api_receipt_status or 'Not queued' }}</strong></p>
+  {% if order.api_receipt_error %}<p class="muted">{{ order.api_receipt_error }}</p>{% endif %}
+  {% if order.supplier_outcome_uncertain %}<p>Supplier response was uncertain. Check Vendor APIs logs and the supplier order before placing another purchase.</p>{% endif %}
+  {% if order.status == 'api_processing' %}<p>This interrupted API order requires review. Check its wallet debit marker and supplier logs before refunding or delivering it.</p>{% endif %}
+  {% if current_admin_role == 'owner' and order.status == 'delivered' and order.api_receipt_status == 'failed' %}
+  <form method="post" action="{{ url_for('retry_api_receipt', order_id=order.order_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Retry Telegram receipt</button></form>
+  {% endif %}
+</section>
+{% endif %}
+{% if delivery_revoked %}
+<section class="panel revoked-delivery-panel">
+  <h2>Delivery revoked</h2>
+  <p class="muted">This order is blocked from /getorder refetch. It is kept in history so duplicate stock protection still knows these items were exposed.</p>
+  <div class="detail-grid compact-detail-grid">
+    <div><span>Revoked at</span><strong>{{ fmt_dt(order.delivery_revoked_at) }}</strong></div>
+    <div><span>Revoked by</span><strong>{{ order.delivery_revoked_by or 'Admin' }}</strong></div>
+    <div><span>Telegram deleted</span><strong>{{ order.delivery_telegram_deleted_count or 0 }} message(s)</strong></div>
+  </div>
+  {% if order.get('delivery_transferred_to_order_id') %}
+    <div class="transfer-complete-box">
+      <div>
+        <h3>Transferred</h3>
+        <p class="muted">This revoked stock was already sent to the corrected user.</p>
+      </div>
+      <div class="transfer-complete-links">
+        <span>Correct user: <strong>{% if order.get('delivery_transferred_to_user_id') %}<a href="{{ url_for('user_detail', user_id=order.get('delivery_transferred_to_user_id')) }}">{{ telegram_user_label(order.get('delivery_transferred_to_user_id'), order.get('delivery_transferred_to_username')) }}</a>{% else %}—{% endif %}</strong></span>
+        <span>New order: <strong><a href="{{ url_for('order_detail', order_id=order.get('delivery_transferred_to_order_id')) }}">{{ order.get('delivery_transferred_to_order_id') }}</a></strong></span>
+      </div>
+    </div>
+  {% elif order.get('delivery_returned_to_stock') %}
+    <div class="transfer-complete-box">
+      <div>
+        <h3>Added back to stock</h3>
+        <p class="muted">This revoked stock was returned to current stock and can no longer be transferred.</p>
+      </div>
+      <div class="transfer-complete-links">
+        <span>Returned at: <strong>{{ fmt_dt(order.get('delivery_returned_to_stock_at')) }}</strong></span>
+        <span>Returned by: <strong>{{ order.get('delivery_returned_to_stock_by') or 'Admin' }}</strong></span>
+        <span>Items: <strong>{{ order.get('delivery_returned_to_stock_count') or 0 }}</strong></span>
+      </div>
+    </div>
+  {% else %}
+    <div class="revoked-delivery-actions">
+      <form id="transfer-revoked-order-form" method="post" action="{{ url_for('transfer_revoked_order', order_id=order.order_id) }}" class="transfer-delivery-form" data-confirm-order-action data-order-action="transfer" data-order-ref="{{ order.order_id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Correct user ID or @username
+          <input name="target_user_id" placeholder="123456789 or @username" required>
+        </label>
+        <label>
+          Transfer note (optional)
+          <input name="transfer_note" maxlength="1000" placeholder="Sent to wrong user by mistake">
+        </label>
+      </form>
+      <div class="revoked-delivery-button-row">
+        <button class="primary" type="submit" form="transfer-revoked-order-form">Transfer revoked stock</button>
+        <form method="post" action="{{ url_for('return_revoked_order_to_stock', order_id=order.order_id) }}" class="return-revoked-stock-form" data-confirm-order-action data-order-action="return_stock" data-order-ref="{{ order.order_id }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="secondary-button" type="submit">Add back to stock</button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+</section>
+{% endif %}
+<section class="panel detail-grid">
+  {% if show_order_user_identity %}<div><span>User</span><strong><a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a></strong></div>{% endif %}
+  <div><span>Product</span><strong>{{ order.product_name }} × {{ order.quantity }}</strong></div>
+  <div><span>Payment</span><strong>{{ method_label(order.payment_method) }}</strong></div>
+  <div><span>Amount</span><strong class="money-text">{{ order_amount_text(order) }}</strong></div>
+  <div><span>Created</span><strong>{{ fmt_dt(order.created_at) }}</strong></div>
+  <div><span>Delivered</span><strong>{{ fmt_dt(order.delivered_at) }}</strong></div>
+</section>
+{% if order.status == 'pending_stock' and current_admin_role in ['owner','orders_manager'] %}
+<section class="panel" id="cancel-pending-stock">
+  <h2>Cancel pending-stock order</h2>
+  <p class="muted">Use this when stock will not be available, customer requested cancellation, or the order was created by mistake. Choose exactly which refund options the user should receive.</p>
+  <form method="post" action="{{ url_for('cancel_pending_stock_order', order_id=order.order_id) }}" class="stack-form" data-confirm-order-action data-order-action="cancel_pending_stock" data-order-ref="{{ order.order_id }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Cancel reason
+      <select name="cancel_mode" required>
+        <option value="no_stock">No stock available / will not restock</option>
+        <option value="customer_request">Customer requested cancellation</option>
+        <option value="created_by_mistake">Created by mistake</option>
+        <option value="other">Other</option>
+      </select>
+    </label>
+    <div class="form-check-grid refund-option-grid">
+      <label class="check-card refund-option-card">
+        <input type="checkbox" name="offer_wallet_credit" value="1" {% if not order.admin_created_order and order.payment_method not in ['admin_created_order','admin_stock','replacement','admin','manual'] %}checked{% endif %}>
+        <span>
+          <strong>Show “Add to wallet” button</strong>
+          <small>User can add the refundable amount to their bot wallet automatically.</small>
+        </span>
+      </label>
+      <label class="check-card refund-option-card">
+        <input type="checkbox" name="offer_refund_request" value="1" {% if not order.admin_created_order and order.payment_method not in ['admin_created_order','admin_stock','replacement','admin','manual'] %}checked{% endif %}>
+        <span>
+          <strong>Show “Request refund” button</strong>
+          <small>User sends refund address/details and it appears here for admin to pay manually.</small>
+        </span>
+      </label>
+    </div>
+    <p class="muted small-text">Leave both unchecked for admin-created mistakes or orders where no refund/wallet choice should be shown.</p>
+    <label>Admin note / refund note
+      <textarea name="cancel_note" rows="3" required placeholder="Example: No stock will be available. You may add the amount to wallet or request a manual refund."></textarea>
+    </label>
+    <button type="submit" class="danger">Cancel pending order</button>
+  </form>
+</section>
+{% endif %}
+{% if order.get('pending_stock_cancelled') or order.get('refund_status') %}
+<section class="panel">
+  <h2>Cancellation / refund status</h2>
+  <div class="detail-grid compact-detail-grid">
+    <div><span>Cancelled at</span><strong>{{ fmt_dt(order.cancelled_at) }}</strong></div>
+    <div><span>Cancelled by</span><strong>{{ order.cancelled_by or '—' }}</strong></div>
+    <div><span>Reason</span><strong>{{ (order.cancel_mode or '—').replace('_', ' ').title() }}</strong></div>
+    <div><span>Refund status</span><strong><span class="{{ status_badge_class(order.refund_status) }}">{{ status_label(order.refund_status) }}</span></strong></div>
+    <div><span>Refund amount</span><strong class="money-text">{{ order_refund_amount_text(order) }}</strong></div>
+    <div><span>User options</span><strong>{% if order.refund_status == 'waiting_user_choice' %}{% if order.refund_wallet_enabled %}Wallet{% endif %}{% if order.refund_wallet_enabled and order.refund_external_enabled %} + {% endif %}{% if order.refund_external_enabled %}Refund{% endif %}{% else %}—{% endif %}</strong></div>
+  </div>
+  {% if order.cancel_note %}<p><strong>Admin note:</strong> {{ order.cancel_note }}</p>{% endif %}
+  {% if order.refund_request_details %}
+    <h3>User refund details</h3>
+    <pre class="stock-item delivered-stock-item">{{ order.refund_request_details }}</pre>
+  {% endif %}
+  {% if order.refund_status == 'refund_requested' and current_admin_role in ['owner','payment_manager','orders_manager'] %}
+    <form method="post" action="{{ url_for('mark_order_refund_paid', order_id=order.order_id) }}" class="stack-form" data-confirm-order-action data-order-action="mark_refund_paid" data-order-ref="{{ order.order_id }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Refund paid note
+        <textarea name="refund_paid_note" rows="2" placeholder="Tx hash / refund note / paid from wallet"></textarea>
+      </label>
+      <button type="submit" class="primary">Mark refund paid</button>
+    </form>
+  {% elif order.refund_status == 'wallet_credited' %}
+    <p class="success-text">This amount was automatically credited to the user's wallet at {{ fmt_dt(order.refund_wallet_credited_at) }}.</p>
+  {% elif order.refund_status == 'waiting_user_choice' %}
+    <p class="muted">Waiting for the user to choose wallet credit or external refund in the bot.</p>
+  {% elif order.refund_status == 'refund_paid' %}
+    <p class="success-text">Refund marked paid by {{ order.refund_paid_by or 'admin' }} at {{ fmt_dt(order.refund_paid_at) }}.</p>
+    {% if order.refund_paid_note %}<p><strong>Refund paid note:</strong> {{ order.refund_paid_note }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% if order.admin_stock_delivery and order.admin_stock_note %}
+<section class="panel">
+  <h2>Admin note sent with order</h2>
+  <p>{{ order.admin_stock_note }}</p>
+</section>
+{% endif %}
+{% if (order.admin_created_order or order.payment_method == "admin_created_order") and order.admin_created_order_note %}
+<section class="panel">
+  <h2>Admin-created order note</h2>
+  <p>{{ order.admin_created_order_note }}</p>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>Delivered items</h2>
+  {% set delivered_items = order.get("items", []) %}
+  {% if delivered_items %}
+    <div class="delivered-items-grid">
+      {% for item in delivered_items %}
+        <pre class="stock-item delivered-stock-item">{{ item }}</pre>
+      {% endfor %}
+    </div>
+  {% else %}<p class="muted">No delivered items saved on this order.</p>{% endif %}
+</section>
+{% endblock %}

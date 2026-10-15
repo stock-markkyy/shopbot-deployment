@@ -1,0 +1,891 @@
+{% extends "base.html" %}
+{% block title %}Manage Product{% endblock %}
+{% block content %}
+{% set can_edit_details = can_access('rename_product') %}
+<div class="page-header product-manage-page-header">
+  <div>
+    <h1>Manage product</h1>
+    <p><a href="{{ url_for('products') }}">← Back to products</a></p>
+  </div>
+  {% if can_access('resend_fresh_stock_notification') %}
+  <form method="post" action="{{ url_for('resend_fresh_stock_notification', name=product.name) }}" class="manual-stock-notify-form page-stock-notify-form" data-product-danger-confirm data-confirm-title="Resend fresh stock notification?" data-confirm-action="Send notification" data-confirm-message="This will send the fresh stock notification again for this product to users. Current available stock: {{ product.available_stock or 0 }}." data-confirm-button="Send notification" data-confirm-tone="primary">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="primary" type="submit" {% if (product.available_stock or 0) <= 0 or product.enabled is sameas false %}disabled{% endif %}>Resend fresh stock notification</button>
+    <small class="muted">Current available stock: <b>{{ product.available_stock or 0 }}</b></small>
+  </form>
+  {% endif %}
+</div>
+
+<section class="panel product-manage-header">
+  <div class="product-manage-title-block">
+    {% if can_edit_details %}
+    <form method="post" action="{{ url_for('rename_product', name=product.name) }}" class="product-name-inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="sr-only" for="product-name-inline">Product name</label>
+      <input id="product-name-inline" name="name" value="{{ product.name }}" required>
+      <button class="primary" type="submit">Save</button>
+    </form>
+    <p class="muted product-name-help">Edit the product name here. Pending stock orders and users' favorites are moved automatically.</p>
+    {% else %}
+    <h2>{{ product.name }}</h2>
+    <p class="muted product-name-help">Stock manager view: product details and prices are hidden. Only stock actions are available.</p>
+    {% endif %}
+    <p><span class="date-pill">{{ fmt_dt(product.created_at) }}</span></p>
+    {% if can_access('update_product_shop_order') %}
+    <div class="product-display-controls">
+    <form method="post" action="{{ url_for('update_product_shop_order', name=product.name) }}" class="display-position-inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="product-display-position">Display position</label>
+      <input id="product-display-position" name="shop_order" type="number" min="1" max="{{ product.total_product_positions or 1 }}" step="1" value="{{ product.current_shop_position or 1 }}" required>
+      <span class="position-total">of {{ product.total_product_positions or 1 }}</span>
+      <button class="primary" type="submit">Save</button>
+    </form>
+    <form method="post" action="{{ url_for('update_product_premium_emoji', name=product.name) }}" class="product-emoji-inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="product-premium-emoji-id">Premium emoji ID</label>
+      <input id="product-premium-emoji-id" name="premium_emoji_id" value="{{ product.premium_emoji_id or '' }}" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20" autocomplete="off" placeholder="Optional emoji ID">
+      <button class="primary" type="submit">Save</button>
+      <small>Blank or premium emojis disabled: no service logo.</small>
+    </form>
+    </div>
+    {% endif %}
+  </div>
+  <div class="product-manage-side">
+    <div class="manage-stats">
+    {% if is_stock_manager_role %}
+    <div>
+      <span>Your visible stock</span>
+      {% if visible_stock_count <= 0 %}
+        <strong class="stock-number stock-zero">0</strong>
+      {% else %}
+        <strong class="stock-number stock-good">{{ visible_stock_count }}</strong>
+      {% endif %}
+    </div>
+    <div><span>Other stock</span><strong class="stock-hidden-summary">Hidden</strong></div>
+    <div><span>Access</span><strong>Stock only</strong></div>
+    {% else %}
+    <div>
+      <span>Available stock</span>
+      {% set stock_count = product.available_stock or 0 %}
+      {% if stock_count <= 0 %}
+        <strong class="stock-number stock-zero">0</strong>
+      {% elif stock_count < low_stock_threshold %}
+        <strong class="stock-number stock-low">{{ stock_count }}</strong>
+      {% else %}
+        <strong class="stock-number stock-good">{{ stock_count }}</strong>
+      {% endif %}
+    </div>
+    <div><span>Available local stock</span><strong>{{ product.total_stock or 0 }}</strong></div>
+    {% set held = namespace(count=0) %}{% for hold in (product.get('stock_reservations') or {}).values() %}{% set held.count = held.count + hold.get('items', [])|length %}{% endfor %}
+    <div><span>Reserved local stock</span><strong>{{ held.count }}</strong></div>
+    {% if product.external_supplier_stock %}<div><span>Vendor stock</span><strong>{{ product.external_supplier_stock }}</strong></div>{% endif %}
+    <div><span>Pending orders</span><strong>{{ product.pending_stock_quantity or 0 }}</strong></div>
+    {% endif %}
+  </div>
+  </div>
+</section>
+
+
+<section class="product-manage-grid">
+  {% if can_access('add_stock') %}
+  <div class="panel">
+    <h2>Add stock</h2>
+    <form method="post" action="{{ url_for('add_stock', name=product.name) }}" class="stacked-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="stock_upload_kind" value="normal">
+      <label>Stock items
+        <textarea id="normal-stock-items" name="items" rows="10" placeholder="item 1&#10;---&#10;item 2"></textarea>
+      </label>
+      <button class="success" type="submit">Add stock</button>
+    </form>
+  </div>
+  <div class="panel replacement-stock-panel">
+    <h2>Add replacement stock</h2>
+    <form method="post" action="{{ url_for('add_stock', name=product.name) }}" class="stacked-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="stock_upload_kind" value="replacement">
+      <label>Replacement stock items
+        <textarea name="items" rows="10" placeholder="replacement item 1&#10;---&#10;replacement item 2"></textarea>
+      </label>
+      <button class="success" type="submit">Add replacement stock</button>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if can_access('remove_stock') %}
+  <div class="panel">
+    <h2>Remove stock</h2>
+    <form method="post" action="{{ url_for('remove_stock', name=product.name) }}" class="stacked-form" data-product-danger-confirm data-confirm-title="Remove stock item(s)?" data-confirm-action="Remove stock" data-confirm-message="This will remove the pasted matching item(s) from this product's current stock. Copy from the Current stock section and paste here. Items not found are skipped." data-confirm-button="Remove items">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Stock item text to remove
+        <textarea name="items" rows="10" placeholder="item 1
+---
+item 2"></textarea>
+      </label>
+      <button class="danger" type="submit">Remove items</button>
+    </form>
+  </div>
+  {% endif %}
+
+
+  {% if can_access('add_stock') %}
+  <div class="panel stock-formatter-panel stock-formatter-wide">
+    <h2>Stock formatter</h2>
+    <p class="muted">Use mail format for email products, or simple codes/items for products that only need one code per item.</p>
+    <div class="stacked-form stock-formatter stock-formatter-layout" data-stock-formatter>
+      <label class="formatter-input-field"><span data-formatter-input-label>Emails, one per line</span>
+        <textarea id="formatter-items" rows="8" placeholder="user1@example.com&#10;user2@example.com&#10;user3@example.com"></textarea>
+      </label>
+      <div class="formatter-controls-field">
+        <label>Format type
+          <select id="formatter-mode">
+            <option value="mail">Mail + account pass + mail pass</option>
+            <option value="simple">Simple codes/items only</option>
+          </select>
+        </label>
+        <div class="formatter-pass-grid" data-formatter-pass-fields>
+          <label>Account pass
+            <input id="formatter-account-pass" type="text" placeholder="User@1234">
+          </label>
+          <label>Mail pass
+            <input id="formatter-mail-pass" type="text" placeholder="User@1234">
+          </label>
+        </div>
+        <div class="formatter-actions-row">
+          <button type="button" class="primary" data-generate-stock-format>Generate</button>
+          <button type="button" data-use-stock-format>Add to stock box</button>
+          <button type="button" data-copy-target="formatted-stock-output">Copy formatted stock</button>
+        </div>
+        <p class="formatter-status muted" data-stock-format-status>0 item(s) generated.</p>
+      </div>
+      <label class="formatter-preview-field">Formatted stock preview
+        <textarea id="formatted-stock-output" rows="8" readonly placeholder="Generated stock will appear here."></textarea>
+      </label>
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+{% if current_admin_role == 'owner' %}
+<section class="panel approved-stock-pool-panel approved-stock-pool-panel-v2">
+  <div class="approved-pool-hero">
+    <div class="approved-pool-heading">
+      <span class="section-eyebrow">Owner control</span>
+      <h2>Owner-approved stock pool</h2>
+      <p>Use this when stock managers should only add stock that you already approved. Start/end spaces are ignored; every other character must match.</p>
+    </div>
+    <div class="approved-pool-status {{ 'is-enabled' if product.approved_stock_restriction_enabled else 'is-disabled' }}">
+      <span>{{ 'Restriction enabled' if product.approved_stock_restriction_enabled else 'Restriction off' }}</span>
+      <strong>{{ 'Locked' if product.approved_stock_restriction_enabled else 'Open' }}</strong>
+    </div>
+  </div>
+
+  <div class="approved-pool-stats">
+    <article class="approved-pool-stat-card">
+      <span>Pool items</span>
+      <strong>{{ approved_pool_stats.total or 0 }}</strong>
+    </article>
+    <article class="approved-pool-stat-card">
+      <span>Remaining approved</span>
+      <strong>{{ approved_pool_stats.remaining or 0 }}</strong>
+    </article>
+    <article class="approved-pool-stat-card">
+      <span>Already live/used</span>
+      <strong>{{ (approved_pool_stats.current or 0) + (approved_pool_stats.sold_or_used or 0) }}</strong>
+    </article>
+  </div>
+
+  <form method="post" action="{{ url_for('update_approved_stock_pool', name=product.name) }}" class="approved-pool-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <label class="approved-pool-toggle-card">
+      <span class="approved-toggle-switch">
+        <input type="checkbox" name="restrict_stock_managers" value="1" {% if product.approved_stock_restriction_enabled %}checked{% endif %}>
+        <span></span>
+      </span>
+      <span class="approved-toggle-copy">
+        <strong>Only allow stock managers to add stock from this approved pool</strong>
+        <small>Valid matching stock is added. Wrong lines are skipped and reported to you.</small>
+      </span>
+    </label>
+
+    <div class="approved-pool-editor-grid">
+      <label class="approved-pool-editor">Approved stock items
+        <span class="approved-pool-editor-help">Paste ready stock here. For email products, use the same mail/pass format that stock managers will upload.</span>
+        <textarea id="approved-stock-items" name="approved_stock_items" rows="9" placeholder="Mail:- user1@example.com&#10;Pass:- accountpass&#10;Mail Pass:- mailpass&#10;---&#10;Mail:- user2@example.com&#10;Pass:- accountpass&#10;Mail Pass:- mailpass"></textarea>
+      </label>
+
+      <aside class="approved-pool-side-card approved-pool-mailpass-card">
+        <h3>Mail/pass helper</h3>
+        <p class="muted">Use this if you want to approve many emails with the same account password and mail password.</p>
+        <label>Emails, one per line
+          <textarea id="approved-formatter-mails" rows="4" placeholder="user1@example.com&#10;user2@example.com"></textarea>
+        </label>
+        <div class="approved-pool-pass-grid">
+          <label>Account pass
+            <input id="approved-formatter-account-pass" type="text" placeholder="Account password">
+          </label>
+          <label>Mail pass
+            <input id="approved-formatter-mail-pass" type="text" placeholder="Mail password">
+          </label>
+        </div>
+        <div class="approved-pool-mini-actions">
+          <button type="button" data-generate-approved-stock-format>Generate</button>
+          <button type="button" class="primary" data-use-approved-stock-format>Add to approved box</button>
+        </div>
+        <textarea id="approved-formatted-output" rows="4" readonly placeholder="Generated mail/pass stock will appear here."></textarea>
+        <p class="approved-formatter-status muted" data-approved-stock-format-status>0 item(s) generated.</p>
+      </aside>
+    </div>
+
+    <div class="approved-pool-help-card">
+      <h3>How matching works</h3>
+      <ul>
+        <li>Start/end spaces are ignored.</li>
+        <li>Every other character must match exactly.</li>
+        <li>Only incorrect stock is skipped; valid stock still gets added.</li>
+        <li>Rejected attempts appear below and in Activity Log.</li>
+      </ul>
+    </div>
+
+    <div class="approved-pool-actions">
+      <button class="primary" type="submit" name="pool_action" value="append" data-confirm-title="Add to approved pool?" data-confirm-message="This will add the pasted approved stock item(s) to this product's pool. Duplicate pool items will be skipped." data-confirm-button="Add to pool">Add to pool</button>
+      <button type="submit" name="pool_action" value="remove" data-confirm-title="Remove from approved pool?" data-confirm-message="This will remove only the pasted matching approved stock item(s) from this product's pool. Items not found in the pool will be skipped." data-confirm-button="Remove from pool">Remove from pool</button>
+      <button type="submit" name="pool_action" value="replace" data-confirm-title="Replace approved stock pool?" data-confirm-message="This will replace the approved pool for this product with only the pasted item(s)." data-confirm-button="Replace pool">Replace pool</button>
+      <button type="submit" name="pool_action" value="settings" data-confirm-title="Save approved-pool setting?" data-confirm-message="This will save whether stock managers must use the owner-approved stock pool for this product." data-confirm-button="Save setting">Save setting only</button>
+      <button class="danger" type="submit" name="pool_action" value="clear" data-confirm-title="Clear approved stock pool?" data-confirm-message="This will clear the approved pool for this product. If restriction remains enabled, stock managers cannot add stock until you add approved items again." data-confirm-button="Clear pool">Clear pool</button>
+    </div>
+  </form>
+
+  {% set approved_pool_items = product.approved_stock_pool or [] %}
+  <details class="approved-pool-current-card stock-pool-details stock-section-details" open>
+    <summary class="stock-section-summary">
+      <span class="stock-section-summary-title"><span class="stock-section-caret" aria-hidden="true">›</span>Current approved pool</span>
+      <small>{{ approved_pool_items|length }} item(s)</small>
+    </summary>
+    {% if approved_pool_items %}
+      <div class="approved-pool-current-tools">
+        <button type="button" data-copy-target="approved-stock-pool-current">Copy current pool</button>
+        <span class="muted">Click the panel heading to collapse/expand. Items are separated by <code>---</code> when copied.</span>
+      </div>
+      <textarea id="approved-stock-pool-current" class="copy-source" readonly>{{ approved_pool_items|join('\n---\n') }}</textarea>
+      <div class="current-stock-list approved-pool-stock-list">
+        {% for approved_item in approved_pool_items %}
+          <article class="current-stock-item approved-pool-stock-item">
+            <div class="current-stock-item-header">
+              <strong>Approved #{{ loop.index }}</strong>
+              <button type="button" class="copy-mini-button" data-copy-target="approved-stock-pool-item-{{ loop.index }}">Copy</button>
+            </div>
+            <pre id="approved-stock-pool-item-{{ loop.index }}" class="current-stock-text">{{ approved_item }}</pre>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="approved-empty-state approved-pool-empty-state">
+        <strong>No approved pool items yet</strong>
+        <p class="muted">Add approved stock above, then stock managers can only add matching items when the restriction is enabled.</p>
+      </div>
+    {% endif %}
+  </details>
+
+  <div class="recent-rejected-stock approved-rejected-card">
+    <div class="approved-rejected-header">
+      <div>
+        <span class="section-eyebrow">Security review</span>
+        <h3>Recent rejected stock-manager uploads</h3>
+      </div>
+      <div class="approved-rejected-header-actions">
+        <span class="badge badge-warning">{{ recent_rejected_stock_uploads|length if recent_rejected_stock_uploads else 0 }} recent</span>
+        {% if recent_rejected_stock_uploads %}
+        <form method="post" action="{{ url_for('clear_rejected_stock_uploads', name=product.name) }}" class="inline-form" data-product-danger-confirm data-confirm-title="Clear rejected upload logs?" data-confirm-action="Clear rejected logs" data-confirm-message="This will remove the rejected stock-manager upload records shown for this product. It will not change product stock or the approved pool." data-confirm-button="Clear logs">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="danger small-button">Clear logs</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% if recent_rejected_stock_uploads %}
+      <div class="table-wrap approved-rejected-table-wrap">
+        <table class="approved-rejected-table">
+          <thead><tr><th>Date</th><th>Admin</th><th>Accepted</th><th>Rejected</th><th>Rejected preview</th></tr></thead>
+          <tbody>
+          {% for row in recent_rejected_stock_uploads %}
+            <tr>
+              <td>{{ fmt_dt(row.created_at) }}</td>
+              <td>{{ row.username or 'N/A' }}</td>
+              <td><span class="success-badge badge">{{ row.accepted_count or 0 }}</span></td>
+              <td><span class="badge badge-warning">{{ row.rejected_count or 0 }}</span></td>
+              <td>
+                {% if row.rejected_preview %}
+                  <pre class="compact-pre">{{ row.rejected_preview|join('\n---\n') }}</pre>
+                {% else %}
+                  <span class="muted">No preview</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="approved-empty-state">
+        <strong>No rejected uploads yet</strong>
+        <p class="muted">If a stock manager uploads non-approved stock, the skipped lines will appear here.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<details class="panel current-stock-panel stock-section-details" open>
+  {% set current_stock = product.stock or [] %}
+  <summary class="current-stock-header stock-section-summary">
+    <div>
+      <h2><span class="stock-section-caret" aria-hidden="true">›</span>Current stock</h2>
+      {% if is_stock_manager_role %}
+        <p>You can view and copy only the stock items added by your admin account. Other stock is hidden.</p>
+      {% else %}
+        <p>These are the actual saved stock items/credentials/text currently available for this product.</p>
+      {% endif %}
+    </div>
+    {% if is_stock_manager_role %}
+      <span class="badge">{{ visible_stock_count }} visible{% if hidden_stock_count %} · {{ hidden_stock_count }} hidden{% endif %}</span>
+    {% else %}
+      <span class="badge">{{ current_stock|length }} item(s)</span>
+    {% endif %}
+  </summary>
+
+  <div class="stock-section-body">
+  {% if current_stock %}
+    {% if visible_stock_text %}
+    <div class="stock-actions-row">
+      <button type="button" data-copy-target="current-stock-all">Copy visible stock</button>
+      <small class="muted">Click the panel heading to collapse/expand. Only stock you can view is copied. Items are separated by <code>---</code>.</small>
+    </div>
+    <textarea id="current-stock-all" class="copy-source" readonly>{{ visible_stock_text|join('\n---\n') }}</textarea>
+    {% elif is_stock_manager_role %}
+      <p class="muted">No visible stock items were added by your admin account.</p>
+    {% endif %}
+    <div class="current-stock-list">
+      {% for row in stock_view_items %}
+        <article class="current-stock-item {{ 'current-stock-item-hidden' if not row.can_view else '' }}">
+          <div class="current-stock-item-header">
+            <strong>Stock #{{ row.number }}</strong>
+            {% if row.can_view %}<button type="button" class="copy-mini-button" data-copy-target="current-stock-item-{{ row.number }}">Copy</button>{% endif %}
+          </div>
+          {% if row.can_view %}
+            <pre id="current-stock-item-{{ row.number }}" class="current-stock-text">{{ row.text }}</pre>
+          {% else %}
+            <div class="current-stock-hidden-box">
+              <div class="blurred-lines" aria-hidden="true"><span></span><span></span><span></span></div>
+              <strong>Not added by you</strong>
+              <small>This stock item is hidden from stock-manager accounts.</small>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">No current stock items saved for this product.</p>
+  {% endif %}
+  </div>
+</details>
+
+
+{% if can_access('update_product_price') and current_admin_role == 'owner' %}
+<section class="panel custom-pricing-panel">
+  <h2>Custom pricing groups</h2>
+  <p class="muted">Normal users use the default product price from the Products page. Fill only the group prices you want to override. Blank fields use the default price.</p>
+  <form method="post" action="{{ url_for('update_product_group_prices', name=product.name) }}" class="stacked-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="table-wrap">
+      <table class="compact-table">
+        <thead><tr><th>Group</th>{% if 'inr' in payment_currencies %}<th>INR price</th>{% endif %}{% if 'usdt' in payment_currencies %}<th>USDT price</th>{% endif %}<th>Fallback</th></tr></thead>
+        <tbody>
+          {% for row in product.price_group_rows %}
+          <tr>
+            <td><strong>{{ row.label }}</strong></td>
+            {% if 'inr' in payment_currencies %}
+            <td><div class="price-input-wrap compact"><input name="{{ row.key }}_price_inr" type="number" step="0.01" min="0" value="{{ '' if row.price_inr is none else '%.2f'|format(row.price_inr) }}" placeholder="{{ money_inr_price(product.price_inr or 0).replace('₹', '') }}"><span>INR</span></div></td>
+            {% endif %}
+            {% if 'usdt' in payment_currencies %}
+            <td><div class="price-input-wrap compact"><input name="{{ row.key }}_price_usdt" type="number" step="0.01" min="0" value="{{ '' if row.price_usdt is none else '%.2f'|format(row.price_usdt) }}" placeholder="{{ money_usdt_price(product.price_usdt or 0).replace('$', '').replace(' USDT', '') }}"><span>USDT</span></div></td>
+            {% endif %}
+            <td><span class="muted">Blank = default price</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button class="primary" type="submit">Save group prices</button>
+  </form>
+</section>
+{% endif %}
+
+{% if current_admin_role == 'owner' %}
+<section class="panel">
+  <h2>API settings</h2>
+  <p class="muted">Reseller API purchases use this public product ID and the USDT price shown to the reseller.</p>
+  <form method="post" action="{{ url_for('update_product_api_settings', name=product.name) }}" class="stacked-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Product API ID
+      <input name="api_product_id" value="{{ product.api_product_id or product.api_public_product_id }}" placeholder="chatgpt-plus-1m" pattern="[a-z0-9][a-z0-9_-]{2,80}">
+    </label>
+    <label class="choice-pill"><input type="checkbox" name="api_enabled" value="1" {% if product.api_enabled is not sameas false %}checked{% endif %}> Available through reseller API</label>
+    <p class="muted">Current API ID: <code>{{ product.api_public_product_id }}</code></p>
+    <button class="primary" type="submit">Save API settings</button>
+  </form>
+</section>
+{% endif %}
+
+{% if current_admin_role == 'owner' %}
+<section class="panel">
+  <h2>Vendor fallback</h2>
+  <p class="muted">Local stock is always used first. When local stock is low or unavailable, the bot checks these vendors in priority order.</p>
+  {% if supplier_apis %}
+  <form method="post" action="{{ url_for('update_product_supplier_fallbacks', name=product.name) }}" class="stacked-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="choice-pill"><input type="checkbox" name="external_supplier_fallback_enabled" value="1" {% if product.external_supplier_fallback_enabled %}checked{% endif %}> Use vendor fallback for this product</label>
+    <div class="table-wrap">
+      <table class="compact-table">
+        <thead><tr><th>Priority</th><th>Vendor alias</th><th>Vendor product ID</th></tr></thead>
+        <tbody>
+        {% for priority in range(1, 6) %}
+          {% set row = product.supplier_fallback_map.get(priority|string) %}
+          <tr>
+            <td>{{ priority }}</td>
+            <td>
+              <select name="supplier_{{ priority }}_id">
+                <option value="">None</option>
+                {% for supplier in supplier_apis %}
+                  <option value="{{ supplier._id }}" {% if row and row.supplier_id == supplier._id|string %}selected{% endif %}>{{ supplier.alias }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td><input name="supplier_{{ priority }}_product_id" value="{{ row.supplier_product_id if row else '' }}" placeholder="vendor product_id"></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button class="primary" type="submit">Save vendor fallback</button>
+  </form>
+  {% else %}
+    <p class="muted">Add a vendor API first from Vendor APIs.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_access('update_stock_manager_rates') %}
+<section class="panel stock-manager-rates-panel">
+  <h2>Stock manager settlement rates</h2>
+  <p class="muted">Owner-only rate used for the Stock Manager Dashboard. This value is saved on newly added stock items so manager earnings are calculated from stock added, not product sale price.</p>
+  <form method="post" action="{{ url_for('update_stock_manager_rates', name=product.name) }}" class="settings-grid compact-settings-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Manager earning per added stock
+      <div class="price-input-wrap"><input name="stock_manager_earning_rate_usdt" type="number" step="0.01" min="0" value="{{ '%.2f'|format(product.stock_manager_earning_rate_usdt or 0) }}"><span>USDT</span></div>
+    </label>
+    <div class="form-button-cell"><button class="primary" type="submit">Save rates</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if can_access('update_product_description') %}
+<section class="panel">
+  <h2>Product details</h2>
+  <p class="muted">Descriptions appear in a Telegram quote panel with bold text after users tap the product. Write plain text and keep any line breaks you want to show. Telegram controls the panel colors.</p>
+  <form method="post" action="{{ url_for('update_product_description', name=product.name) }}" class="stacked-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="product-details-warranty-row">
+      <label class="warranty-days-label" for="warranty-days-input">Warranty days</label>
+      <input id="warranty-days-input" class="warranty-days-input" name="warranty_days" type="number" min="0" step="1" value="{{ product.warranty_days or 0 }}" placeholder="28">
+      <p class="warranty-help-text muted">Set <b>0</b> to hide warranty from the bot product details. Example: <b>28 days</b>.</p>
+    </div>
+    <div class="bilingual-field-grid">
+      <label>English description
+        <textarea name="description_en" rows="6" placeholder="Write the English product details, notes, delivery info, etc.">{{ product.description_en or '' }}</textarea>
+      </label>
+      <label>Spanish description
+        <textarea name="description_es" rows="6" placeholder="Write the Spanish product details, notes, delivery info, etc.">{{ product.description_es or '' }}</textarea>
+      </label>
+    </div>
+    <div class="field-help-block">
+      <h3>Order TXT instructions</h3>
+      <p class="muted">Optional. These instructions are added above the delivered stock/items in the TXT file, so you can tell buyers where to redeem codes or what steps to follow.</p>
+    </div>
+    <div class="bilingual-field-grid">
+      <label>English order TXT instructions
+        <textarea name="order_txt_instructions_en" rows="5" placeholder="Example: Redeem your code at https://example.com/redeem&#10;Step 1: Sign in&#10;Step 2: Enter the code below">{{ product.order_txt_instructions_en or '' }}</textarea>
+      </label>
+      <label>Spanish order TXT instructions
+        <textarea name="order_txt_instructions_es" rows="5" placeholder="Ejemplo: Canjea tu código en https://example.com/redeem&#10;Paso 1: Inicia sesión&#10;Paso 2: Ingresa el código de abajo">{{ product.order_txt_instructions_es or '' }}</textarea>
+      </label>
+    </div>
+    <button class="primary" type="submit">Save product details</button>
+  </form>
+</section>
+{% endif %}
+
+{% if can_access('update_product_limits') %}
+<section class="panel order-limits-panel">
+  <h2>Order and preorder limits</h2>
+  <p class="muted">Set per-product order limits, low-stock warning, and paid preorder limits for when stock is out.</p>
+  <form method="post" action="{{ url_for('update_product_limits', name=product.name) }}" class="stacked-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="settings-grid">
+      <label>Minimum quantity per order
+        <input name="min_order_quantity" type="number" min="1" step="1" value="{{ product.min_order_quantity or 1 }}">
+      </label>
+      <label>Maximum quantity per order
+        <input name="max_order_quantity" type="number" min="1" step="1" value="{{ product.max_order_quantity or 100 }}">
+      </label>
+      <label>Low-stock alert threshold
+        <input name="low_stock_threshold" type="number" min="1" step="1" value="{{ product.low_stock_threshold or low_stock_threshold }}">
+      </label>
+    </div>
+    <div class="settings-grid preorder-limits-row">
+      <label class="preorder-enable-button">
+        <input class="sr-only" type="checkbox" name="preorder_enabled" value="1" {% if product.preorder_enabled %}checked{% endif %}>
+        <span class="preorder-enable-button-body">
+          <span class="preorder-enabled-label">Preorder enabled</span>
+          <span class="preorder-disabled-label">Preorder disabled</span>
+        </span>
+      </label>
+      <label>Max preorder quantity per user/product
+        <input name="preorder_max_quantity" type="number" min="1" step="1" value="{{ product.preorder_max_quantity or 10 }}">
+      </label>
+      <label>Max total active preorder/backorder stock
+        <input name="preorder_total_limit" type="number" min="1" step="1" value="{{ product.preorder_total_limit or 50 }}">
+      </label>
+    </div>
+    <p class="muted">This limit includes unpaid checkout sessions, paid waiting-stock orders, and admin-created waiting-stock orders. Admin/owner orders can exceed this limit, but new user preorders stop when the total active demand reaches the limit. Users may create multiple preorders as long as their active preorder units stay within the per-user/product limit.</p>
+    <button class="primary" type="submit">Save order limits</button>
+  </form>
+</section>
+{% endif %}
+
+{% if can_access('clear_stock') or can_access('delete_product') %}
+<section class="panel danger-zone">
+    <h2>Danger zone</h2>
+    <p>Use these only when you are sure.</p>
+    {% if can_access('clear_stock') %}
+    <form method="post" action="{{ url_for('clear_stock', name=product.name) }}" class="stacked-form" data-product-danger-confirm data-confirm-title="Clear stock?" data-confirm-action="Clear all stock" data-confirm-message="This will remove all available stock saved for this product." data-confirm-button="Yes, clear stock">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="danger" type="submit">Clear stock</button>
+    </form>
+    {% endif %}
+    {% if can_access('delete_product') %}
+    <form method="post" action="{{ url_for('delete_product', name=product.name) }}" class="stacked-form" data-product-danger-confirm data-confirm-title="Delete product?" data-confirm-action="Delete product" data-confirm-message="This will permanently delete this product from the panel." data-confirm-button="Yes, delete product">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="danger" type="submit">Delete product</button>
+    </form>
+    {% endif %}
+</section>
+{% endif %}
+
+{% if current_admin_role == 'owner' or can_access('clear_stock') or can_access('delete_product') or can_access('resend_fresh_stock_notification') %}
+<div id="product-danger-confirm-modal" class="action-confirm-shell" hidden>
+  <div class="action-confirm-backdrop" data-close-product-danger-confirm></div>
+  <div class="action-confirm-panel" role="dialog" aria-modal="true" aria-labelledby="product-danger-confirm-title">
+    <h3 id="product-danger-confirm-title">Confirm product action</h3>
+    <p id="product-danger-confirm-message" class="muted">Please confirm this product action.</p>
+    <div class="action-confirm-summary">
+      <div><span>Product</span><strong id="product-danger-confirm-product">{{ product.name }}</strong></div>
+      <div><span>Action</span><strong id="product-danger-confirm-action">-</strong></div>
+    </div>
+    <div class="action-confirm-buttons">
+      <button type="button" class="secondary-button" data-close-product-danger-confirm>Cancel</button>
+      <button type="button" class="action-button danger" id="product-danger-confirm-submit">Confirm</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+(function () {
+  function uniqueNonEmptyLines(value) {
+    const seen = new Set();
+    const rows = [];
+    (value || '').split(/\r?\n/).forEach(function (line) {
+      const trimmed = line.trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      rows.push(trimmed);
+    });
+    return rows;
+  }
+
+  function getFormatterMode() {
+    const modeInput = document.getElementById('formatter-mode');
+    return modeInput ? modeInput.value : 'mail';
+  }
+
+  function updateFormatterModeUI() {
+    const mode = getFormatterMode();
+    const input = document.getElementById('formatter-items');
+    const inputLabel = document.querySelector('[data-formatter-input-label]');
+    const passFields = document.querySelector('[data-formatter-pass-fields]');
+    if (passFields) {
+      passFields.hidden = mode === 'simple';
+    }
+    if (inputLabel) {
+      inputLabel.textContent = mode === 'simple' ? 'Codes/items, one per line' : 'Emails, one per line';
+    }
+    if (input) {
+      input.placeholder = mode === 'simple'
+        ? 'CODE-1\nCODE-2\nCODE-3'
+        : 'user1@example.com\nuser2@example.com\nuser3@example.com';
+    }
+  }
+
+  function getFormattedStock() {
+    const itemsInput = document.getElementById('formatter-items');
+    const accountPassInput = document.getElementById('formatter-account-pass');
+    const mailPassInput = document.getElementById('formatter-mail-pass');
+    const preview = document.getElementById('formatted-stock-output');
+    const status = document.querySelector('[data-stock-format-status]');
+    if (!itemsInput || !preview) {
+      return '';
+    }
+
+    const mode = getFormatterMode();
+    const items = uniqueNonEmptyLines(itemsInput.value);
+    const accountPass = (accountPassInput?.value || '').trim();
+    const mailPass = (mailPassInput?.value || '').trim();
+    const needsPasses = mode === 'mail';
+    const missingPasses = needsPasses && Boolean(items.length && (!accountPass || !mailPass));
+    const formatted = mode === 'simple'
+      ? items.join('\n---\n')
+      : items.map(function (mail) {
+          return 'Mail:- ' + mail + '\nPass:- ' + accountPass + '\nMail Pass:- ' + mailPass;
+        }).join('\n---\n');
+
+    preview.value = formatted;
+    if (status) {
+      status.textContent = items.length + ' item(s) generated.' + (missingPasses ? ' Add both passes before submitting.' : '');
+      status.classList.toggle('warning', missingPasses);
+    }
+    return formatted;
+  }
+
+
+  function getApprovedFormattedStock() {
+    const emailsInput = document.getElementById('approved-formatter-mails');
+    const accountPassInput = document.getElementById('approved-formatter-account-pass');
+    const mailPassInput = document.getElementById('approved-formatter-mail-pass');
+    const preview = document.getElementById('approved-formatted-output');
+    const status = document.querySelector('[data-approved-stock-format-status]');
+    if (!emailsInput || !preview) {
+      return '';
+    }
+
+    const emails = uniqueNonEmptyLines(emailsInput.value);
+    const accountPass = (accountPassInput?.value || '').trim();
+    const mailPass = (mailPassInput?.value || '').trim();
+    const missingPasses = Boolean(emails.length && (!accountPass || !mailPass));
+    const formatted = emails.map(function (mail) {
+      return 'Mail:- ' + mail + '\nPass:- ' + accountPass + '\nMail Pass:- ' + mailPass;
+    }).join('\n---\n');
+
+    preview.value = formatted;
+    if (status) {
+      status.textContent = emails.length + ' item(s) generated.' + (missingPasses ? ' Add both passwords before adding.' : '');
+      status.classList.toggle('warning', missingPasses);
+    }
+    return formatted;
+  }
+
+  function flashButton(button, text) {
+    const oldText = button.textContent;
+    if (!button.dataset.originalMinWidth) {
+      button.dataset.originalMinWidth = button.style.minWidth || '';
+    }
+    const currentWidth = button.getBoundingClientRect().width;
+    if (currentWidth) {
+      button.style.minWidth = Math.ceil(currentWidth) + 'px';
+    }
+    button.textContent = text;
+    setTimeout(function () {
+      button.textContent = oldText;
+      button.style.minWidth = button.dataset.originalMinWidth;
+    }, 1200);
+  }
+
+  updateFormatterModeUI();
+
+  document.addEventListener('input', function (event) {
+    if (event.target.closest('[data-stock-formatter]')) {
+      updateFormatterModeUI();
+      getFormattedStock();
+    }
+    if (event.target.closest('.approved-pool-mailpass-card')) {
+      getApprovedFormattedStock();
+    }
+  });
+
+  document.addEventListener('change', function (event) {
+    if (event.target.closest('[data-stock-formatter]')) {
+      updateFormatterModeUI();
+      getFormattedStock();
+    }
+  });
+
+
+  let pendingProductDangerForm = null;
+  let pendingProductDangerSubmitter = null;
+
+  function closeProductDangerConfirm() {
+    const modal = document.getElementById('product-danger-confirm-modal');
+    if (modal) modal.hidden = true;
+    document.body.classList.remove('modal-open');
+    pendingProductDangerForm = null;
+    pendingProductDangerSubmitter = null;
+  }
+
+  function openProductDangerConfirm(form, submitter) {
+    const modal = document.getElementById('product-danger-confirm-modal');
+    if (!modal) return false;
+    pendingProductDangerForm = form;
+    pendingProductDangerSubmitter = submitter || null;
+    const source = submitter && submitter.dataset ? submitter : form;
+    const title = document.getElementById('product-danger-confirm-title');
+    const message = document.getElementById('product-danger-confirm-message');
+    const action = document.getElementById('product-danger-confirm-action');
+    const submit = document.getElementById('product-danger-confirm-submit');
+    if (title) title.textContent = source.dataset.confirmTitle || 'Confirm product action';
+    if (message) message.textContent = source.dataset.confirmMessage || 'Please confirm this product action.';
+    if (action) action.textContent = source.dataset.confirmAction || source.dataset.confirmButton || 'Product action';
+    if (submit) {
+      submit.textContent = source.dataset.confirmButton || 'Confirm';
+      const tone = source.dataset.confirmTone === 'primary' || submitter?.classList?.contains('primary') ? 'primary' : 'danger';
+      submit.className = 'action-button ' + tone;
+    }
+    modal.hidden = false;
+    document.body.classList.add('modal-open');
+    return true;
+  }
+
+  document.addEventListener('submit', function (event) {
+    const submittedForm = event.target;
+    const submitter = event.submitter || document.activeElement;
+    let form = submittedForm.closest('[data-product-danger-confirm]');
+    if (!form && submittedForm.matches('.approved-pool-form') && submitter?.matches?.('button[type="submit"][data-confirm-title]')) {
+      form = submittedForm;
+    }
+    if (!form || form.dataset.confirmed === '1') return;
+    event.preventDefault();
+    openProductDangerConfirm(form, submitter && submitter.form === form ? submitter : null);
+  });
+
+  document.addEventListener('keydown', function (event) {
+    const modal = document.getElementById('product-danger-confirm-modal');
+    if (event.key === 'Escape' && modal && !modal.hidden) {
+      closeProductDangerConfirm();
+    }
+  });
+
+  document.addEventListener('click', async function (event) {
+    if (event.target.hasAttribute('data-close-product-danger-confirm')) {
+      closeProductDangerConfirm();
+      return;
+    }
+
+    if (event.target.closest && event.target.closest('#product-danger-confirm-submit') && pendingProductDangerForm) {
+      const form = pendingProductDangerForm;
+      const submitter = pendingProductDangerSubmitter;
+      form.dataset.confirmed = '1';
+      closeProductDangerConfirm();
+      if (submitter && typeof form.requestSubmit === 'function') {
+        form.requestSubmit(submitter);
+      } else {
+        form.submit();
+      }
+      return;
+    }
+
+    const generateButton = event.target.closest('[data-generate-stock-format]');
+    if (generateButton) {
+      updateFormatterModeUI();
+      getFormattedStock();
+      flashButton(generateButton, 'Generated');
+      return;
+    }
+
+    const useButton = event.target.closest('[data-use-stock-format]');
+    if (useButton) {
+      const formatted = getFormattedStock();
+      const stockBox = document.getElementById('normal-stock-items');
+      const mode = getFormatterMode();
+      const accountPass = (document.getElementById('formatter-account-pass')?.value || '').trim();
+      const mailPass = (document.getElementById('formatter-mail-pass')?.value || '').trim();
+      if (!stockBox || !formatted) {
+        flashButton(useButton, 'Nothing to add');
+        return;
+      }
+      if (mode === 'mail' && (!accountPass || !mailPass)) {
+        flashButton(useButton, 'Add passes');
+        return;
+      }
+      const existing = stockBox.value.trim();
+      stockBox.value = existing ? existing + '\n---\n' + formatted : formatted;
+      stockBox.focus();
+      flashButton(useButton, 'Added');
+      return;
+    }
+
+
+    const generateApprovedButton = event.target.closest('[data-generate-approved-stock-format]');
+    if (generateApprovedButton) {
+      getApprovedFormattedStock();
+      flashButton(generateApprovedButton, 'Generated');
+      return;
+    }
+
+    const useApprovedButton = event.target.closest('[data-use-approved-stock-format]');
+    if (useApprovedButton) {
+      const formatted = getApprovedFormattedStock();
+      const approvedBox = document.getElementById('approved-stock-items');
+      const accountPass = (document.getElementById('approved-formatter-account-pass')?.value || '').trim();
+      const mailPass = (document.getElementById('approved-formatter-mail-pass')?.value || '').trim();
+      if (!approvedBox || !formatted) {
+        flashButton(useApprovedButton, 'Nothing to add');
+        return;
+      }
+      if (!accountPass || !mailPass) {
+        flashButton(useApprovedButton, 'Add passes');
+        return;
+      }
+      const existing = approvedBox.value.trim();
+      approvedBox.value = existing ? existing + '\n---\n' + formatted : formatted;
+      approvedBox.focus();
+      flashButton(useApprovedButton, 'Added');
+      return;
+    }
+
+    const button = event.target.closest('[data-copy-target]');
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const target = document.getElementById(button.getAttribute('data-copy-target'));
+    if (!target) return;
+    if (target.id === 'formatted-stock-output') {
+      getFormattedStock();
+    }
+    if (target.id === 'approved-formatted-output') {
+      getApprovedFormattedStock();
+    }
+    const value = target.tagName === 'TEXTAREA' ? target.value : target.textContent;
+    try {
+      await navigator.clipboard.writeText(value || '');
+      flashButton(button, 'Copied');
+    } catch (error) {
+      flashButton(button, 'Copy failed');
+    }
+  });
+
+})();
+</script>
+{% endblock %}
