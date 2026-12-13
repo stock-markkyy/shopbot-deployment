@@ -3,6 +3,7 @@ import unicodedata
 import database as db
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from utils.i18n import tr
+from utils.menu_buttons import styled_button
 
 PAGE_SIZE = 8
 _search_flow = {}
@@ -38,7 +39,9 @@ async def _prompt(update):
     uid = update.effective_user.id
     lang = await db.get_user_language(uid)
     _search_flow[uid] = {"awaiting": True}
-    await _display(update, tr(lang, "search_prompt"), InlineKeyboardMarkup([[InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:shop")]]))
+    await _display(update, tr(lang, "search_prompt"), InlineKeyboardMarkup([
+        [styled_button(tr(lang, "btn_main_menu"), "nav:back")],
+    ]))
 
 
 async def _results(update, keyword, page=0):
@@ -60,7 +63,7 @@ async def _results(update, keyword, page=0):
     if page + 1 < pages: navigation.append(InlineKeyboardButton(tr(lang, "btn_next"), callback_data=f"search:page:{page + 1}"))
     if navigation: rows.append(navigation)
     rows.append([InlineKeyboardButton(tr(lang, "search_again"), callback_data="search:new")])
-    rows.append([InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:shop")])
+    rows.append([styled_button(tr(lang, "btn_main_menu"), "nav:back")])
     _search_flow[uid] = {"awaiting": False, "keyword": keyword}
     text = tr(lang, "search_results", keyword=keyword, count=len(products), page=page + 1, pages=pages) if products else tr(lang, "search_empty", keyword=keyword)
     await _display(update, text, InlineKeyboardMarkup(rows))

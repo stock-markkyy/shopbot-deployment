@@ -3,7 +3,7 @@ import re
 
 EXTRA_TEXT = {
     "en": {
-        "btn_search": "🔎 Search products", "search_prompt": "🔎 Send a product name or a few words from its description. You can also use /search keyword.",
+        "btn_search": "🔎 Search products", "search_prompt": "🔎 What are you looking for? Send a product name or a few words and I’ll look for a match.",
         "search_invalid": "Enter between 1 and 100 characters to search.", "search_results": "🔎 Results for ‘{keyword}’\n\n{count} products · Page {page}/{pages}",
         "search_empty": "No products match ‘{keyword}’. Try a different name or keyword.", "search_again": "🔎 New search",
         "search_help": "\n\n🔎 *Product search*\nUse /search keyword or the Search products button to find products by name or description.",
@@ -24,7 +24,7 @@ EXTRA_TEXT = {
         "refund_paid_notice": "✅ Your refund was marked as paid by admin.\n\n🧾 Order ID: {order_id}\n💰 Amount: {amount}",
     },
     "es": {
-        "btn_search": "🔎 Buscar productos", "search_prompt": "🔎 Envía el nombre de un producto o palabras de su descripción. También puedes usar /search palabra.",
+        "btn_search": "🔎 Buscar productos", "search_prompt": "🔎 ¿Qué estás buscando? Envía el nombre de un producto o unas palabras y buscaré coincidencias.",
         "search_invalid": "Escribe entre 1 y 100 caracteres para buscar.", "search_results": "🔎 Resultados para «{keyword}»\n\n{count} productos · Página {page}/{pages}",
         "search_empty": "No hay productos que coincidan con «{keyword}». Prueba otro nombre o palabra.", "search_again": "🔎 Nueva búsqueda",
         "search_help": "\n\n🔎 *Búsqueda de productos*\nUsa /search palabra o el botón Buscar productos para buscar por nombre o descripción.",

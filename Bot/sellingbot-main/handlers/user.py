@@ -30,6 +30,8 @@ from config import SUPPORT_USERNAMES
 from utils.crypto import UniqueUsdtAmountUnavailable, generate_unique_usdt_amount
 from utils.messages import commands_text, compact_blank_lines, md_code, telegram_id, order_amount_text
 from utils.menu_buttons import styled_button
+from utils.channel_gate_settings import validate_channel_settings, validate_group_join_link
+from utils.group_notifications import settings as group_notification_settings
 from utils.i18n import tr, language_name, normalize_lang, SUPPORTED_LANGUAGES
 from utils.stock_subscriptions import subscribe_async, unsubscribe_async, is_subscribed_async
 from utils.api_documentation import text as api_documentation_text
@@ -374,11 +376,6 @@ def _catalog_button(
 
 
 _MENU_SECTIONS = {
-    "shop": ("btn_shop", (
-        ("btn_browse_products", "nav:shop"),
-        ("btn_search", "nav:search"),
-        ("btn_favorites", "nav:favorites"),
-    )),
     "orders": ("menu_orders", (
         ("btn_orders", "nav:orders"),
         ("btn_replacements", "nav:replacements"),
@@ -395,8 +392,12 @@ _MENU_SECTIONS = {
 
 def _main_menu_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [styled_button(tr(lang, "btn_shop"), "nav:menu:shop", style="success")],
+        [styled_button(tr(lang, "btn_shop"), "nav:shop", style="success")],
         [styled_button(tr(lang, "menu_topup"), "nav:loadwallet", style="success")],
+        [
+            styled_button(tr(lang, "btn_search"), "nav:search"),
+            styled_button(tr(lang, "btn_profile"), "nav:profile"),
+        ],
         [
             styled_button(tr(lang, "menu_api"), "nav:api"),
             styled_button(tr(lang, "btn_support"), "nav:support"),
@@ -410,11 +411,15 @@ def _main_menu_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
 
 def _section_keyboard(items, lang: str) -> InlineKeyboardMarkup:
     rows = [
-        [styled_button(tr(lang, label), action, style="success" if action in {"nav:shop", "nav:orders"} else "primary")]
+        [styled_button(tr(lang, label), action, style="success" if action == "nav:orders" else "primary")]
         for label, action in items
     ]
     rows.append([styled_button(tr(lang, "btn_main_menu"), "nav:back")])
     return InlineKeyboardMarkup(rows)
+
+
+def _main_menu_button(lang: str) -> list[InlineKeyboardButton]:
+    return [styled_button(tr(lang, "btn_main_menu"), "nav:back")]
 
 
 def _back_button(lang: str = "en", *, destination: str = "back") -> list[InlineKeyboardButton]:
@@ -427,8 +432,7 @@ def _product_list_keyboard(products: list[dict], payment_settings: dict | None =
         for p in products
     ]
     if include_back:
-        buttons.append([styled_button(tr(lang, "btn_search"), "nav:search")])
-        buttons.append(_back_button(lang, destination="menu:shop"))
+        buttons.append(_main_menu_button(lang))
     return InlineKeyboardMarkup(buttons)
 
 
@@ -460,7 +464,7 @@ def _favorites_keyboard(favorite_products: list[dict], payment_settings: dict | 
         for p in favorite_products
     ]
     rows.append([InlineKeyboardButton(tr(lang, "btn_edit_favorites"), callback_data="nav:favorites_edit")])
-    rows.append(_back_button(lang, destination="menu:shop"))
+    rows.append(_back_button(lang, destination="profile"))
     return InlineKeyboardMarkup(rows)
 
 
@@ -472,7 +476,7 @@ def _favorites_edit_keyboard(products: list[dict], payment_settings: dict | None
         for p in products
     ]
     rows.append([InlineKeyboardButton(tr(lang, "btn_back_favorites"), callback_data="nav:favorites")])
-    rows.append([InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:menu:shop")])
+    rows.append([styled_button(tr(lang, "btn_profile"), "nav:profile")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -955,13 +959,73 @@ async def show_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def _show_main_menu(update, saved_user: dict, lang: str):
-    name = escape_markdown(update.effective_user.first_name, version=1)
+    name = html.escape(update.effective_user.first_name, quote=False)
     text = tr(lang, "main_menu", first_name=name)
     if getattr(update.effective_chat, "type", None) == "private":
         balances = wallet_balance_lines(saved_user, await db.get_payment_settings(), lang)
         if balances:
-            text += "\n\n" + "\n".join(balances)
-    await _send_start_text(update, text, parse_mode="Markdown", reply_markup=_main_menu_keyboard(lang))
+            text += "\n\n" + "\n".join(html.escape(balance, quote=False) for balance in balances)
+        links = _welcome_links(await db.get_secret_settings(), lang)
+        if links:
+            text += "\n\n" + links
+    await _send_start_text(update, text, parse_mode="HTML", reply_markup=_main_menu_keyboard(lang))
+
+
+def _welcome_links(settings: dict, lang: str) -> str:
+    links = []
+    try:
+        channel = validate_channel_settings(
+            False, settings.get("required_channel_id"), settings.get("required_channel_join_url"),
+        )["required_channel_join_url"]
+        if channel:
+            links.append(f'<a href="{html.escape(channel)}">{tr(lang, "welcome_channel")}</a>')
+    except ValueError:
+        pass
+    try:
+        group = validate_group_join_link(
+            False, group_notification_settings(settings)["group_notifications_chat_id"],
+            settings.get("required_group_join_url"),
+        )
+        if group:
+            links.append(f'<a href="{html.escape(group)}">{tr(lang, "welcome_group")}</a>')
+    except ValueError:
+        pass
+    return "  ·  ".join(links)
+
+
+async def _show_profile(query, saved_user: dict, lang: str):
+    if not query.message or query.message.chat.type != "private":
+        await query.edit_message_text(tr(lang, "profile_private"))
+        return
+    user = query.from_user
+    name = html.escape(user.first_name, quote=False)
+    lines = [tr(lang, "profile_title"), f"<b>{name}</b>"]
+    account = tr(lang, "profile_id", user_id=user.id)
+    if user.username:
+        account = f"@{html.escape(user.username, quote=False)} · {account}"
+    lines.extend([account, "", tr(lang, "profile_wallet")])
+    balances = wallet_balance_lines(saved_user, await db.get_payment_settings(), lang)
+    lines.extend(html.escape(line, quote=False) for line in balances or [tr(lang, "wallet_no_currency")])
+    lines.extend([
+        "",
+        tr(lang, "profile_orders", count=await db.count_user_orders(user.id)),
+        tr(lang, "profile_language", language=html.escape(language_name(lang), quote=False)),
+    ])
+    joined_at = saved_user.get("joined_at")
+    if isinstance(joined_at, datetime):
+        lines.append(tr(lang, "profile_joined", date=joined_at.date().isoformat()))
+    keyboard = InlineKeyboardMarkup([
+        [
+            styled_button(tr(lang, "btn_wallet"), "nav:wallet"),
+            styled_button(tr(lang, "btn_orders"), "nav:orders"),
+        ],
+        [
+            styled_button(tr(lang, "btn_favorites"), "nav:favorites"),
+            styled_button(tr(lang, "btn_language"), "nav:language"),
+        ],
+        _main_menu_button(lang),
+    ])
+    await query.edit_message_text("\n".join(lines), parse_mode="HTML", reply_markup=keyboard)
 
 
 async def _send_start_text(update, text, **kwargs):
@@ -1046,7 +1110,7 @@ async def cmd_shop(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not products:
         await update.message.reply_text(
             tr(lang, "shop_empty"),
-            reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+            reply_markup=InlineKeyboardMarkup([_main_menu_button(lang)])
         )
         return
 
@@ -1285,6 +1349,8 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
     query = update.callback_query
     await query.answer()
     action = query.data.split(":", 1)[1]
+    if action == "menu:shop":  # Keep previously sent menu buttons usable.
+        action = "shop"
     action_parts = action.split(":")
     base_action = action_parts[0]
     user_id = query.from_user.id
@@ -1303,9 +1369,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             title, items = section
             section_name = action_parts[1]
             text = tr(lang, title)
-            if section_name == "shop":
-                text = tr(lang, "shop_menu_intro")
-            elif section_name == "orders":
+            if section_name == "orders":
                 text = tr(lang, "orders_menu_intro")
                 if getattr(update.effective_chat, "type", None) == "private":
                     text += "\n\n" + tr(lang, "orders_menu_count", count=await db.count_user_orders(user_id))
@@ -1321,7 +1385,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if not products:
             await query.edit_message_text(
                 tr(lang, "shop_empty"),
-                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="menu:shop")])
+                reply_markup=InlineKeyboardMarkup([_main_menu_button(lang)])
             )
             return
         await query.edit_message_text(
@@ -1329,6 +1393,12 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             parse_mode="Markdown",
             reply_markup=_product_list_keyboard(products, payment_settings, lang=lang)
         )
+        return
+
+    if base_action == "profile":
+        _shop_flow.pop(user_id, None)
+        _clear_wallet_flow_if_available(user_id)
+        await _show_profile(query, saved_user, lang)
         return
 
     if base_action == "wallet":
@@ -1396,7 +1466,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.edit_message_text(
                 tr(lang, "favorites_empty_products"),
                 parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="menu:shop")])
+                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="profile")])
             )
             return
 
@@ -1424,7 +1494,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.edit_message_text(
                 tr(lang, "favorites_edit_empty"),
                 parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="menu:shop")])
+                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="profile")])
             )
             return
         await query.edit_message_text(
