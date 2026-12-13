@@ -29,6 +29,10 @@ from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 from config import MONGO_URI, DB_NAME, MONGO_TLS_ALLOW_INVALID_CERTIFICATES, is_admin_id
 from utils.update_context import current_upserts, timed
+from utils.vendor_protocol import (
+    GGSOMA, catalogue_request, order_request, parse_order_response, stock_counts,
+    vendor_cache_key, vendor_cache_seconds, vendor_format,
+)
 
 _client: Optional[AsyncIOMotorClient] = None
 _db = None
@@ -1591,49 +1595,6 @@ async def restore_popped_stock_items(
     return len(clean_items)
 
 
-def _supplier_purchase_url(base_url: str) -> str:
-    base = str(base_url or "").strip().rstrip("/")
-    if base.endswith("/api/telegram-buyer"):
-        return f"{base}/purchase"
-    if base.endswith("/api"):
-        return f"{base}/telegram-buyer/purchase"
-    return f"{base}/api/telegram-buyer/purchase"
-
-
-def _supplier_products_url(base_url: str) -> str:
-    base = str(base_url or "").strip().rstrip("/")
-    if base.endswith("/api/telegram-buyer"):
-        return f"{base}/products"
-    if base.endswith("/api"):
-        return f"{base}/telegram-buyer/products"
-    return f"{base}/api/telegram-buyer/products"
-
-
-def _supplier_item_text(row: Any) -> str:
-    if isinstance(row, str):
-        return row.strip()
-    if not isinstance(row, dict):
-        return str(row or "").strip()
-    raw = str(row.get("raw") or row.get("item") or row.get("code") or "").strip()
-    if raw:
-        return raw
-    parts = []
-    if row.get("user"):
-        parts.append(f"User: {row.get('user')}")
-    if row.get("password"):
-        parts.append(f"Pass: {row.get('password')}")
-    if row.get("verifyEmail"):
-        parts.append(f"Verify Email: {row.get('verifyEmail')}")
-    return "\n".join(parts).strip()
-
-
-def _supplier_response_items(payload: dict) -> list[str]:
-    candidates = payload.get("deliveredAccounts") or payload.get("items") or payload.get("accounts") or []
-    if not isinstance(candidates, list):
-        return []
-    return [text for text in (_supplier_item_text(row) for row in candidates) if text]
-
-
 def _normalize_supplier_fallbacks(product: dict | None) -> list[dict]:
     if not product or not product.get("external_supplier_fallback_enabled"):
         return []
@@ -1698,7 +1659,8 @@ async def refresh_supplier_catalogues():
     if not ids:
         return
     suppliers = await get_db().supplier_apis.find({'_id': {'$in': list(ids)}, 'enabled': {'$ne': False}}).to_list(length=None)
-    await asyncio.gather(*(_supplier_catalogue(supplier, force_refresh=True) for supplier in suppliers))
+    await asyncio.gather(*(_supplier_catalogue(supplier, force_refresh=vendor_format(supplier) != GGSOMA)
+                           for supplier in suppliers))
 
 
 async def start_supplier_lookup_refresh():
@@ -1717,6 +1679,11 @@ async def start_supplier_lookup_refresh():
     _SUPPLIER_REFRESH_TASK = asyncio.create_task(worker())
 
 
+def _supplier_catalogue_cache_key(supplier: dict) -> str:
+    supplier_id, configuration = vendor_cache_key(supplier)
+    return f"vendor_catalogue:{supplier_id}:{configuration}"
+
+
 @timed('vendor_catalogue')
 async def _supplier_catalogue(supplier, *, force_refresh=False):
     global _SUPPLIER_LOOP, _SUPPLIER_SEMAPHORE
@@ -1725,9 +1692,8 @@ async def _supplier_catalogue(supplier, *, force_refresh=False):
         _SUPPLIER_LOOP = loop
         _SUPPLIER_SEMAPHORE = asyncio.Semaphore(4)
         _SUPPLIER_TASKS.clear()
-    key = 'vendor_catalogue:' + str(supplier['_id']) + ':' + hashlib.sha256(
-        (str(supplier.get('base_url')) + str(supplier.get('api_key'))).encode()).hexdigest()
-    cached = _cache_get(key, 30)
+    key = _supplier_catalogue_cache_key(supplier)
+    cached = _cache_get(key, vendor_cache_seconds(supplier))
     if not force_refresh and isinstance(cached, dict):
         return cached
     task = _SUPPLIER_TASKS.get(key)
@@ -1737,16 +1703,10 @@ async def _supplier_catalogue(supplier, *, force_refresh=False):
             try:
                 async with _SUPPLIER_SEMAPHORE:
                     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
-                        async with session.get(_supplier_products_url(supplier.get('base_url', '')),
-                            headers={'Authorization': 'Bearer ' + str(supplier.get('api_key') or '').strip()},
-                            params={'key': str(supplier.get('api_key') or '').strip()} if supplier.get('legacy_query_auth', True) else {}) as response:
+                        url, request_options = catalogue_request(supplier)
+                        async with session.get(url, **request_options) as response:
                             response.raise_for_status()
-                            data = await response.json(content_type=None)
-                if not isinstance(data, dict) or data.get('success') is False:
-                    raise ValueError('Vendor rejected stock lookup')
-                for row in data.get('products') or []:
-                    if isinstance(row, dict):
-                        counts[str(row.get('product_id') or row.get('_id') or '')] = max(0, int((row.get('stats') or {}).get('available') or 0))
+                            counts = stock_counts(supplier, await response.json(content_type=None))
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -1811,12 +1771,7 @@ async def purchase_from_supplier_fallbacks(product_name: str, quantity: int, *, 
             supplier = suppliers.get(row["supplier_id"])
             if not supplier:
                 continue
-            payload = {
-                "key": str(supplier.get("api_key") or "").strip(),
-                "product_id": row["supplier_product_id"],
-                "quantity": int(quantity or 1),
-                "client_order_id": f"{order_id or uuid.uuid4().hex}-{row['supplier_id']}"[:120],
-            }
+            request_id = f"{order_id or uuid.uuid4().hex}-{row['supplier_id']}"[:120]
             log_doc = {
                 "supplier_id": row["supplier_id"],
                 "supplier_alias": supplier.get("alias") or supplier.get("name") or "",
@@ -1827,35 +1782,41 @@ async def purchase_from_supplier_fallbacks(product_name: str, quantity: int, *, 
                 "status": "failed",
             }
             try:
-                async with session.post(_supplier_purchase_url(supplier.get("base_url", "")), json=payload) as resp:
-                    data = await resp.json(content_type=None)
-                items = _supplier_response_items(data if isinstance(data, dict) else {})
-                if resp.status == 200 and isinstance(data, dict) and data.get("success") and len(items) >= quantity:
-                    log_doc.update({"status": "success", "supplier_order_code": data.get("orderCode"), "item_count": len(items)})
+                url, request_options = order_request(supplier, row["supplier_product_id"], quantity, request_id)
+            except ValueError:
+                last_error = "Vendor connection settings are invalid"
+                log_doc["error"] = last_error
+                await _log_supplier_api_event(log_doc)
+                continue
+            try:
+                async with session.post(url, **request_options) as response:
+                    result = parse_order_response(supplier, response.status, await response.json(content_type=None),
+                                                  quantity, request_id)
+                    log_doc["http_status"] = response.status
+                if result.status == "success":
+                    log_doc.update(status="success", supplier_order_code=result.order_code, item_count=len(result.items))
                     await _log_supplier_api_event(log_doc)
-                    _cache_forget('vendor_catalogue:' + str(supplier['_id']) + ':' + hashlib.sha256(
-                        (str(supplier.get('base_url')) + str(supplier.get('api_key'))).encode()).hexdigest())
+                    _cache_forget(_supplier_catalogue_cache_key(supplier))
                     return {
-                        "items": items[:quantity],
-                        "source": "supplier",
-                        "supplier_id": row["supplier_id"],
-                        "supplier_alias": log_doc["supplier_alias"],
-                        "supplier_product_id": row["supplier_product_id"],
-                        "supplier_order_code": data.get("orderCode"),
+                        "items": result.items, "source": "supplier", "supplier_id": row["supplier_id"],
+                        "supplier_alias": log_doc["supplier_alias"], "supplier_product_id": row["supplier_product_id"],
+                        "supplier_order_code": result.order_code,
                     }
-                if items or (isinstance(data, dict) and data.get("success")):
-                    log_doc.update(status="uncertain", error="Supplier reported an incomplete delivery", item_count=len(items))
+                last_error = result.error
+                if result.status == "uncertain":
+                    log_doc.update(status="uncertain", error=last_error, item_count=len(result.items),
+                                   supplier_order_code=result.order_code, client_order_id=request_id)
                     await _log_supplier_api_event(log_doc)
                     return {"items": [], "source": "supplier", "uncertain": True, "supplier_id": row["supplier_id"],
-                            "supplier_partial_items": items, "error": "Supplier reported an incomplete delivery"}
-                last_error = str((data or {}).get("message") if isinstance(data, dict) else "") or f"Supplier HTTP {resp.status}"
-                log_doc.update({"error": last_error, "http_status": resp.status})
+                            "supplier_partial_items": result.items, "client_order_id": request_id,
+                            "supplier_order_code": result.order_code, "error": last_error}
+                log_doc["error"] = last_error
             except Exception as exc:
-                last_error = str(exc).replace(str(supplier.get("api_key") or ""), "<redacted>")
-                log_doc.update({"error": last_error[:500], "status": "uncertain"})
+                last_error = f"Vendor order requires review ({type(exc).__name__})"
+                log_doc.update(error=last_error, status="uncertain", client_order_id=request_id)
                 await _log_supplier_api_event(log_doc)
                 return {"items": [], "source": "supplier", "uncertain": True, "supplier_id": row["supplier_id"],
-                        "client_order_id": payload["client_order_id"], "error": last_error}
+                        "client_order_id": request_id, "error": last_error}
             await _log_supplier_api_event(log_doc)
     return {"items": [], "source": "supplier", "error": last_error}
 

@@ -65,6 +65,10 @@ from utils.channel_gate_settings import validate_channel_settings, validate_grou
 from utils.data_guard import GuardedDatabase, work_guard
 from utils.wallet_audit import change_wallet, event_id
 from utils.stock_reservations import reserve_stock, release_stock
+from utils.vendor_protocol import (
+    VENDOR_API_FORMATS, catalogue_request, order_request, parse_order_response,
+    stock_counts, validate_vendor, vendor_cache_key, vendor_cache_seconds, vendor_format,
+)
 from web_admin.operations import DEFAULTS as OPERATIONS_DEFAULTS, BOOL_KEYS as OPERATIONS_BOOL_KEYS, validate_settings as validate_operations_settings, register_operations_routes, start_operations_worker
 
 load_dotenv()
@@ -1589,24 +1593,6 @@ def log_supplier_api_event(db, event: dict) -> None:
         current_app.logger.warning("Could not save supplier API log", exc_info=True)
 
 
-def supplier_purchase_url(base_url: str) -> str:
-    base = str(base_url or "").strip().rstrip("/")
-    if base.endswith("/api/telegram-buyer"):
-        return f"{base}/purchase"
-    if base.endswith("/api"):
-        return f"{base}/telegram-buyer/purchase"
-    return f"{base}/api/telegram-buyer/purchase"
-
-
-def supplier_products_url(base_url: str) -> str:
-    base = str(base_url or "").strip().rstrip("/")
-    if base.endswith("/api/telegram-buyer"):
-        return f"{base}/products"
-    if base.endswith("/api"):
-        return f"{base}/telegram-buyer/products"
-    return f"{base}/api/telegram-buyer/products"
-
-
 def normalize_supplier_fallbacks(product: dict | None) -> list[dict]:
     if not product or not product.get("external_supplier_fallback_enabled"):
         return []
@@ -1624,59 +1610,28 @@ def normalize_supplier_fallbacks(product: dict | None) -> list[dict]:
     return sorted(clean_rows, key=lambda row: int(row.get("priority") or 999))
 
 
-def supplier_item_text(row: Any) -> str:
-    if isinstance(row, str):
-        return row.strip()
-    if not isinstance(row, dict):
-        return str(row or "").strip()
-    raw = str(row.get("raw") or row.get("item") or row.get("code") or "").strip()
-    if raw:
-        return raw
-    parts = []
-    if row.get("user"):
-        parts.append(f"User: {row.get('user')}")
-    if row.get("password"):
-        parts.append(f"Pass: {row.get('password')}")
-    if row.get("verifyEmail"):
-        parts.append(f"Verify Email: {row.get('verifyEmail')}")
-    return "\n".join(parts).strip()
-
-
-def supplier_response_items(payload: dict) -> list[str]:
-    candidates = payload.get("deliveredAccounts") or payload.get("items") or payload.get("accounts") or []
-    if not isinstance(candidates, list):
-        return []
-    return [text for text in (supplier_item_text(row) for row in candidates) if text]
-
-
 _SUPPLIER_HTTP_POOL = ThreadPoolExecutor(max_workers=4)
 _SUPPLIER_HTTP_LOCK = threading.Lock()
 _SUPPLIER_HTTP_CACHE = {}
 
 
 def _supplier_stock_future(supplier):
-    key = (str(supplier['_id']), str(supplier.get('base_url')), buyer_api_key_hash(supplier.get('api_key', '')))
+    key = vendor_cache_key(supplier)
     with _SUPPLIER_HTTP_LOCK:
         entry = _SUPPLIER_HTTP_CACHE.get(key)
-        if entry and (not entry[1].done() or time.monotonic() - entry[0] < 30):
+        if entry and (not entry[1].done() or time.monotonic() - entry[0] < vendor_cache_seconds(supplier)):
             return entry[1]
         if len(_SUPPLIER_HTTP_CACHE) > 1024:
             for old_key, old in list(_SUPPLIER_HTTP_CACHE.items()):
-                if old[1].done() and time.monotonic() - old[0] > 30:
+                if old[1].done() and time.monotonic() - old[0] > 60:
                     _SUPPLIER_HTTP_CACHE.pop(old_key, None)
         def fetch():
             try:
-                api_key = str(supplier.get('api_key') or '').strip()
-                response = requests.get(supplier_products_url(supplier.get('base_url', '')),
-                    headers={'Authorization': 'Bearer ' + api_key},
-                    params={'key': api_key} if supplier.get('legacy_query_auth', True) else {}, timeout=(2, 3))
-                if getattr(response, 'status_code', 200) != 200:
-                    return {}
-                data = response.json()
-                if not isinstance(data, dict) or data.get('success') is False:
-                    return {}
-                return {str(row.get('product_id') or row.get('_id') or ''): max(0, int((row.get('stats') or {}).get('available') or 0))
-                        for row in data.get('products', []) if isinstance(row, dict)}
+                url, request_options = catalogue_request(supplier)
+                with requests.get(url, timeout=(2, 3), **request_options) as response:
+                    if response.status_code != 200:
+                        return {}
+                    return stock_counts(supplier, response.json())
             except Exception:
                 return {}
         future = _SUPPLIER_HTTP_POOL.submit(fetch)
@@ -1724,43 +1679,41 @@ def purchase_from_supplier_fallbacks(db, product_name: str, quantity: int, *, or
             "status": "failed",
             "created_at": utcnow(),
         }
+        request_id = f"{order_id or uuid.uuid4().hex}-{row['supplier_id']}"[:120]
         try:
-            resp = requests.post(
-                supplier_purchase_url(supplier.get("base_url", "")),
-                json={
-                    "key": str(supplier.get("api_key") or "").strip(),
-                    "product_id": row["supplier_product_id"],
-                    "quantity": int(quantity or 1),
-                    "client_order_id": f"{order_id or uuid.uuid4().hex}-{row['supplier_id']}"[:120],
-                },
-                timeout=35,
-            )
-            data = resp.json()
-            items = supplier_response_items(data if isinstance(data, dict) else {})
-            if resp.status_code == 200 and isinstance(data, dict) and data.get("success") and len(items) >= quantity:
-                log_doc.update({"status": "success", "supplier_order_code": data.get("orderCode"), "item_count": len(items)})
+            url, request_options = order_request(supplier, row["supplier_product_id"], quantity, request_id)
+        except ValueError:
+            log_doc["error"] = "Vendor connection settings are invalid"
+            log_supplier_api_event(db, log_doc)
+            continue
+        try:
+            with requests.post(url, timeout=35, **request_options) as response:
+                result = parse_order_response(supplier, response.status_code, response.json(), quantity, request_id)
+                log_doc["http_status"] = response.status_code
+            if result.status == "success":
+                log_doc.update(status="success", supplier_order_code=result.order_code, item_count=len(result.items))
                 log_supplier_api_event(db, log_doc)
                 with _SUPPLIER_HTTP_LOCK:
-                    _SUPPLIER_HTTP_CACHE.pop((str(supplier['_id']), str(supplier.get('base_url')), buyer_api_key_hash(supplier.get('api_key', ''))), None)
+                    _SUPPLIER_HTTP_CACHE.pop(vendor_cache_key(supplier), None)
                 return {
-                    "items": items[:quantity],
-                    "source": "supplier",
-                    "supplier_id": row["supplier_id"],
-                    "supplier_alias": log_doc["supplier_alias"],
-                    "supplier_product_id": row["supplier_product_id"],
-                    "supplier_order_code": data.get("orderCode"),
+                    "items": result.items, "source": "supplier", "supplier_id": row["supplier_id"],
+                    "supplier_alias": log_doc["supplier_alias"], "supplier_product_id": row["supplier_product_id"],
+                    "supplier_order_code": result.order_code,
                 }
-            if items or (isinstance(data, dict) and data.get("success")):
-                log_doc.update(status="uncertain", error="Supplier reported an incomplete delivery", item_count=len(items))
+            if result.status == "uncertain":
+                log_doc.update(status="uncertain", error=result.error, item_count=len(result.items),
+                               supplier_order_code=result.order_code, client_order_id=request_id)
                 log_supplier_api_event(db, log_doc)
                 return {"items": [], "source": "supplier", "uncertain": True, "supplier_id": row["supplier_id"],
-                        "supplier_partial_items": items, "error": "Supplier reported an incomplete delivery"}
-            log_doc.update({"error": str(data.get("message") if isinstance(data, dict) else "") or f"Supplier HTTP {resp.status_code}", "http_status": resp.status_code})
+                        "supplier_partial_items": result.items, "client_order_id": request_id,
+                        "supplier_order_code": result.order_code, "error": result.error}
+            log_doc["error"] = result.error
         except Exception as exc:
-            log_doc.update({"error": str(exc).replace(str(supplier.get("api_key") or ""), "<redacted>")[:500], "status": "uncertain"})
+            error = f"Vendor order requires review ({type(exc).__name__})"
+            log_doc.update(error=error, status="uncertain", client_order_id=request_id)
             log_supplier_api_event(db, log_doc)
             return {"items": [], "source": "supplier", "uncertain": True, "supplier_id": row["supplier_id"],
-                    "client_order_id": f"{order_id}-{row['supplier_id']}"[:120]}
+                    "client_order_id": request_id, "error": error}
         log_supplier_api_event(db, log_doc)
     return {"items": [], "source": "supplier", "error": "No supplier had enough stock"}
 
@@ -2857,7 +2810,8 @@ def register_routes(app: Flask) -> None:
     def supplier_apis():
         rows = list(app.db.supplier_apis.find({}).sort("alias", 1))
         recent_logs = list(app.db.supplier_api_logs.find({}).sort("created_at", -1).limit(30))
-        return render_template("supplier_apis.html", suppliers=rows, recent_logs=recent_logs)
+        return render_template("supplier_apis.html", suppliers=rows, recent_logs=recent_logs,
+                               api_formats=VENDOR_API_FORMATS, vendor_format=vendor_format)
 
     @app.post("/supplier-apis/save")
     @login_required
@@ -2869,11 +2823,21 @@ def register_routes(app: Flask) -> None:
         base_url = str(request.form.get("base_url") or "").strip().rstrip("/")
         api_key = str(request.form.get("api_key") or "").strip()
         enabled = request.form.get("enabled") == "1"
-        if not alias or not base_url or not api_key:
-            flash("Alias, base URL, and API key are required.", "error")
+        existing = None
+        if supplier_id:
+            if ObjectId.is_valid(supplier_id):
+                existing = app.db.supplier_apis.find_one({"_id": ObjectId(supplier_id)})
+            if existing is None:
+                flash("Vendor API not found.", "error")
+                return redirect(url_for("supplier_apis"))
+        api_format = str(request.form.get("api_format") or (existing or {}).get("api_format") or "auto")
+        api_key = api_key or str((existing or {}).get("api_key") or "").strip()
+        if not alias or not base_url or not api_key or api_format not in VENDOR_API_FORMATS:
+            flash("Alias, a valid API format, base URL, and API key are required.", "error")
             return redirect(url_for("supplier_apis"))
         fields = {
             "alias": alias,
+            "api_format": api_format,
             "legacy_query_auth": request.form.get('legacy_query_auth') == '1',
             "name": alias,
             "base_url": base_url,
@@ -2882,7 +2846,12 @@ def register_routes(app: Flask) -> None:
             "enabled": enabled,
             "updated_at": utcnow(),
         }
-        if supplier_id and ObjectId.is_valid(supplier_id):
+        try:
+            validate_vendor(fields)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("supplier_apis"))
+        if existing is not None:
             app.db.vendor_catalog_snapshots.delete_one({"_id": supplier_id})
             app.db.supplier_apis.update_one({"_id": ObjectId(supplier_id)}, {"$set": fields})
             flash(f"Vendor API {alias} updated.", "success")

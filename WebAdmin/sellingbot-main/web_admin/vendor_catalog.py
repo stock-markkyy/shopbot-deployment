@@ -4,65 +4,59 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_UP
-from urllib.parse import urlsplit
 
 import requests
 from bson import ObjectId
 from flask import abort, flash, redirect, render_template, request, url_for
 from pymongo.errors import DuplicateKeyError
+from utils.vendor_protocol import TELEGRAM_BUYER, catalogue_request, catalogue_rows, vendor_format
 
 
 class CatalogueError(ValueError):
     pass
 
 
-def fetch_catalogue(supplier, shop):
-    url = shop.supplier_products_url(supplier.get('base_url', ''))
-    parsed = urlsplit(url)
-    if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username:
-        raise CatalogueError('Vendor URL must be an HTTP or HTTPS address without embedded credentials.')
-    key = str(supplier.get('api_key') or '').strip()
-    if not key or any(ord(char) < 32 for char in key):
-        raise CatalogueError('Vendor API key is empty or contains invalid characters.')
-    with requests.get(url, headers={'Authorization': 'Bearer ' + key},
-                      params={'key': key} if supplier.get('legacy_query_auth', True) else {},
-                      timeout=(3, 8), stream=True, allow_redirects=False) as response:
+def fetch_catalogue(supplier):
+    try:
+        url, request_options = catalogue_request(supplier)
+    except ValueError as exc:
+        raise CatalogueError(str(exc)) from exc
+    with requests.get(url, timeout=(3, 8), stream=True, **request_options) as response:
         if response.status_code != 200:
-            raise CatalogueError(f'Vendor returned HTTP {response.status_code}. Check its URL, API access and key.')
+            raise CatalogueError(f'Vendor returned HTTP {response.status_code}. Check its format, base URL and API key.')
         chunks, size = [], 0
         for chunk in response.iter_content(65536):
             size += len(chunk)
             if size > 2 * 1024 * 1024:
                 raise CatalogueError('Vendor catalogue exceeds the 2 MB preview limit.')
             chunks.append(chunk)
-        data = json.loads(b''.join(chunks))
-    if not isinstance(data, dict) or data.get('success') is False or not isinstance(data.get('products'), list):
-        raise CatalogueError('Vendor did not return a compatible product catalogue.')
+    try:
+        records = catalogue_rows(supplier, json.loads(b''.join(chunks)), limit=1000)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CatalogueError('Vendor returned a non-JSON catalogue. Check its base URL and format.') from exc
+    except ValueError as exc:
+        raise CatalogueError(str(exc)) from exc
+
+    legacy = vendor_format(supplier) == TELEGRAM_BUYER
     rows, seen = [], set()
-    if len(data['products']) > 1000:
-        raise CatalogueError('Vendor catalogue exceeds the 1,000 product preview limit.')
-    for row in data['products']:
-        if not isinstance(row, dict):
-            continue
-        product_id = str(row.get('product_id') or row.get('_id') or '').strip()
-        name = str(row.get('product_name') or row.get('product_name_raw') or '').strip()
-        if not product_id or len(product_id) > 200 or not name or product_id in seen:
+    for record in records:
+        product_id = record['product_id']
+        if not record['name'] or product_id in seen:
             continue
         seen.add(product_id)
+        price, selling_price = None, None
         try:
-            price = Decimal(str(row.get('walletPricing', row.get('pricing', 0))))
-            if not price.is_finite() or price < 0 or price > 1000000:
-                continue
-            stock = max(0, int((row.get('stats') or {}).get('available') or 0))
+            wholesale = Decimal(str(record['price']))
+            if wholesale.is_finite() and 0 <= wholesale <= 1000000:
+                price = str(wholesale)
+                if legacy:
+                    selling_price = str(max(Decimal('0.01'), wholesale.quantize(Decimal('0.01'), rounding=ROUND_UP)))
         except (ValueError, TypeError, InvalidOperation):
+            pass
+        if legacy and price is None:
             continue
-        supported = (row.get('walletCurrency', 'USDT') == 'USDT'
-                     and not row.get('isSlotProduct') and not row.get('requiresCustomerEmail')
-                     and not row.get('requiresSlotMonths') and not row.get('quantityFixed'))
-        rows.append({'product_id': product_id, 'name': name[:180], 'price': str(price),
-                     'selling_price': str(max(Decimal('0.01'), price.quantize(Decimal('0.01'), rounding=ROUND_UP))),
-                     'stock': stock, 'description': str(row.get('description') or '')[:4000],
-                     'supported': supported})
+        rows.append({**record, 'name': record['name'][:180], 'price': price, 'selling_price': selling_price,
+                     'description': record['description'][:4000]})
     return rows
 
 
@@ -90,7 +84,7 @@ def register_vendor_catalog_routes(app, shop):
             expiry = expiry.replace(tzinfo=timezone.utc)
         if not snapshot or not expiry or expiry <= now or request.args.get('refresh') == '1':
             try:
-                rows = fetch_catalogue(supplier, shop)
+                rows = fetch_catalogue(supplier)
             except Exception as error:
                 message = str(error) if isinstance(error, CatalogueError) else 'Could not load vendor products. Check the connection and try again.'
                 flash(message, 'error')
@@ -129,7 +123,7 @@ def register_vendor_catalog_routes(app, shop):
                     raise ValueError()
                 planned.append((row, float(price)))
         except (ValueError, InvalidOperation):
-            flash('Select supported USDT stock products and enter selling prices of at least 0.01 USDT, with up to two decimal places.', 'error')
+            flash('Select supported products and enter selling prices of at least 0.01 USDT, with up to two decimal places.', 'error')
             return redirect(url_for('vendor_products', supplier_id=supplier_id))
         added, skipped = 0, 0
         for row, price in planned:
