@@ -1,74 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Vendor APIs{% endblock %}
-{% macro vendor_api_builder(config={}, expanded=false) %}
-<details data-vendor-custom {% if expanded %}open{% endif %}>
-  <summary>Build API format</summary>
-  <div class="stacked-form">
-    <label>API docs (OpenAPI JSON or pasted instructions) <textarea rows="4" data-vendor-example="definition"></textarea></label>
-    <label>Catalogue response example (JSON) <textarea rows="3" data-vendor-example="catalogue"></textarea></label>
-    <label>Order request example (JSON) <textarea rows="3" data-vendor-example="order-request"></textarea></label>
-    <label>Successful order response example (JSON) <textarea rows="3" data-vendor-example="order"></textarea></label>
-    <small class="muted">Use redacted examples. The builder works in this page without calling the vendor.</small>
-    <div><button type="button" data-vendor-build>Build from docs or examples</button></div>
-    <div role="status" aria-live="polite" data-vendor-feedback></div>
-    <details data-vendor-mapping {% if expanded %}open{% endif %}>
-    <summary>Review API format</summary>
-    <div class="stacked-form">
-    <label>API authentication
-      <select name="custom_auth_mode">
-        {% for value, label in catalogue_auth_modes.items() %}<option value="{{ value }}" {% if value == (config.auth_mode or 'bearer') %}selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>API key header or query name <input name="custom_auth_name" value="{{ config.auth_name or '' }}" placeholder="X-API-Key or key"></label>
-    {% for key, label, example in catalogue_fields %}
-    <label>{{ label }} <input name="custom_{{ key }}" value="{{ config.get(key, '') }}" placeholder="{{ example }}"></label>
-    {% endfor %}
-    <label>Order API format
-      <select name="custom_order_format">
-        <option value="">Catalogue preview only</option>
-        {% for value in supported_order_formats %}<option value="{{ value }}" {% if value == config.order_format %}selected{% endif %}>{{ api_formats[value] }}</option>{% endfor %}
-        <option value="{{ mapped_order_format }}" {% if config.order_format == mapped_order_format %}selected{% endif %}>Mapped JSON order</option>
-      </select>
-    </label>
-    <details data-vendor-order {% if config.order_format == mapped_order_format %}open{% endif %}>
-      <summary>Mapped order request and delivery</summary>
-      <div class="stacked-form">
-        <p class="muted">Use a JSON POST route on the same vendor domain. Use dots for nested response fields and <code>$</code> for the entire response.</p>
-        {% for key, label, example in mapped_order_fields %}
-        <label>{{ label }} <input name="custom_{{ key }}" value="{{ config.get(key, '') }}" placeholder="{{ example }}"></label>
-        {% endfor %}
-        <label>Product ID type
-          <select name="custom_product_id_type">
-            <option value="text">Text</option>
-            <option value="integer" {% if config.product_id_type == 'integer' %}selected{% endif %}>Integer</option>
-          </select>
-        </label>
-        <label>Order reference location
-          <select name="custom_reference_location">
-            <option value="body">JSON order body</option>
-            <option value="header" {% if config.reference_location == 'header' %}selected{% endif %}>HTTP header</option>
-          </select>
-        </label>
-      </div>
-    </details>
-    </div>
-    </details>
-  </div>
-</details>
-{% endmacro %}
 {% block content %}
 <div class="page-header"><div><h1>Vendor APIs</h1><p class="muted">Add supplier APIs used when your local stock is low or unavailable.</p></div></div>
 
 <section class="panel">
   <h2>Add vendor API</h2>
-  <form method="post" action="{{ url_for('save_supplier_api') }}" class="stacked-form" data-vendor-form>
+  <form method="post" action="{{ url_for('save_supplier_api') }}" class="stacked-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Alias<input name="alias" placeholder="Vendor Name" required></label>
-    <label>API format<select name="api_format">{% for value, label in api_formats.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+    <label>API format<select name="api_format">{% for value, label in preset_formats.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
     <label>Base URL<input name="base_url" placeholder="https://example.com" required></label>
     <label>API key<input type="password" name="api_key" autocomplete="new-password"></label>
     <label class="choice-pill"><input type="checkbox" name="legacy_query_auth" value="1"> Legacy query-key authentication (only for vendors that require ?key=…)</label>
-    {{ vendor_api_builder() }}
     <label class="choice-pill"><input type="checkbox" name="enabled" value="1" checked> Enabled</label>
     <button class="primary" type="submit">Add vendor</button>
   </form>
@@ -88,17 +31,19 @@
         <td>{{ 'Enabled' if supplier.enabled is not sameas false else 'Disabled' }}</td>
         <td>
           {% if supplier.enabled is not sameas false %}<a class="small-button" href="{{ url_for('vendor_products', supplier_id=supplier._id|string) }}">Load vendor products</a>{% endif %}
-          <form method="post" action="{{ url_for('save_supplier_api') }}" class="stacked-form compact-form" data-vendor-form {% if supplier.api_key %}data-vendor-saved-key{% endif %}>
+          <form method="post" action="{{ url_for('save_supplier_api') }}" class="stacked-form compact-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="supplier_id" value="{{ supplier._id }}">
             <input name="alias" value="{{ supplier.alias }}" required>
             <select name="api_format" aria-label="Vendor API format">
-              {% for value, label in api_formats.items() %}<option value="{{ value }}" {% if value == (supplier.api_format or 'auto') %}selected{% endif %}>{{ label }}</option>{% endfor %}
+              {% for value, label in preset_formats.items() %}<option value="{{ value }}" {% if value == (supplier.api_format or 'auto') %}selected{% endif %}>{{ label }}</option>{% endfor %}
+              {% if supplier.custom_api or supplier.api_format == custom_format %}
+              <option value="{{ custom_format }}" {% if supplier.api_format == custom_format %}selected{% endif %}>{{ api_formats[custom_format] }} (saved profile)</option>
+              {% endif %}
             </select>
             <input name="base_url" value="{{ supplier.base_url }}" required>
             <input type="password" name="api_key" autocomplete="new-password" placeholder="Leave blank to keep the saved key" aria-label="New vendor API key">
             <label class="choice-pill"><input type="checkbox" name="legacy_query_auth" value="1" {% if supplier.legacy_query_auth is not sameas false %}checked{% endif %}> Legacy query-key authentication</label>
-            {{ vendor_api_builder(supplier.custom_api or {}, supplier.api_format == 'custom-json') }}
             <label class="choice-pill"><input type="checkbox" name="enabled" value="1" {% if supplier.enabled is not sameas false %}checked{% endif %}> Enabled</label>
             <button type="submit">Save</button>
           </form>
@@ -143,4 +88,3 @@
   {% endif %}
 </section>
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ url_for('static', filename='vendor_api_builder.js') }}"></script>{% endblock %}

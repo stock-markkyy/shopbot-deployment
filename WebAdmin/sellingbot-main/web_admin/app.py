@@ -65,9 +65,9 @@ from utils.channel_gate_settings import validate_channel_settings, validate_grou
 from utils.data_guard import GuardedDatabase, work_guard
 from utils.wallet_audit import change_wallet, event_id
 from utils.stock_reservations import reserve_stock, release_stock
-from utils.vendor_custom import AUTH_MODES, CATALOGUE_FIELDS, CUSTOM_JSON, MAPPED_ORDER, ORDER_FIELDS, settings_from_form
+from utils.vendor_custom import CUSTOM_JSON, custom_settings
 from utils.vendor_protocol import (
-    ORDER_FORMATS, VENDOR_API_FORMATS, catalogue_request, order_request, parse_order_response,
+    VENDOR_API_FORMATS, catalogue_request, order_request, parse_order_response,
     stock_counts, validate_vendor, vendor_cache_key, vendor_cache_seconds, vendor_format, vendor_order_format,
 )
 from web_admin.operations import DEFAULTS as OPERATIONS_DEFAULTS, BOOL_KEYS as OPERATIONS_BOOL_KEYS, validate_settings as validate_operations_settings, register_operations_routes, start_operations_worker
@@ -2815,11 +2815,10 @@ def register_routes(app: Flask) -> None:
     def supplier_apis():
         rows = list(app.db.supplier_apis.find({}).sort("alias", 1))
         recent_logs = list(app.db.supplier_api_logs.find({}).sort("created_at", -1).limit(30))
+        preset_formats = {value: label for value, label in VENDOR_API_FORMATS.items() if value != CUSTOM_JSON}
         return render_template("supplier_apis.html", suppliers=rows, recent_logs=recent_logs,
                                api_formats=VENDOR_API_FORMATS, vendor_format=vendor_format,
-                               catalogue_fields=CATALOGUE_FIELDS, catalogue_auth_modes=AUTH_MODES,
-                               supported_order_formats=ORDER_FORMATS, mapped_order_format=MAPPED_ORDER,
-                               mapped_order_fields=ORDER_FIELDS)
+                               preset_formats=preset_formats, custom_format=CUSTOM_JSON)
 
     @app.post("/supplier-apis/save")
     @login_required
@@ -2854,10 +2853,15 @@ def register_routes(app: Flask) -> None:
             "enabled": enabled,
             "updated_at": utcnow(),
         }
+        validation_fields = fields
         if api_format == CUSTOM_JSON:
-            fields["custom_api"] = settings_from_form(request.form)
+            saved_profile = custom_settings(existing or {})
+            if not saved_profile:
+                flash("Choose a supported API format for a new vendor.", "error")
+                return redirect(url_for("supplier_apis"))
+            validation_fields = {**fields, "custom_api": saved_profile}
         try:
-            validate_vendor(fields)
+            validate_vendor(validation_fields)
         except ValueError as exc:
             flash(str(exc), "error")
             return redirect(url_for("supplier_apis"))

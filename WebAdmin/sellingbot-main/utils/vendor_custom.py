@@ -7,31 +7,15 @@ from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 CUSTOM_JSON = "custom-json"
 MAPPED_ORDER = "mapped-json"
 MAX_CATALOGUE_BYTES = 2 * 1024 * 1024
-AUTH_MODES = {
-    "bearer": "Bearer token", "header": "API key header",
-    "query": "API key query parameter", "none": "No authentication",
+AUTH_MODES = {"bearer", "header", "query", "none"}
+CATALOGUE_PATH_LABELS = {
+    "products_path": "Product list path",
+    "product_id_path": "Product ID field",
+    "product_name_path": "Product name field",
+    "stock_path": "Available stock field",
+    "price_path": "Wholesale price field",
+    "currency_path": "Currency field",
 }
-CATALOGUE_FIELDS = (
-    ("catalogue_route", "Catalogue route", "/api/products"),
-    ("products_path", "Product list path", "data.products or $"),
-    ("product_id_path", "Product ID field", "id"),
-    ("product_name_path", "Product name field", "name"),
-    ("stock_path", "Available stock field", "stock.available"),
-    ("price_path", "Wholesale price field (optional)", "price"),
-    ("currency_path", "Currency field (optional)", "currency"),
-)
-ORDER_FIELDS = (
-    ("order_route", "Order route", "/api/orders"),
-    ("order_product_field", "Product ID request field", "product_id"),
-    ("order_quantity_field", "Quantity request field", "quantity"),
-    ("order_reference_field", "Order reference field or header name", "external_order_id"),
-    ("delivery_path", "Delivery response path", "data.items"),
-    ("delivery_fields", "Fields inside each delivered item (optional)", "code or email,password"),
-    ("success_path", "Success response field (optional)", "success or data.status"),
-    ("success_value", "Expected success value (optional)", "true or completed"),
-    ("returned_reference_path", "Returned order reference path (optional)", "data.external_order_id"),
-    ("order_code_path", "Supplier order ID path (optional)", "data.order_id"),
-)
 FIELD_NAME = re.compile(r"[A-Za-z0-9_-]{1,80}")
 RESPONSE_PATH = re.compile(r"\$|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
 REQUIRED_PATHS = {"products_path", "product_id_path", "product_name_path", "stock_path"}
@@ -44,12 +28,6 @@ RESERVED_HEADERS = {
 def custom_settings(supplier: dict) -> dict:
     value = supplier.get("custom_api")
     return value if isinstance(value, dict) else {}
-
-
-def settings_from_form(form) -> dict:
-    fields = [key for key, _, _ in (*CATALOGUE_FIELDS, *ORDER_FIELDS)]
-    fields += ["auth_mode", "auth_name", "order_format", "reference_location", "product_id_type"]
-    return {key: str(form.get("custom_" + key) or "").strip() for key in fields}
 
 
 def custom_endpoint(supplier: dict, route_field: str = "catalogue_route") -> tuple[str, list[tuple[str, str]]]:
@@ -83,7 +61,7 @@ def validate_custom(supplier: dict) -> None:
             raise ValueError("Enter a valid API key header or query parameter name.")
         if auth == "header" and name.lower() in RESERVED_HEADERS:
             raise ValueError("Use the vendor's API key header, or select Bearer token for Authorization.")
-    for key, label, _ in CATALOGUE_FIELDS[1:]:
+    for key, label in CATALOGUE_PATH_LABELS.items():
         value = settings.get(key) or ""
         if (value or key in REQUIRED_PATHS) and (len(value) > 200 or not RESPONSE_PATH.fullmatch(value)):
             raise ValueError(f"{label} needs a field path such as data.items, or $ for the entire response.")
