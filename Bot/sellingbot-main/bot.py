@@ -56,7 +56,7 @@ from handlers.channel_gate import require_channel_membership, handle_channel_gat
 from handlers.api_catalog import cmd_api_products, handle_api_catalog
 from utils.update_processor import OrderedUserProcessor
 from utils.update_context import upserts, UpdateCache
-from utils.callback_loading import start_callback_loading
+from utils.callback_loading import start_loading_indicator
 from handlers.search import cmd_search, handle_search_callback, handle_search_input, clear_search_flow
 from handlers.product_requests import clear_product_request, handle_product_request_input
 
@@ -799,7 +799,7 @@ async def log_runtime_error(update: object, context: ContextTypes.DEFAULT_TYPE) 
 class CoordinatedApplication(Application):
     async def process_update(self, update):
         started_at = time.monotonic()
-        loading_finished = start_callback_loading(self, update)
+        loading_finished = start_loading_indicator(self, update)
         token = upserts.set(UpdateCache())
         try:
             async with async_update_unit(db.get_db()):

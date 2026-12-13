@@ -1,15 +1,13 @@
-"""Show a quiet, temporary loading message for private bot button presses."""
+"""Show a temporary hourglass for buttons and commands in private chats."""
 
 import asyncio
 import logging
 
-from pymongo.errors import PyMongoError
 from telegram.error import TelegramError
-
-import database as db
-from utils.i18n import tr
+from telegram.ext import filters
 
 logger = logging.getLogger(__name__)
+BUTTON_LOADING_DELAY_SECONDS = 0.8
 LOADING_MIN_VISIBLE_SECONDS = 1.0
 LOADING_MAX_VISIBLE_SECONDS = 3.0
 REQUEST_TIMEOUTS = {
@@ -20,30 +18,43 @@ REQUEST_TIMEOUTS = {
 }
 
 
-def start_callback_loading(application, update) -> asyncio.Event | None:
-    query = getattr(update, "callback_query", None)
+def start_loading_indicator(application, update) -> asyncio.Event | None:
     chat = getattr(update, "effective_chat", None)
-    if query is None or not isinstance(query.data, str) or getattr(chat, "type", None) != "private":
+    if getattr(chat, "type", None) != "private":
         return None
 
+    query = getattr(update, "callback_query", None)
+    if query is not None and isinstance(query.data, str):
+        source_message = query.message
+        delay = BUTTON_LOADING_DELAY_SECONDS
+    else:
+        source_message = getattr(update, "message", None)
+        if source_message is None or not filters.COMMAND.filter(source_message):
+            return None
+        delay = 0.0
+
+    thread_id = getattr(source_message, "message_thread_id", None)
     finished = asyncio.Event()
-    application.create_task(_show_loading(application.bot, chat.id, query, finished), update=update)
+    application.create_task(_show_loading(application.bot, chat.id, thread_id, finished, delay), update=update)
     return finished
 
 
-async def _show_loading(bot, chat_id: int, query, finished: asyncio.Event) -> None:
-    default_language = query.from_user.language_code or "en"
-    try:
-        lang = await asyncio.wait_for(db.get_user_language(query.from_user.id, default_language), timeout=0.35)
-    except (asyncio.TimeoutError, PyMongoError):
-        lang = default_language
+async def _show_loading(bot, chat_id: int, thread_id: int | None, finished: asyncio.Event, delay: float) -> None:
+    if delay:
+        try:
+            await asyncio.wait_for(finished.wait(), timeout=delay)
+            return
+        except asyncio.TimeoutError:
+            pass
+        if finished.is_set():
+            return
 
     message = None
     try:
         message = await bot.send_loading_message(
             chat_id=chat_id,
-            text=tr(lang, "callback_loading"),
-            message_thread_id=getattr(query.message, "message_thread_id", None),
+            text="⏳",
+            message_thread_id=thread_id,
             disable_notification=True,
             **REQUEST_TIMEOUTS,
         )
@@ -55,10 +66,10 @@ async def _show_loading(bot, chat_id: int, query, finished: asyncio.Event) -> No
         except asyncio.TimeoutError:
             pass
     except TelegramError as error:
-        logger.debug("Could not show callback loading message (%s)", type(error).__name__)
+        logger.debug("Could not show loading indicator (%s)", type(error).__name__)
     finally:
         if message is not None:
             try:
                 await bot.delete_message(chat_id=chat_id, message_id=message.message_id, **REQUEST_TIMEOUTS)
             except TelegramError as error:
-                logger.debug("Could not remove callback loading message (%s)", type(error).__name__)
+                logger.debug("Could not remove loading indicator (%s)", type(error).__name__)
