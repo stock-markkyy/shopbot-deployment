@@ -170,13 +170,15 @@ def _deliver(app, shop, job):
             payload['chat_id'] = current_groups['group_notifications_chat_id']
             payload.setdefault('notification', {})['notification_target_kind'] = 'group'
     group_post = job['kind'] == 'text' and bool(payload.get('group_recipient'))
+    group_purchase = group_post and payload.get('notification', {}).get('notification_type') == 'purchase'
     if group_post and not job.get('acknowledged_at'):
         if not group_enabled(current_groups, payload):
             _finish(db, job, {'status': 'cancelled', 'error': 'Group announcements are disabled for this notice.'})
             return
-        if (payload.get('notification', {}).get('notification_type') == 'purchase'
-                and (not payload.get('purchase_since')
-                     or payload['purchase_since'] != current_settings.get('group_notifications_purchase_since'))):
+        if group_purchase and (
+            not payload.get('purchase_since')
+            or payload['purchase_since'] != current_settings.get('group_notifications_purchase_since')
+        ):
             _finish(db, job, {'status': 'cancelled', 'error': 'The group purchase settings changed before delivery.'})
             return
         group_id = current_groups['group_notifications_chat_id']
@@ -254,23 +256,31 @@ def _deliver(app, shop, job):
                 if not job.get("acknowledged_at"):
                     payload["text"] = shop.tr(payload.get("language", "en"), payload.get("stock_notice_key", "fresh_stock_added"),
                         product=shop.html.escape(shop.product_emoji_label(product), quote=False), stock=available)
+    if group_purchase and not job.get('acknowledged_at'):
+        from web_admin.group_announcements import prepare_purchase_post
+        payload = prepare_purchase_post(db, shop, payload)
     if (payload.get('deep_link_product_id') or payload.get('deep_link_poll_id')) and not job.get('acknowledged_at'):
         from web_admin.group_announcements import bot_username
         username = bot_username(db, shop)
         if not username:
             attempts = int(job.get('attempts', 0)) + 1
-            _finish(db, job, {'status': 'failed' if attempts >= 5 else 'queued', 'attempts': attempts,
-                             'error': 'Could not resolve the bot username for the link button.',
-                             'next_attempt_at': now() + timedelta(seconds=30)})
-            return
-        if payload.get('deep_link_poll_id'):
-            from utils.survey import words
-            label = words(payload.get('language', 'en'))['vote']
-            link = 'poll_' + payload['deep_link_poll_id']
+            if not group_purchase or attempts < 5:
+                _finish(db, job, {'status': 'failed' if attempts >= 5 else 'queued', 'attempts': attempts,
+                                 'error': 'Could not resolve the bot username for the link button.',
+                                 'next_attempt_at': now() + timedelta(seconds=30)})
+                return
+            app.logger.warning("Sending purchase %s without its product button after bot username lookup failed.", job['job_id'])
         else:
-            label = shop.tr(payload.get('language', 'en'), 'channel_buy_product')
-            link = 'product_' + payload['deep_link_product_id']
-        payload['reply_markup'] = {'inline_keyboard': [[{'text': label, 'url': 'https://t.me/' + username + '?start=' + link}]]}
+            language = payload.get('language', 'en')
+            if payload.get('deep_link_poll_id'):
+                from utils.survey import words
+                label = words(language)['vote']
+                link = 'poll_' + payload['deep_link_poll_id']
+            else:
+                label_key = 'purchase_post_view_product' if group_purchase else 'channel_buy_product'
+                label = shop.tr(language, label_key)
+                link = 'product_' + payload['deep_link_product_id']
+            payload['reply_markup'] = {'inline_keyboard': [[{'text': label, 'url': 'https://t.me/' + username + '?start=' + link}]]}
     # Persist the fact that sending began. A process crash with no Telegram
     # acknowledgement is flagged for review rather than silently sent again.
     if not job.get("acknowledged_at"):

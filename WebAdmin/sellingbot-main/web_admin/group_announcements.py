@@ -98,7 +98,8 @@ def enqueue_purchases(db, shop, settings):
     language = recipient['language']
     title = shop.tr(language, 'purchase_post_title')
     for order in orders:
-        name = ' '.join(order['product_name'].split())
+        product_name = order['product_name']
+        name = ' '.join(product_name.split())
         buyer_id = str(order.get('user_id') or '')
         buyer = '*****'
         if buyer_id.isascii() and buyer_id.isdecimal() and len(buyer_id) > 3:
@@ -113,12 +114,32 @@ def enqueue_purchases(db, shop, settings):
                 'notification_title': title,
                 'notification_target_kind': 'group',
                 'notification_source': 'purchase_group',
-                'notification_product_name': name,
+                'notification_product_name': product_name,
             },
         }
         # A retry after the queue insert reuses the same Telegram delivery job.
         enqueue_job(db, 'text', payload, job_id='group-sale:' + str(order['_id']), priority=15)
         db.orders.update_one({'_id': order['_id']}, {'$set': {'sales_group_queued_at': datetime.now(timezone.utc)}})
+
+
+def prepare_purchase_post(db, shop, payload):
+    """Use the current product logo and link for a queued purchase notice."""
+    name = payload['notification'].get('notification_product_name')
+    if not name:
+        return payload
+    product = db.products.find_one({'name': shop.name_regex(name)}, {
+        '_id': 1, 'enabled': 1, 'premium_emoji_id': 1,
+    })
+    if not product:
+        return payload
+    prepared = dict(payload)
+    title, separator, details = payload['text'].partition('\n')
+    if separator:
+        prepared['text'] = title + separator + shop.product_emoji_label(product, details)
+    product_id = str(product['_id'])
+    if product.get('enabled') is not False and re.fullmatch(r'[a-fA-F0-9]{24}', product_id):
+        prepared['deep_link_product_id'] = product_id
+    return prepared
 
 
 def bot_username(db, shop):
