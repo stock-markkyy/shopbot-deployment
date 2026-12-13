@@ -24,3 +24,5 @@ If you already use SMTP on a supported plan, you can instead set `STOREFRONT_SMT
 After Railway redeploys, open the shop and request an email code. Link a Telegram wallet that already exists in the bot. Customers top up in Telegram and spend the same USDT balance on the website. Existing shop membership requirements apply at checkout. The catalogue uses enabled products with API access and USDT prices, including products linked to vendors.
 
 Check a small test order after verifying the displayed balance and price. Delivered items appear in **Orders**. Keep Railway variables with passwords and login secrets private.
+
+If sign-in says it is unavailable, open the latest WebAdmin deployment's **Deploy Logs** and search for `Storefront email setup`. The line lists variable names and their status, with no secret values. For Resend, the secret key, Resend key, and sender should say `set`. The SMTP host can say `missing` when you use Resend.

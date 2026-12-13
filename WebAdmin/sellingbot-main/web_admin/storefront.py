@@ -386,3 +386,15 @@ def mount_storefront(admin, shop):
     admin.config["STOREFRONT_MOUNT"] = path
     storefront = create_storefront_app(admin.db, shop, mount=path)
     admin.wsgi_app = DispatcherMiddleware(admin.wsgi_app, {path: storefront})
+    config = storefront.config
+    status = "ready" if email_ready(config) else "unavailable"
+    secret_status = "set" if config["SHOP_SECRET_CONFIGURED"] else "missing or too short"
+    resend_status = "set" if config["SHOP_RESEND_API_KEY"] else "missing"
+    from_status = "set" if config["SHOP_EMAIL_FROM"] else "missing"
+    smtp_status = "set" if config["SHOP_SMTP_HOST"] else "missing"
+    print(
+        f"Storefront email setup: {status} | STOREFRONT_SECRET_KEY={secret_status} | "
+        f"STOREFRONT_RESEND_API_KEY={resend_status} | STOREFRONT_FROM_EMAIL={from_status} | "
+        f"STOREFRONT_SMTP_HOST={smtp_status}",
+        flush=True,
+    )
