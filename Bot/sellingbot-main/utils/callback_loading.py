@@ -1,4 +1,4 @@
-"""Show a quiet, temporary loading message for slower private bot interactions."""
+"""Show a quiet, temporary loading message for private bot button presses."""
 
 import asyncio
 import logging
@@ -10,7 +10,6 @@ import database as db
 from utils.i18n import tr
 
 logger = logging.getLogger(__name__)
-LOADING_DELAY_SECONDS = 0.8
 LOADING_MIN_VISIBLE_SECONDS = 1.0
 LOADING_MAX_VISIBLE_SECONDS = 3.0
 REQUEST_TIMEOUTS = {
@@ -33,20 +32,11 @@ def start_callback_loading(application, update) -> asyncio.Event | None:
 
 
 async def _show_loading(bot, chat_id: int, query, finished: asyncio.Event) -> None:
-    try:
-        await asyncio.wait_for(finished.wait(), timeout=LOADING_DELAY_SECONDS)
-        return
-    except asyncio.TimeoutError:
-        pass
-
     default_language = query.from_user.language_code or "en"
     try:
         lang = await asyncio.wait_for(db.get_user_language(query.from_user.id, default_language), timeout=0.35)
     except (asyncio.TimeoutError, PyMongoError):
         lang = default_language
-
-    if finished.is_set():
-        return
 
     message = None
     try:
