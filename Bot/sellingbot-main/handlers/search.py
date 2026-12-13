@@ -23,11 +23,6 @@ def matches(product, keyword, lang):
     return all(word in haystack for word in _fold(keyword).split())
 
 
-def _product_helpers():
-    from handlers.user import _product_button_label, _product_callback
-    return _product_button_label, _product_callback
-
-
 async def _display(update, text, markup):
     if update.callback_query:
         from telegram.error import BadRequest
@@ -58,8 +53,8 @@ async def _results(update, keyword, page=0):
     settings = await db.get_payment_settings()
     pages = max(1, (len(products) + PAGE_SIZE - 1) // PAGE_SIZE)
     page = min(max(page, 0), pages - 1)
-    label, callback = _product_helpers()
-    rows = [[InlineKeyboardButton(label(product, settings, lang), callback_data=callback("product", product))] for product in products[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+    from handlers.user import _catalog_button
+    rows = [[_catalog_button(product, settings, lang)] for product in products[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
     navigation = []
     if page: navigation.append(InlineKeyboardButton(tr(lang, "btn_prev"), callback_data=f"search:page:{page - 1}"))
     if page + 1 < pages: navigation.append(InlineKeyboardButton(tr(lang, "btn_next"), callback_data=f"search:page:{page + 1}"))

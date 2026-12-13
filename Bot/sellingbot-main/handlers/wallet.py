@@ -13,12 +13,14 @@ Top-up flow:
 """
 
 import uuid
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
 import database as db
 from utils.i18n import tr
 from utils.crypto import UniqueUsdtAmountUnavailable, generate_unique_usdt_amount
+from utils.menu_buttons import styled_button
+from utils.messages import _compact_amount
 from utils.wallet_history import (
     WALLET_HISTORY_PAGE_SIZE,
     format_wallet_history_text,
@@ -42,10 +44,6 @@ def clear_wallet_flow(user_id: int | str | None) -> None:
     _wallet_flow.pop(uid, None)
 
 
-def _back_button(lang: str = "en") -> list[InlineKeyboardButton]:
-    return [InlineKeyboardButton(tr(lang, "btn_back"), callback_data="nav:back")]
-
-
 def _fmt_amount(value: float, currency: str) -> str:
     if currency == "inr":
         return f"₹{value:.2f}"
@@ -61,28 +59,56 @@ def _wallet_min_amount(settings: dict, currency: str) -> float:
     return db.parse_positive_float(limits.get("min_usdt"), 1, minimum=0.0001)
 
 
-def _wallet_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton(tr(lang, "btn_topup"), callback_data="nav:loadwallet")],
-        [InlineKeyboardButton(tr(lang, "wallet_history_title"), callback_data="wallethistory:0")],
-        _back_button(lang),
+def wallet_balance_lines(user: dict | None, settings: dict, lang: str) -> list[str]:
+    user = user or {}
+    return [
+        tr(lang, f"wallet_{currency}_balance", balance=_compact_amount(user.get(f"wallet_{currency}")))
+        for currency in ("usdt", "inr")
+        if _payment_enabled(settings, f"wallet_{currency}")
+    ]
+
+
+async def wallet_menu(user: dict | None, lang: str) -> tuple[str, InlineKeyboardMarkup]:
+    balances = wallet_balance_lines(user, await db.get_payment_settings(), lang)
+    text = "\n\n".join((
+        tr(lang, "wallet_title"),
+        "\n".join(balances) if balances else tr(lang, "wallet_no_currency"),
+    ))
+    return text, InlineKeyboardMarkup([
+        [styled_button(tr(lang, "btn_topup"), "nav:loadwallet", style="success")],
+        [styled_button(tr(lang, "wallet_history_title"), "wallethistory:0")],
+        [styled_button(tr(lang, "btn_main_menu"), "nav:back")],
     ])
 
 
-async def _load_wallet_keyboard(lang: str = "en") -> tuple[InlineKeyboardMarkup, bool]:
+async def wallet_topup_menu(lang: str) -> tuple[str, InlineKeyboardMarkup]:
     settings = await db.get_payment_settings()
-    rows: list[list[InlineKeyboardButton]] = []
-    if _payment_enabled(settings, "usdt"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_usdt"), callback_data="wallet_currency:usdt")])
-    if _payment_enabled(settings, "polygon"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_polygon"), callback_data="wallet_currency:polygon_usdt")])
-    if _payment_enabled(settings, "binance"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_binance"), callback_data="wallet_currency:binance_usdt")])
-    if _payment_enabled(settings, "upi"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_inr"), callback_data="wallet_currency:inr")])
-    has_methods = bool(rows)
-    rows.append(_back_button(lang))
-    return InlineKeyboardMarkup(rows), has_methods
+    methods = (
+        ("usdt", "usdt", "wallet_topup_usdt", "topup_guide_bep20"),
+        ("polygon", "polygon_usdt", "wallet_topup_polygon", "topup_guide_polygon"),
+        ("binance", "binance_usdt", "wallet_topup_binance", "topup_guide_binance"),
+        ("upi", "inr", "wallet_topup_inr", "topup_guide_upi"),
+    )
+    rows = []
+    notes = []
+    for method, currency, label, note in methods:
+        if _payment_enabled(settings, method):
+            notes.append(tr(lang, note))
+            rows.append([styled_button(tr(lang, label), f"wallet_currency:{currency}", style="success")])
+    text = tr(lang, "load_wallet_none")
+    if notes:
+        text = "\n\n".join((tr(lang, "load_wallet_title"), "\n".join(notes), tr(lang, "topup_guide_next")))
+    rows.extend([
+        [
+            styled_button(tr(lang, "btn_wallet"), "nav:wallet"),
+            styled_button(tr(lang, "wallet_history_title"), "wallethistory:0"),
+        ],
+        [
+            styled_button(tr(lang, "btn_support"), "nav:support"),
+            styled_button(tr(lang, "btn_main_menu"), "nav:back"),
+        ],
+    ])
+    return text, InlineKeyboardMarkup(rows)
 
 
 async def cmd_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -93,34 +119,8 @@ async def cmd_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(tr(lang, "start_first"))
         return
 
-    settings = await db.get_payment_settings()
-    inr_bal = float(user.get("wallet_inr", 0.0) or 0.0)
-    usdt_bal = float(user.get("wallet_usdt", 0.0) or 0.0)
-
-    lines = [tr(lang, "wallet_title"), ""]
-    if _payment_enabled(settings, "wallet_inr"):
-        lines.append(tr(lang, "wallet_inr_balance", balance=f"{inr_bal:.2f}"))
-    if _payment_enabled(settings, "wallet_usdt"):
-        lines.append(tr(lang, "wallet_usdt_balance", balance=f"{usdt_bal:.2f}"))
-    if len(lines) == 2:
-        lines.append(tr(lang, "wallet_no_currency"))
-
-    keyboard = _wallet_keyboard(lang)
-    await update.message.reply_text(
-        "\n".join(lines),
-        parse_mode="Markdown",
-        reply_markup=keyboard
-    )
-
-
-async def _send_load_wallet_options(message, lang: str = "en"):
-    keyboard, has_methods = await _load_wallet_keyboard(lang)
-    text = tr(lang, "load_wallet_title") if has_methods else tr(lang, "load_wallet_none")
-    await message.reply_text(
-        text,
-        parse_mode="Markdown",
-        reply_markup=keyboard
-    )
+    text, keyboard = await wallet_menu(user, lang)
+    await update.message.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
 
 
 async def cmd_load_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -130,7 +130,8 @@ async def cmd_load_wallet(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not user:
         await update.message.reply_text(tr(lang, "start_first"))
         return
-    await _send_load_wallet_options(update.message, lang)
+    text, keyboard = await wallet_topup_menu(lang)
+    await update.message.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
 
 
 
@@ -220,7 +221,7 @@ async def handle_wallet_currency_select(update: Update, context: ContextTypes.DE
     await query.edit_message_text(
         tr(lang, "topup_prompt", unit=unit, method_note=method_note, minimum=minimum),
         parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+        reply_markup=InlineKeyboardMarkup([[styled_button(tr(lang, "btn_back"), "nav:loadwallet")]])
     )
 
 async def handle_wallet_amount_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:

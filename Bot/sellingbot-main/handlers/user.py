@@ -29,10 +29,12 @@ from utils.product_emojis import label as product_emoji_label, prefix as product
 from config import SUPPORT_USERNAMES
 from utils.crypto import UniqueUsdtAmountUnavailable, generate_unique_usdt_amount
 from utils.messages import commands_text, compact_blank_lines, md_code, telegram_id, order_amount_text
+from utils.menu_buttons import styled_button
 from utils.i18n import tr, language_name, normalize_lang, SUPPORTED_LANGUAGES
 from utils.stock_subscriptions import subscribe_async, unsubscribe_async, is_subscribed_async
 from utils.api_documentation import text as api_documentation_text
 from handlers.replacements import start_report_from_query
+from handlers.wallet import wallet_balance_lines, wallet_menu, wallet_topup_menu
 
 logger = logging.getLogger(__name__)
 
@@ -154,11 +156,11 @@ def _language_keyboard(
     enabled = enabled_languages or ["en", "es"]
     rows = []
     if "en" in enabled:
-        rows.append([InlineKeyboardButton("🇬🇧 English", callback_data="lang:en")])
+        rows.append([styled_button("🇬🇧 English", "lang:en")])
     if "es" in enabled:
-        rows.append([InlineKeyboardButton("🇪🇸 Español", callback_data="lang:es")])
+        rows.append([styled_button("🇪🇸 Español", "lang:es")])
     if not rows:
-        rows.append([InlineKeyboardButton("🇬🇧 English", callback_data="lang:en")])
+        rows.append([styled_button("🇬🇧 English", "lang:en")])
     if back_lang is not None:
         rows.append(_back_button(back_lang))
     return InlineKeyboardMarkup(rows)
@@ -340,33 +342,35 @@ def _preorder_is_open(product: dict, stock_count: int | None = None) -> bool:
     return stock_count <= 0 and db.product_preorder_enabled(product) and capacity > 0
 
 
-def _product_button_label(product: dict, payment_settings: dict | None = None, lang: str = "en") -> str:
-    """Button label showing product price and stock available to new buyers."""
-    payment_settings = payment_settings or {}
+def _product_availability(product: dict, lang: str) -> tuple[str, str, str]:
+    if not product.get("enabled", True):
+        return "🚫", tr(lang, "stock_disabled"), "danger"
+
     stock_count = int(product.get("available_stock", len(product.get("stock", []) or [])) or 0)
-    enabled = product.get("enabled", True)
-    if not enabled:
-        prefix = "🚫"
-        stock_part = tr(lang, "stock_disabled")
-    elif stock_count <= 0 and product.get("external_supplier_available"):
-        prefix = "✅"
-        stock_part = "API stock"
-    elif stock_count <= 0:
-        if db.product_preorder_enabled(product):
-            capacity = int(product.get("preorder_capacity_remaining", 0) or 0)
-            if capacity > 0:
-                prefix = "📝"
-                stock_part = tr(lang, "stock_preorder_open", remaining=capacity)
-            else:
-                prefix = "⛔"
-                stock_part = tr(lang, "stock_preorder_full")
-        else:
-            prefix = "❌"
-            stock_part = tr(lang, "stock_sold_out")
-    else:
-        prefix = "✅"
-        stock_part = tr(lang, "stock_count", count=stock_count)
-    return product_emoji_prefix(product) + _fit_product_button(prefix, product['name'], stock_part, _price_label(product, payment_settings, lang=lang))
+    minimum, _ = _get_order_quantity_limits(product)
+    if stock_count >= minimum:
+        return "✅", tr(lang, "stock_count", count=stock_count), "success"
+    if stock_count > 0:
+        return "⛔", tr(lang, "stock_below_minimum"), "danger"
+    if db.product_preorder_enabled(product):
+        capacity = int(product.get("preorder_capacity_remaining", 0) or 0)
+        maximum = _preorder_limit_for_product(product, capacity)
+        if maximum >= minimum:
+            return "📝", tr(lang, "stock_preorder_open", remaining=maximum), "primary"
+        return "⛔", tr(lang, "stock_preorder_full"), "danger"
+    return "❌", tr(lang, "stock_sold_out"), "danger"
+
+
+def _catalog_button(
+    product: dict, payment_settings: dict | None = None, lang: str = "en", *,
+    action: str = "product", favorite: bool | None = None,
+) -> InlineKeyboardButton:
+    icon, stock, style = _product_availability(product, lang)
+    if favorite is not None:
+        icon = "⭐" if favorite else "☆"
+    price = _price_label(product, payment_settings or {}, lang=lang)
+    text = product_emoji_prefix(product) + _fit_product_button(icon, product["name"], stock, price)
+    return styled_button(text, _product_callback(action, product), style=style)
 
 
 _MENU_SECTIONS = {
@@ -391,42 +395,39 @@ _MENU_SECTIONS = {
 
 def _main_menu_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [styled_button(tr(lang, "btn_shop"), "nav:menu:shop", style="success")],
+        [styled_button(tr(lang, "menu_topup"), "nav:loadwallet", style="success")],
         [
-            InlineKeyboardButton(tr(lang, "btn_shop"), callback_data="nav:menu:shop"),
-            InlineKeyboardButton(tr(lang, "menu_topup"), callback_data="nav:loadwallet"),
+            styled_button(tr(lang, "menu_api"), "nav:api"),
+            styled_button(tr(lang, "btn_support"), "nav:support"),
         ],
         [
-            InlineKeyboardButton(tr(lang, "menu_api"), callback_data="nav:api"),
-            InlineKeyboardButton(tr(lang, "btn_support"), callback_data="nav:support"),
-        ],
-        [
-            InlineKeyboardButton(tr(lang, "menu_orders"), callback_data="nav:menu:orders"),
-            InlineKeyboardButton(tr(lang, "btn_language"), callback_data="nav:language"),
+            styled_button(tr(lang, "menu_orders"), "nav:menu:orders"),
+            styled_button(tr(lang, "btn_language"), "nav:language"),
         ],
     ])
 
 
 def _section_keyboard(items, lang: str) -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(tr(lang, label), callback_data=action)] for label, action in items]
-    rows.append([InlineKeyboardButton(tr(lang, "btn_main_menu"), callback_data="nav:back")])
+    rows = [
+        [styled_button(tr(lang, label), action, style="success" if action in {"nav:shop", "nav:orders"} else "primary")]
+        for label, action in items
+    ]
+    rows.append([styled_button(tr(lang, "btn_main_menu"), "nav:back")])
     return InlineKeyboardMarkup(rows)
 
 
-def _main_menu_text(first_name: str, lang: str = "en") -> str:
-    return tr(lang, "main_menu", first_name=escape_markdown(first_name, version=1))
-
-
 def _back_button(lang: str = "en", *, destination: str = "back") -> list[InlineKeyboardButton]:
-    return [InlineKeyboardButton(tr(lang, "btn_back"), callback_data=f"nav:{destination}")]
+    return [styled_button(tr(lang, "btn_back"), f"nav:{destination}")]
 
 
 def _product_list_keyboard(products: list[dict], payment_settings: dict | None = None, include_back: bool = True, lang: str = "en") -> InlineKeyboardMarkup:
     buttons = [
-        [InlineKeyboardButton(_product_button_label(p, payment_settings, lang), callback_data=_product_callback("product", p))]
+        [_catalog_button(p, payment_settings, lang)]
         for p in products
     ]
     if include_back:
-        buttons.append([InlineKeyboardButton(tr(lang, "btn_search"), callback_data="nav:search")])
+        buttons.append([styled_button(tr(lang, "btn_search"), "nav:search")])
         buttons.append(_back_button(lang, destination="menu:shop"))
     return InlineKeyboardMarkup(buttons)
 
@@ -439,19 +440,6 @@ def _product_buy_keyboard(back_to: str = "shop", lang: str = "en") -> InlineKeyb
         rows.append([InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:shop")])
     rows.append(_back_button(lang))
     return InlineKeyboardMarkup(rows)
-
-
-def _favorite_button_label(product: dict, payment_settings: dict | None = None, is_favorite: bool = False, lang: str = "en") -> str:
-    star = "⭐" if is_favorite else "☆"
-    stock_count = int(product.get("available_stock", len(product.get("stock", []) or [])) or 0)
-    if stock_count <= 0 and product.get("external_supplier_available"):
-        stock_part = "API stock"
-    elif stock_count <= 0 and db.product_preorder_enabled(product):
-        capacity = int(product.get("preorder_capacity_remaining", 0) or 0)
-        stock_part = tr(lang, "stock_preorder_open", remaining=capacity) if capacity > 0 else tr(lang, "stock_preorder_full")
-    else:
-        stock_part = tr(lang, "stock_sold_out") if stock_count <= 0 else tr(lang, "stock_count", count=stock_count)
-    return product_emoji_prefix(product) + _fit_product_button(star, product['name'], stock_part, _price_label(product, payment_settings or {}, lang=lang))
 
 
 def _favorite_name_set(favorite_names: list[str] | None) -> set[str]:
@@ -468,10 +456,7 @@ def _filter_favorite_products(products: list[dict], favorite_names: list[str] | 
 
 def _favorites_keyboard(favorite_products: list[dict], payment_settings: dict | None = None, lang: str = "en") -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(
-            _favorite_button_label(p, payment_settings, True, lang),
-            callback_data=_product_callback("favorite_buy", p)
-        )]
+        [_catalog_button(p, payment_settings, lang, action="favorite_buy", favorite=True)]
         for p in favorite_products
     ]
     rows.append([InlineKeyboardButton(tr(lang, "btn_edit_favorites"), callback_data="nav:favorites_edit")])
@@ -482,41 +467,13 @@ def _favorites_keyboard(favorite_products: list[dict], payment_settings: dict | 
 def _favorites_edit_keyboard(products: list[dict], payment_settings: dict | None = None, favorite_names: list[str] | None = None, lang: str = "en") -> InlineKeyboardMarkup:
     favorite_set = _favorite_name_set(favorite_names)
     rows = [
-        [InlineKeyboardButton(
-            _favorite_button_label(p, payment_settings, str(p.get("name", "")).strip().lower() in favorite_set, lang),
-            callback_data=_product_callback("fav", p)
-        )]
+        [_catalog_button(p, payment_settings, lang, action="fav",
+                         favorite=p["name"].strip().lower() in favorite_set)]
         for p in products
     ]
     rows.append([InlineKeyboardButton(tr(lang, "btn_back_favorites"), callback_data="nav:favorites")])
     rows.append([InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:menu:shop")])
     return InlineKeyboardMarkup(rows)
-
-
-def _wallet_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton(tr(lang, "btn_topup"), callback_data="nav:loadwallet")],
-        [InlineKeyboardButton(tr(lang, "wallet_history_title"), callback_data="wallethistory:0")],
-        _back_button(lang),
-    ])
-
-
-async def _load_wallet_keyboard(lang: str = "en") -> tuple[InlineKeyboardMarkup, bool]:
-    settings = await db.get_payment_settings()
-    rows: list[list[InlineKeyboardButton]] = []
-    if _payment_enabled(settings, "usdt"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_usdt"), callback_data="wallet_currency:usdt")])
-    if _payment_enabled(settings, "polygon"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_polygon"), callback_data="wallet_currency:polygon_usdt")])
-    if _payment_enabled(settings, "binance"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_binance"), callback_data="wallet_currency:binance_usdt")])
-    if _payment_enabled(settings, "upi"):
-        rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_inr"), callback_data="wallet_currency:inr")])
-    has_methods = bool(rows)
-    rows.append([InlineKeyboardButton(tr(lang, "btn_wallet"), callback_data="nav:wallet")])
-    rows.append([InlineKeyboardButton(tr(lang, "wallet_history_title"), callback_data="wallethistory:0")])
-    rows.append(_back_button(lang))
-    return InlineKeyboardMarkup(rows), has_methods
 
 
 def _clear_wallet_flow_if_available(user_id: int) -> None:
@@ -558,9 +515,9 @@ def _support_keyboard(include_back: bool = False, lang: str = "en") -> InlineKey
         url = _support_url(support)
         if url:
             label = tr(lang, "support_open") if len(supports) == 1 else tr(lang, "support_open_n", n=idx)
-            buttons.append([InlineKeyboardButton(label, url=url)])
+            buttons.append([styled_button(label, url=url)])
     if include_back:
-        buttons.append([InlineKeyboardButton(tr(lang, "btn_commands"), callback_data="nav:commands")])
+        buttons.append([styled_button(tr(lang, "btn_commands"), "nav:commands")])
         buttons.append(_back_button(lang))
     return InlineKeyboardMarkup(buttons) if buttons else None
 
@@ -883,7 +840,7 @@ def _orders_keyboard(page: int = 0, total_count: int = 0, lang: str = "en") -> I
     if nav_buttons:
         buttons.append(nav_buttons)
 
-    buttons.append([InlineKeyboardButton(tr(lang, "btn_shop_again"), callback_data="nav:shop")])
+    buttons.append([styled_button(tr(lang, "btn_shop_again"), "nav:shop", style="success")])
     buttons.append(_back_button(lang, destination="menu:orders"))
     return InlineKeyboardMarkup(buttons)
 
@@ -994,11 +951,17 @@ async def show_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _send_start_text(update, text, **kwargs)
         await _show_quantity_prompt(SimpleNamespace(edit_message_text=edit), user.id, product['name'])
         return
-    await _send_start_text(
-        update, _main_menu_text(user.first_name, lang),
-        parse_mode="Markdown",
-        reply_markup=_main_menu_keyboard(lang)
-    )
+    await _show_main_menu(update, saved_user, lang)
+
+
+async def _show_main_menu(update, saved_user: dict, lang: str):
+    name = escape_markdown(update.effective_user.first_name, version=1)
+    text = tr(lang, "main_menu", first_name=name)
+    if getattr(update.effective_chat, "type", None) == "private":
+        balances = wallet_balance_lines(saved_user, await db.get_payment_settings(), lang)
+        if balances:
+            text += "\n\n" + "\n".join(balances)
+    await _send_start_text(update, text, parse_mode="Markdown", reply_markup=_main_menu_keyboard(lang))
 
 
 async def _send_start_text(update, text, **kwargs):
@@ -1034,17 +997,13 @@ async def handle_language_select(update: Update, context: ContextTypes.DEFAULT_T
     if lang not in enabled:
         lang = "en"
     user_id = query.from_user.id
-    await db.upsert_user(user_id, query.from_user.username or "")
+    saved_user = await db.upsert_user(user_id, query.from_user.username or "")
     await db.set_user_language(user_id, lang)
     await query.answer(tr(lang, "language_changed"), show_alert=False)
     if context.user_data.get('pending_product_link') or context.user_data.get('pending_poll_link'):
         await show_start(update, context)
         return
-    await query.edit_message_text(
-        _main_menu_text(query.from_user.first_name, lang),
-        parse_mode="Markdown",
-        reply_markup=_main_menu_keyboard(lang),
-    )
+    await _show_main_menu(update, saved_user, lang)
 
 
 async def cmd_commands(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1329,7 +1288,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
     action_parts = action.split(":")
     base_action = action_parts[0]
     user_id = query.from_user.id
-    await db.upsert_user(user_id, query.from_user.username or "")
+    saved_user = await db.upsert_user(user_id, query.from_user.username or "")
     lang = await _user_lang(user_id)
 
     if await db.is_blocked(user_id):
@@ -1342,7 +1301,15 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             _shop_flow.pop(user_id, None)
             _clear_wallet_flow_if_available(user_id)
             title, items = section
-            await query.edit_message_text(tr(lang, title), reply_markup=_section_keyboard(items, lang))
+            section_name = action_parts[1]
+            text = tr(lang, title)
+            if section_name == "shop":
+                text = tr(lang, "shop_menu_intro")
+            elif section_name == "orders":
+                text = tr(lang, "orders_menu_intro")
+                if getattr(update.effective_chat, "type", None) == "private":
+                    text += "\n\n" + tr(lang, "orders_menu_count", count=await db.count_user_orders(user_id))
+            await query.edit_message_text(text, parse_mode="Markdown", reply_markup=_section_keyboard(items, lang))
         return
 
     if base_action == "shop":
@@ -1367,33 +1334,14 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if base_action == "wallet":
         _shop_flow.pop(user_id, None)
         _clear_wallet_flow_if_available(user_id)
-        user = await db.get_user(user_id)
-        inr_bal = float(user.get("wallet_inr", 0.0) if user else 0.0)
-        usdt_bal = float(user.get("wallet_usdt", 0.0) if user else 0.0)
-        payment_settings = await db.get_payment_settings()
-        lines = [tr(lang, "wallet_title"), ""]
-        if _payment_enabled(payment_settings, "wallet_usdt"):
-            lines.append(tr(lang, "wallet_usdt_balance", balance=_compact_amount(usdt_bal, 2)))
-        if _payment_enabled(payment_settings, "wallet_inr"):
-            lines.append(tr(lang, "wallet_inr_balance", balance=f"{inr_bal:.2f}"))
-        if len(lines) == 2:
-            lines.append(tr(lang, "wallet_no_currency"))
-        await query.edit_message_text(
-            "\n".join(lines),
-            parse_mode="Markdown",
-            reply_markup=_wallet_keyboard(lang)
-        )
+        text, keyboard = await wallet_menu(saved_user, lang)
+        await query.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
         return
 
     if base_action == "loadwallet":
         _shop_flow.pop(user_id, None)
         _clear_wallet_flow_if_available(user_id)
-        keyboard, has_methods = await _load_wallet_keyboard(lang)
-        text = (
-            tr(lang, "load_wallet_title")
-            if has_methods else
-            tr(lang, "load_wallet_none")
-        )
+        text, keyboard = await wallet_topup_menu(lang)
         await query.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
         return
 
@@ -1533,11 +1481,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if base_action == "back":
         _shop_flow.pop(user_id, None)
         _clear_wallet_flow_if_available(user_id)
-        await query.edit_message_text(
-            _main_menu_text(query.from_user.first_name, lang),
-            parse_mode="Markdown",
-            reply_markup=_main_menu_keyboard(lang)
-        )
+        await _show_main_menu(update, saved_user, lang)
         return
 
 
