@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Telegram membership{% endblock %}
+{% block content %}
+<section class="wrap narrow"><article class="card">
+  <h1>{{ 'Couldn’t check membership' if unavailable else 'Join on Telegram' }}</h1>
+  {% if unavailable %}<p>Try again in a moment.</p>{% else %}
+    <p>Join the shop’s required Telegram communities before paying.</p>
+    {% for label, link in missing %}<p><a class="button secondary" href="{{ link }}" rel="noopener noreferrer">Join {{ label }} ↗</a></p>{% endfor %}
+  {% endif %}
+  <a class="button primary" href="{{ url_for('checkout', product_id=product_id) }}">Return to checkout</a>
+</article></section>
+{% endblock %}

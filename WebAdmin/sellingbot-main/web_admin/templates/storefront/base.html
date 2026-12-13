@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Shop{% endblock %} | {{ shop_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+  <script src="{{ url_for('static', filename='shop.js') }}" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="{{ url_for('index') }}"><span class="brand-icon" aria-hidden="true">✦</span>{{ shop_name }}</a>
+    <nav aria-label="Main navigation">
+      <a href="{{ url_for('index') }}#catalogue">Shop</a>
+      <a href="{{ url_for('wallet') }}">Wallet</a>
+      <a href="{{ url_for('orders') }}">Orders</a>
+    </nav>
+    {% if wallet %}
+      <a class="account-pill" href="{{ url_for('wallet') }}">{{ money(wallet.wallet_usdt) }} <span>USDT</span></a>
+    {% elif account %}
+      <a class="account-pill" href="{{ url_for('wallet') }}">Account</a>
+    {% else %}
+      <a class="account-pill" href="{{ url_for('login') }}">Sign in</a>
+    {% endif %}
+  </div>
+</header>
+<main id="main">
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}<div class="wrap notices" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="footer"><div class="wrap foot-inner">
+  <a class="brand" href="{{ url_for('index') }}"><span class="brand-icon" aria-hidden="true">✦</span>{{ shop_name }}</a>
+  {% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Open in Telegram</a>{% endif %}
+</div></footer>
+</body>
+</html>

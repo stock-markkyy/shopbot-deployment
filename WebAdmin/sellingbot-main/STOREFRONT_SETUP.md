@@ -1,0 +1,26 @@
+# Storefront on Railway
+
+Push the updated WebAdmin folder to the GitHub repository already connected to Railway. The storefront runs at `/shop/` on the same public domain as WebAdmin, with a separate customer session and the existing MongoDB catalogue and wallet. If the admin login already uses `/shop`, the storefront uses `/storefront/`.
+
+Open the public catalogue first. Set these variables on the **WebAdmin** Railway service to enable customer sign-in and wallet linking. Use Resend over HTTPS on Free, Trial, and Hobby plans. [Railway enables SMTP on Pro and above.](https://docs.railway.com/networking/outbound-networking#email-delivery)
+
+| Variable | Value |
+|---|---|
+| `STOREFRONT_URL` | The public HTTPS address including the mount, without a trailing slash. For example, `https://your-domain.up.railway.app/shop`. |
+| `STOREFRONT_SECRET_KEY` | A separate random secret. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. |
+| `STOREFRONT_RESEND_API_KEY` | A Resend API key with Sending access. |
+| `STOREFRONT_FROM_EMAIL` | Use `onboarding@resend.dev` to test with your Resend account email. Use a sender on your verified domain for customer emails. |
+| `TELEGRAM_LOGIN_CLIENT_ID` | Login Widget client ID for the existing shop bot, from BotFather. |
+| `TELEGRAM_LOGIN_CLIENT_SECRET` | The same Login Widget's client secret. |
+| `STOREFRONT_BOT_USERNAME` | Optional. Add your Telegram bot username to show the top-up link. |
+| `STOREFRONT_NAME` | Optional. Defaults to Stock Markkyy. |
+
+In [BotFather](https://t.me/BotFather), choose the existing shop bot and open **Login Widget**. Add the website origin and the exact callback URL under **Allowed URLs**. For the example above, register `https://your-domain.up.railway.app` and `https://your-domain.up.railway.app/shop/auth/telegram/callback`. Follow [Telegram’s Login Widget setup](https://core.telegram.org/bots/telegram-login).
+
+For customer sign-ins, use [Resend’s domain setup](https://resend.com/docs/dashboard/domains/introduction) to verify an email domain you own. Your website can continue using its Railway address. `onboarding@resend.dev` sends test emails only to the email address registered with Resend.
+
+If you already use SMTP on a supported plan, you can instead set `STOREFRONT_SMTP_HOST`, `STOREFRONT_SMTP_PORT` (`587` for STARTTLS or `465` for SMTP over TLS), `STOREFRONT_SMTP_USER`, `STOREFRONT_SMTP_PASSWORD`, and `STOREFRONT_FROM_EMAIL`. When a Resend key is configured, the storefront sends via Resend.
+
+After Railway redeploys, open the shop and request an email code. Link a Telegram wallet that already exists in the bot. Customers top up in Telegram and spend the same USDT balance on the website. Existing shop membership requirements apply at checkout. The catalogue uses enabled products with API access and USDT prices, including products linked to vendors.
+
+Check a small test order after verifying the displayed balance and price. Delivered items appear in **Orders**. Keep Railway variables with passwords and login secrets private.

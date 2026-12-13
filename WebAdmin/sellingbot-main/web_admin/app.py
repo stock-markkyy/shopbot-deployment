@@ -1009,6 +1009,8 @@ def create_app() -> Flask:
     register_delivery_routes(app, sys.modules[__name__])
     register_operations_routes(app, sys.modules[__name__])
     register_vendor_catalog_routes(app, sys.modules[__name__])
+    from web_admin.storefront import mount_storefront
+    mount_storefront(app, sys.modules[__name__])
     if background_worker:
         start_delivery_worker(app, sys.modules[__name__])
         start_operations_worker(app, sys.modules[__name__])

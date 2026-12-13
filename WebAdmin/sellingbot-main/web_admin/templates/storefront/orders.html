@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Orders{% endblock %}
+{% block content %}
+<section class="wrap order-area">
+  <h1>Your orders</h1>
+  {% if orders %}
+  <ul class="order-list">
+    {% for order in orders %}
+    <li>
+      <div><strong>{{ order.product_name }}</strong><small>#{{ order.order_id }} · {{ order.quantity }} item{% if order.quantity != 1 %}s{% endif %}</small></div>
+      <span class="status">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
+      <a href="{{ url_for('order_detail', order_id=order.order_id) }}">View order ↗</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <article class="card"><h2>No orders yet</h2><a class="button primary" href="{{ url_for('index') }}#catalogue">Browse products</a></article>
+  {% endif %}
+</section>
+{% endblock %}

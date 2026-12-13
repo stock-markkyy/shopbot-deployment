@@ -91,13 +91,6 @@ def register_buyer_api_routes(app, shop):
                 raise TooManyRequests(retry_after=delay)
         return user, error
 
-    def cached_order(order):
-        response = order.get("api_purchase_response") or order.get("api_error_response")
-        if response:
-            return jsonify(response), int(order.get("api_response_status", 200))
-        return jsonify({"success": False, "pending": True, "orderCode": order["order_id"],
-                        "message": "Order is processing or requires review. Do not submit it with a new client_order_id."}), 202
-
     @app.get("/api/telegram-buyer/products")
     @guarded
     def buyer_api_products():
@@ -156,7 +149,7 @@ def register_buyer_api_routes(app, shop):
         order = app.db.orders.find_one({"order_id": order_id.upper(), "api_buyer_user_id": user["user_id"], "api_purchase": True})
         if not order:
             return shop.buyer_api_error("Order not found", 404)
-        return cached_order(order)
+        return cached_buyer_order(order)
 
     @app.post("/api/telegram-buyer/purchase")
     @guarded
@@ -167,184 +160,201 @@ def register_buyer_api_routes(app, shop):
         user, error = auth(payload)
         if not user:
             return shop.buyer_api_error(error, 401)
-        uid = int(user["user_id"])
-        client_id = payload.get("client_order_id", "")
-        if not isinstance(client_id, str) or len(client_id.strip()) > 120:
-            return shop.buyer_api_error("client_order_id must be a string of at most 120 characters", 400)
-        client_id = client_id.strip()
-        if not client_id:
-            return shop.buyer_api_error("client_order_id is required for every purchase", 400)
-        product_id = payload.get("product_id")
-        if not isinstance(product_id, str) or not product_id.strip():
-            return shop.buyer_api_error("product_id is required", 400)
-        value = payload.get("quantity", 1)
-        try:
-            if isinstance(value, bool):
-                raise ValueError
-            number = Decimal(str(value))
-            if not number.is_finite() or number != number.to_integral_value() or number < 1 or number > 100000:
-                raise ValueError
-            quantity = int(number)
-        except (InvalidOperation, ValueError, TypeError):
-            return shop.buyer_api_error("quantity must be a positive whole number", 400)
+        return purchase_with_wallet(app, shop, user, payload)
 
-        def existing_request():
-            if not client_id:
-                return None
-            existing = app.db.orders.find_one({"api_buyer_user_id": uid, "api_client_order_id": client_id, "api_purchase": True})
-            if existing:
-                if existing.get("api_request_product_id") != product_id.strip() or existing.get("quantity") != quantity:
-                    return shop.buyer_api_error("client_order_id already belongs to a different purchase", 409)
-                return cached_order(existing)
+
+def cached_buyer_order(order):
+    response = order.get("api_purchase_response") or order.get("api_error_response")
+    if response:
+        return jsonify(response), int(order.get("api_response_status", 200))
+    return jsonify({"success": False, "pending": True, "orderCode": order["order_id"],
+                    "message": "Order is processing or requires review. Do not submit it with a new client_order_id."}), 202
+
+
+def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
+    """Fulfill one idempotent order from an authenticated customer's wallet."""
+    uid = int(user["user_id"])
+    client_id = payload.get("client_order_id", "")
+    if not isinstance(client_id, str) or len(client_id.strip()) > 120:
+        return shop.buyer_api_error("client_order_id must be a string of at most 120 characters", 400)
+    client_id = client_id.strip()
+    if not client_id:
+        return shop.buyer_api_error("client_order_id is required for every purchase", 400)
+    product_id = payload.get("product_id")
+    if not isinstance(product_id, str) or not product_id.strip():
+        return shop.buyer_api_error("product_id is required", 400)
+    value = payload.get("quantity", 1)
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = Decimal(str(value))
+        if not number.is_finite() or number != number.to_integral_value() or number < 1 or number > 100000:
+            raise ValueError
+        quantity = int(number)
+    except (InvalidOperation, ValueError, TypeError):
+        return shop.buyer_api_error("quantity must be a positive whole number", 400)
+
+    def existing_request():
+        if not client_id:
             return None
+        existing = app.db.orders.find_one({"api_buyer_user_id": uid, "api_client_order_id": client_id, "api_purchase": True})
+        if existing:
+            if existing.get("api_request_product_id") != product_id.strip() or existing.get("quantity") != quantity:
+                return shop.buyer_api_error("client_order_id already belongs to a different purchase", 409)
+            return cached_buyer_order(existing)
+        return None
+    existing = existing_request()
+    if existing is not None:
+        return existing
+    if shop.get_setting(app.db, "maintenance_mode", False):
+        return shop.buyer_api_error("Shop is under maintenance. Try again later.", 503)
+    product = shop.find_product_by_public_api_id(app.db, product_id.strip())
+    if not product or product.get("enabled") is False or product.get("api_enabled") is False:
+        return shop.buyer_api_error("Product not found", 404)
+    minimum = shop.parse_positive_int(product.get("min_order_quantity"), 1, minimum=1)
+    maximum = shop.parse_positive_int(product.get("max_order_quantity"), 100, minimum=1)
+    if not minimum <= quantity <= maximum:
+        return shop.buyer_api_error(f"Quantity must be between {minimum} and {maximum}", 400)
+    priced = shop.effective_product_for_user(app.db, product, user) or product
+    unit_price = Decimal(str(priced.get("price_usdt", 0)))
+    if not unit_price.is_finite() or unit_price <= 0:
+        return shop.buyer_api_error("Product USDT price is not configured", 400)
+    if expected_unit_price is not None and unit_price != expected_unit_price:
+        return shop.buyer_api_error("The price changed. Review the current price before buying.", 409)
+    amount = float((unit_price * quantity).quantize(Decimal("0.000001")))
+    token = uuid.uuid4().hex
+    lock_key = f"buyer:{uid}"
+    now = shop.utcnow()
+    try:
+        app.db.api_purchase_locks.find_one_and_update({"key": lock_key, "$or": [
+            {"expires_at": {"$lte": now}}, {"expires_at": {"$exists": False}}]},
+            {"$set": {"key": lock_key, "owner": token, "expires_at": now + timedelta(minutes=10)}},
+            upsert=True, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError:
+        return shop.buyer_api_error("Another purchase is processing. Retry using the same client_order_id.", 409)
+    order = None
+    items = []
+    fulfillment = {"source": "none"}
+    debit_path = ""
+    committed = False
+    def refund():
+        # Charge and its recovery marker are changed in one user update.
+        # Repeated rollback calls cannot refund the same debit twice.
+        result = change_wallet(app.db, uid, "usdt", amount, reference="api-refund-" + order["order_id"], source="api_refund",
+            conditions={debit_path: {"$exists": True}}, extra={"$unset": {debit_path: ""}})
+        if result:
+            app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"wallet_refund_event_id": event_id(uid, "usdt", "api-refund-" + order["order_id"]), "wallet_refund_event_delta": amount}})
+        return bool(result)
+    try:
         existing = existing_request()
         if existing is not None:
             return existing
-        if shop.get_setting(app.db, "maintenance_mode", False):
-            return shop.buyer_api_error("Shop is under maintenance. Try again later.", 503)
-        product = shop.find_product_by_public_api_id(app.db, product_id.strip())
-        if not product or product.get("enabled") is False or product.get("api_enabled") is False:
-            return shop.buyer_api_error("Product not found", 404)
-        minimum = shop.parse_positive_int(product.get("min_order_quantity"), 1, minimum=1)
-        maximum = shop.parse_positive_int(product.get("max_order_quantity"), 100, minimum=1)
-        if not minimum <= quantity <= maximum:
-            return shop.buyer_api_error(f"Quantity must be between {minimum} and {maximum}", 400)
-        priced = shop.effective_product_for_user(app.db, product, user) or product
-        unit_price = Decimal(str(priced.get("price_usdt", 0)))
-        if not unit_price.is_finite() or unit_price <= 0:
-            return shop.buyer_api_error("Product USDT price is not configured", 400)
-        amount = float((unit_price * quantity).quantize(Decimal("0.000001")))
-        token = uuid.uuid4().hex
-        lock_key = f"buyer:{uid}"
-        now = shop.utcnow()
+        available = shop.get_available_stock_count(app.db, product["name"])
+        if available < quantity and not shop.normalize_supplier_fallbacks(product):
+            return shop.buyer_api_error("Inventory not enough", 409)
+        if available < quantity:
+            pending_overhang = max(0, shop.get_pending_stock_quantity(app.db, product['name']) - shop.get_stock_count(app.db, product['name']))
+            if pending_overhang and max(0, available + shop.get_external_supplier_available_stock(app.db, product) - pending_overhang) < quantity:
+                return shop.buyer_api_error("Inventory reserved for earlier paid orders", 409)
+        order_id = uuid.uuid4().hex[:12].upper()
+        order = {"order_id": order_id, "user_id": uid, "username": user.get("username", ""), "product_name": product["name"],
+                 "quantity": quantity, "items": [], "payment_method": "api_wallet_usdt", "amount_inr": 0.0, "amount_usdt": amount,
+                 "status": "api_processing", "created_at": now, "api_purchase": True, "api_delivery_mode": "json",
+            "api_buyer_user_id": uid, "api_product_id": shop.public_api_product_id(product), "api_request_product_id": product_id.strip(),
+                 "api_stage": "created", "effective_price_group": priced.get("effective_price_group"),
+                 "wallet_event_id": event_id(uid, "usdt", "api-purchase-" + order_id), "wallet_event_delta": -amount,
+                 "effective_price_source": priced.get("effective_price_source"), **shop.product_order_txt_instruction_fields(product)}
+        if client_id:
+            order["api_client_order_id"] = client_id
+        if expected_unit_price is not None:
+            order["order_source"] = "storefront"
         try:
-            app.db.api_purchase_locks.find_one_and_update({"key": lock_key, "$or": [
-                {"expires_at": {"$lte": now}}, {"expires_at": {"$exists": False}}]},
-                {"$set": {"key": lock_key, "owner": token, "expires_at": now + timedelta(minutes=10)}},
-                upsert=True, return_document=ReturnDocument.AFTER)
+            order["_id"] = app.db.orders.insert_one(order).inserted_id
         except DuplicateKeyError:
-            return shop.buyer_api_error("Another purchase is processing. Retry using the same client_order_id.", 409)
-        order = None
-        items = []
-        fulfillment = {"source": "none"}
-        debit_path = ""
-        committed = False
-        def refund():
-            # Charge and its recovery marker are changed in one user update.
-            # Repeated rollback calls cannot refund the same debit twice.
-            result = change_wallet(app.db, uid, "usdt", amount, reference="api-refund-" + order["order_id"], source="api_refund",
-                conditions={debit_path: {"$exists": True}}, extra={"$unset": {debit_path: ""}})
-            if result:
-                app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"wallet_refund_event_id": event_id(uid, "usdt", "api-refund-" + order["order_id"]), "wallet_refund_event_delta": amount}})
-            return bool(result)
-        try:
             existing = existing_request()
-            if existing is not None:
-                return existing
-            available = shop.get_available_stock_count(app.db, product["name"])
-            if available < quantity and not shop.normalize_supplier_fallbacks(product):
-                return shop.buyer_api_error("Inventory not enough", 409)
-            if available < quantity:
-                pending_overhang = max(0, shop.get_pending_stock_quantity(app.db, product['name']) - shop.get_stock_count(app.db, product['name']))
-                if pending_overhang and max(0, available + shop.get_external_supplier_available_stock(app.db, product) - pending_overhang) < quantity:
-                    return shop.buyer_api_error("Inventory reserved for earlier paid orders", 409)
-            order_id = uuid.uuid4().hex[:12].upper()
-            order = {"order_id": order_id, "user_id": uid, "username": user.get("username", ""), "product_name": product["name"],
-                     "quantity": quantity, "items": [], "payment_method": "api_wallet_usdt", "amount_inr": 0.0, "amount_usdt": amount,
-                     "status": "api_processing", "created_at": now, "api_purchase": True, "api_delivery_mode": "json",
-                     "api_buyer_user_id": uid, "api_product_id": shop.public_api_product_id(product), "api_request_product_id": product_id.strip(),
-                     "api_stage": "created", "effective_price_group": priced.get("effective_price_group"),
-                     "wallet_event_id": event_id(uid, "usdt", "api-purchase-" + order_id), "wallet_event_delta": -amount,
-                     "effective_price_source": priced.get("effective_price_source"), **shop.product_order_txt_instruction_fields(product)}
-            if client_id:
-                order["api_client_order_id"] = client_id
-            try:
-                order["_id"] = app.db.orders.insert_one(order).inserted_id
-            except DuplicateKeyError:
-                existing = existing_request()
-                return existing if existing is not None else shop.buyer_api_error("Order conflict. Please retry.", 409)
-            debit_path = f"api_wallet_debits.{order_id}"
-            reservation = reserve_stock(app.db, order_id, product["name"], quantity, uid,
-                protected=True, partial=bool(shop.normalize_supplier_fallbacks(product)),
-                pending_quantity=shop.get_pending_stock_quantity(app.db, product["name"]))
-            if not reservation.get("ok"):
-                response = {"success": False, "status": "failed", "code": "out_of_stock", "message": "Inventory not enough",
-                            "orderCode": order_id, "client_order_id": client_id, "retryable": False}
-                app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rejected_before_charge",
-                    "api_error_code": "out_of_stock", "api_error_message": "Inventory not enough", "failed_at": shop.utcnow(),
-                    "api_error_response": response, "api_response_status": 409}})
-                return jsonify(response), 409
-            updated_user = change_wallet(app.db, uid, "usdt", -amount, reference="api-purchase-" + order_id, source="api_purchase",
-                conditions={"api_enabled": {"$ne": False}, "blocked": {"$ne": True}, "wallet_usdt": {"$gte": amount}, debit_path: {"$exists": False}},
-                extra={"$set": {debit_path: amount}})
-            if not updated_user:
-                latest_user = app.db.users.find_one({"user_id": uid}) or {}
-                balance = round(shop.safe_float(latest_user.get("wallet_usdt"), 0), 6)
-                disabled = not latest_user or latest_user.get("blocked") or latest_user.get("api_enabled") is False
-                insufficient = balance < amount
-                code = "api_access_disabled" if disabled else "insufficient_balance" if insufficient else "wallet_state_changed"
-                message = "API access is disabled" if disabled else "Insufficient wallet balance" if insufficient else "Wallet or API access changed during purchase"
-                status = 403 if disabled else 400 if insufficient else 409
-                failed_at = shop.utcnow()
-                response = {"success": False, "status": "failed", "code": code, "message": message,
-                    "orderCode": order_id, "client_order_id": client_id, "walletCurrency": "USDT",
-                    "balance": balance, "requiredBalance": amount, "shortfall": round(max(0, amount - balance), 6),
-                    "failedAt": failed_at.isoformat(), "retryable": False, "retryWithNewClientOrderId": not disabled}
-                app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rejected_before_charge",
-                    "api_error_code": code, "api_error_message": message, "failed_at": failed_at,
-                    "api_error_response": response, "api_response_status": status}})
-                release_stock(app.db, order_id, product["name"])
-                return jsonify(response), status
-            app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"api_stage": "charged", "paid_at": shop.utcnow()}})
-            fulfillment = shop.fulfill_product_items(app.db, product["name"], quantity, order_id=order_id, reserve_pending=True)
-            items = fulfillment.get("items") or []
-            if len(items) != quantity:
-                if fulfillment.get("uncertain"):
-                    app.db.orders.update_one({"_id": order["_id"]}, {"$set": {
-                        "supplier_outcome_uncertain": True, "supplier_id": fulfillment.get("supplier_id"),
-                        "supplier_request_id": fulfillment.get("client_order_id"),
-                    }})
-                raise ValueError("Inventory not enough")
-            response = shop.build_buyer_purchase_response(app.db, order, updated_user, product, items)
-            fields = {"status": "delivered", "api_stage": "complete", "items": items, "delivered_at": shop.utcnow(),
-                      "payment_verified_at": shop.utcnow(), "api_purchase_response": response, "api_response_status": 200,
-                      "api_balance_after": updated_user["wallet_usdt"], "api_receipt_status": "pending"}
-            if fulfillment.get("source") == "supplier":
-                fields.update({"external_supplier_delivery": True, "supplier_id": fulfillment.get("supplier_id"),
-                               "supplier_alias": fulfillment.get("supplier_alias"), "supplier_product_id": fulfillment.get("supplier_product_id"),
-                               "supplier_order_code": fulfillment.get("supplier_order_code"), "supplier_delivered_at": shop.utcnow()})
-                fields.update(local_delivered_quantity=fulfillment.get("local_quantity", 0),
-                              supplier_delivered_quantity=fulfillment.get("supplier_quantity", quantity))
-            app.db.orders.update_one({"_id": order["_id"]}, {"$set": fields})
-            committed = True
-            # Optional bookkeeping must never refund an already delivered order.
-            try:
-                release_stock(app.db, order_id, product["name"], discard=True)
-                app.db.users.update_one({"_id": user["_id"]}, {"$unset": {debit_path: ""}})
-                shop.record_order_items_delivered_in_ledger(app.db, {**order, **fields}, items, source="api")
-            except Exception:
-                app.logger.exception("API order completed; bookkeeping needs review: %s", order_id)
-            return jsonify(response)
-        except Exception as exc:
-            app.logger.exception("Buyer purchase needs rollback")
-            if committed:
-                return cached_order(app.db.orders.find_one({"_id": order["_id"]}) or order)
-            if order and order.get("_id"):
-                # A lost database acknowledgement may have committed delivery.
-                latest = app.db.orders.find_one({"_id": order["_id"]}) or {}
-                if latest.get("status") == "delivered":
-                    return cached_order(latest)
-                if items and fulfillment.get("source") == "local_stock" and not fulfillment.get("reserved_local"):
-                    shop.restore_admin_send_stock_items(app.db, product["name"], items, username="api", stock_upload_kind="api_rollback", note=f"API rollback {order['order_id']}")
-                if debit_path:
-                    refund()
-                response = {"success": False, "orderCode": order["order_id"], "message": "Supplier response is uncertain; wallet deduction was reversed. Contact support with this order ID." if fulfillment.get("uncertain") else "Inventory not enough" if isinstance(exc, ValueError) else "Purchase failed; wallet deduction was reversed."}
-                app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rolled_back", "api_error_response": response, "api_response_status": 409 if isinstance(exc, ValueError) else 503}})
-                release_stock(app.db, order["order_id"], product["name"])
-                return jsonify(response), 409 if isinstance(exc, ValueError) else 503
-            return shop.buyer_api_error("Purchase failed. Retry using the same client_order_id.", 503)
-        finally:
-            try:
-                app.db.api_purchase_locks.delete_one({"key": lock_key, "owner": token})
-            except Exception:
-                app.logger.exception("Could not release API purchase lock")
+            return existing if existing is not None else shop.buyer_api_error("Order conflict. Please retry.", 409)
+        debit_path = f"api_wallet_debits.{order_id}"
+        reservation = reserve_stock(app.db, order_id, product["name"], quantity, uid,
+            protected=True, partial=bool(shop.normalize_supplier_fallbacks(product)),
+            pending_quantity=shop.get_pending_stock_quantity(app.db, product["name"]))
+        if not reservation.get("ok"):
+            response = {"success": False, "status": "failed", "code": "out_of_stock", "message": "Inventory not enough",
+                        "orderCode": order_id, "client_order_id": client_id, "retryable": False}
+            app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rejected_before_charge",
+                "api_error_code": "out_of_stock", "api_error_message": "Inventory not enough", "failed_at": shop.utcnow(),
+                "api_error_response": response, "api_response_status": 409}})
+            return jsonify(response), 409
+        updated_user = change_wallet(app.db, uid, "usdt", -amount, reference="api-purchase-" + order_id, source="api_purchase",
+            conditions={"api_enabled": {"$ne": False}, "blocked": {"$ne": True}, "wallet_usdt": {"$gte": amount}, debit_path: {"$exists": False}},
+            extra={"$set": {debit_path: amount}})
+        if not updated_user:
+            latest_user = app.db.users.find_one({"user_id": uid}) or {}
+            balance = round(shop.safe_float(latest_user.get("wallet_usdt"), 0), 6)
+            disabled = not latest_user or latest_user.get("blocked") or latest_user.get("api_enabled") is False
+            insufficient = balance < amount
+            code = "api_access_disabled" if disabled else "insufficient_balance" if insufficient else "wallet_state_changed"
+            message = "API access is disabled" if disabled else "Insufficient wallet balance" if insufficient else "Wallet or API access changed during purchase"
+            status = 403 if disabled else 400 if insufficient else 409
+            failed_at = shop.utcnow()
+            response = {"success": False, "status": "failed", "code": code, "message": message,
+                "orderCode": order_id, "client_order_id": client_id, "walletCurrency": "USDT",
+                "balance": balance, "requiredBalance": amount, "shortfall": round(max(0, amount - balance), 6),
+                "failedAt": failed_at.isoformat(), "retryable": False, "retryWithNewClientOrderId": not disabled}
+            app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rejected_before_charge",
+                "api_error_code": code, "api_error_message": message, "failed_at": failed_at,
+                "api_error_response": response, "api_response_status": status}})
+            release_stock(app.db, order_id, product["name"])
+            return jsonify(response), status
+        app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"api_stage": "charged", "paid_at": shop.utcnow()}})
+        fulfillment = shop.fulfill_product_items(app.db, product["name"], quantity, order_id=order_id, reserve_pending=True)
+        items = fulfillment.get("items") or []
+        if len(items) != quantity:
+            if fulfillment.get("uncertain"):
+                app.db.orders.update_one({"_id": order["_id"]}, {"$set": {
+                    "supplier_outcome_uncertain": True, "supplier_id": fulfillment.get("supplier_id"),
+                    "supplier_request_id": fulfillment.get("client_order_id"),
+                }})
+            raise ValueError("Inventory not enough")
+        response = shop.build_buyer_purchase_response(app.db, order, updated_user, product, items)
+        fields = {"status": "delivered", "api_stage": "complete", "items": items, "delivered_at": shop.utcnow(),
+                  "payment_verified_at": shop.utcnow(), "api_purchase_response": response, "api_response_status": 200,
+                  "api_balance_after": updated_user["wallet_usdt"], "api_receipt_status": "pending"}
+        if fulfillment.get("source") == "supplier":
+            fields.update({"external_supplier_delivery": True, "supplier_id": fulfillment.get("supplier_id"),
+                           "supplier_alias": fulfillment.get("supplier_alias"), "supplier_product_id": fulfillment.get("supplier_product_id"),
+                           "supplier_order_code": fulfillment.get("supplier_order_code"), "supplier_delivered_at": shop.utcnow()})
+            fields.update(local_delivered_quantity=fulfillment.get("local_quantity", 0),
+                          supplier_delivered_quantity=fulfillment.get("supplier_quantity", quantity))
+        app.db.orders.update_one({"_id": order["_id"]}, {"$set": fields})
+        committed = True
+        # Optional bookkeeping must never refund an already delivered order.
+        try:
+            release_stock(app.db, order_id, product["name"], discard=True)
+            app.db.users.update_one({"_id": user["_id"]}, {"$unset": {debit_path: ""}})
+            shop.record_order_items_delivered_in_ledger(app.db, {**order, **fields}, items, source="api")
+        except Exception:
+            app.logger.exception("API order completed; bookkeeping needs review: %s", order_id)
+        return jsonify(response)
+    except Exception as exc:
+        app.logger.exception("Buyer purchase needs rollback")
+        if committed:
+            return cached_buyer_order(app.db.orders.find_one({"_id": order["_id"]}) or order)
+        if order and order.get("_id"):
+            # A lost database acknowledgement may have committed delivery.
+            latest = app.db.orders.find_one({"_id": order["_id"]}) or {}
+            if latest.get("status") == "delivered":
+                return cached_buyer_order(latest)
+            if items and fulfillment.get("source") == "local_stock" and not fulfillment.get("reserved_local"):
+                shop.restore_admin_send_stock_items(app.db, product["name"], items, username="api", stock_upload_kind="api_rollback", note=f"API rollback {order['order_id']}")
+            if debit_path:
+                refund()
+            response = {"success": False, "orderCode": order["order_id"], "message": "Supplier response is uncertain; wallet deduction was reversed. Contact support with this order ID." if fulfillment.get("uncertain") else "Inventory not enough" if isinstance(exc, ValueError) else "Purchase failed; wallet deduction was reversed."}
+            app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rolled_back", "api_error_response": response, "api_response_status": 409 if isinstance(exc, ValueError) else 503}})
+            release_stock(app.db, order["order_id"], product["name"])
+            return jsonify(response), 409 if isinstance(exc, ValueError) else 503
+        return shop.buyer_api_error("Purchase failed. Retry using the same client_order_id.", 503)
+    finally:
+        try:
+            app.db.api_purchase_locks.delete_one({"key": lock_key, "owner": token})
+        except Exception:
+            app.logger.exception("Could not release API purchase lock")

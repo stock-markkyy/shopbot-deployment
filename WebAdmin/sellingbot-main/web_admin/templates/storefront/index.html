@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Digital shop{% endblock %}
+{% block content %}
+<section class="wrap hero">
+  <div class="hero-panel">
+    <div class="hero-copy">
+      <h1>Shop digital<br>products</h1>
+      <p>Find the subscriptions and digital products you need. Pay with your linked Telegram shop wallet and find your deliveries in Orders.</p>
+      <a class="button light" href="#catalogue">Browse products</a>
+    </div>
+    <div class="hero-graphic" aria-hidden="true">
+      <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
+      <div class="tile tile-behind"><b>+</b><i></i><i></i></div>
+      <div class="tile tile-front"><span>✦</span><b>SM.</b><i></i><i></i></div>
+      <span class="spark spark-a">✧</span><span class="spark spark-b">✦</span>
+    </div>
+  </div>
+</section>
+<section class="wrap catalogue" id="catalogue">
+  <div class="section-head">
+    <h2>Catalogue</h2>
+    <form class="search" method="get" action="{{ url_for('index') }}#catalogue" role="search">
+      <label class="sr-only" for="query">Search products</label>
+      <input id="query" name="q" value="{{ query }}" placeholder="Search products…" maxlength="100">
+      <button class="button secondary" type="submit">Search</button>
+    </form>
+  </div>
+  {% if maintenance %}<p class="message">Checkout is temporarily paused. You can still browse the shop.</p>{% endif %}
+  {% if products %}
+    {% if groups|length > 1 %}<div class="groups"><a class="group active" href="{{ url_for('index') }}#catalogue">All products</a>{% for group in groups %}<a class="group" href="#group-{{ loop.index }}">{{ group }}</a>{% endfor %}</div>{% endif %}
+    {% for group, group_products in groups.items() %}
+      <section class="catalogue-group" id="group-{{ loop.index }}">
+        {% if groups|length > 1 or group != 'Products' %}<h3>{{ group }}</h3>{% endif %}
+        <div class="products">
+          {% for product in group_products %}
+          <article class="product">
+            <div class="product-top">
+              <span aria-hidden="true" class="monogram tone-{{ loop.index0 % 5 }}">{{ product.name[:2]|upper }}</span>
+              <span class="stock {{ 'available' if product.stock >= product.min else 'unavailable' }}">{{ 'In stock' if product.stock >= product.min else 'Sold out' }}</span>
+            </div>
+            <h4>{{ product.name }}</h4>
+            {% if product.description %}<p>{{ product.description|striptags|truncate(105, true) }}</p>{% endif %}
+            <div class="product-foot">
+              <strong>{{ money(product.price) }} <small>USDT</small></strong>
+              {% if product.stock >= product.min and not maintenance %}
+              <a class="product-link" href="{{ url_for('checkout', product_id=product.id) }}" aria-label="Buy {{ product.name }}">Buy</a>
+              {% else %}<span class="muted">Unavailable</span>{% endif %}
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endfor %}
+  {% else %}
+    <div class="empty"><h3>{{ 'No matching products' if query else 'No products listed yet' }}</h3>
+    {% if query %}<a class="button secondary" href="{{ url_for('index') }}#catalogue">Clear search</a>{% endif %}</div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Wallet{% endblock %}
+{% block content %}
+<section class="wrap narrow">
+  <article class="card">
+    <h1>Your wallet</h1>
+    <p>{{ account._id }}</p>
+    {% if wallet %}
+      <p class="balance">{{ money(wallet.wallet_usdt) }} <small>USDT</small></p>
+      {% if bot_url %}<a class="button primary" href="{{ bot_url }}" rel="noopener noreferrer">Top up in Telegram ↗</a>{% endif %}
+      <a class="button secondary" href="{{ url_for('index') }}#catalogue">Browse products</a>
+    {% elif account.telegram_user_id %}
+      <p>Your linked Telegram wallet is currently unavailable. Check your account in the Telegram bot.</p>
+      {% if bot_url %}<a class="button secondary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot ↗</a>{% endif %}
+    {% elif ready %}
+      <p>Link the Telegram account you use with the shop. You’ll sign in with email on future visits.</p>
+      <form action="{{ url_for('link_telegram') }}" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <button class="button primary" type="submit">Link Telegram wallet ↗</button>
+      </form>
+    {% else %}
+      <p>Wallet linking is currently unavailable.</p>
+    {% endif %}
+    <form class="separated" action="{{ url_for('logout') }}" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="button secondary" type="submit">Sign out</button>
+    </form>
+  </article>
+</section>
+{% endblock %}

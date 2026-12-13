@@ -446,6 +446,8 @@ def install(app, shop):
     def admin_path_submit():
         try:
             new_path = normalize_path(request.form.get("admin_panel_path"))
+            if new_path == app.config.get("STOREFRONT_MOUNT"):
+                raise ValueError("Choose a different admin path. That path is used by your storefront.")
         except ValueError as error:
             flash(str(error), "error")
             return redirect(url_for("secret_settings_form") + "#secret-security")

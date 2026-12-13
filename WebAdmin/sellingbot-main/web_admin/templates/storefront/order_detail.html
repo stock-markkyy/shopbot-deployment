@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Order {{ order.order_id }}{% endblock %}
+{% block content %}
+<section class="wrap narrow">
+  <a class="back" href="{{ url_for('orders') }}">← Your orders</a>
+  <article class="card">
+    <span class="status">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
+    <h1>{{ order.product_name }}</h1>
+    <dl class="summary">
+      <div><dt>Order reference</dt><dd>{{ order.order_id }}</dd></div>
+      <div><dt>Quantity</dt><dd>{{ order.quantity }}</dd></div>
+      {% if order.amount_usdt %}<div><dt>Total</dt><dd>{{ money(order.amount_usdt) }} USDT</dd></div>{% endif %}
+    </dl>
+    {% if items %}
+      <h2>Delivered items</h2>
+      {% for item in items %}
+      <div class="delivery"><pre>{{ item }}</pre><button type="button" class="button secondary copy" data-copy-item>Copy</button></div>
+      {% endfor %}
+    {% elif order.api_error_response and order.api_error_response.message %}
+      <p>{{ order.api_error_response.message }}</p>
+    {% elif order.status in ('api_processing', 'pending_stock', 'paid') %}
+      <p>Your order is still processing. Check this page for delivery updates.</p>
+    {% endif %}
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Checkout{% endblock %}
+{% block content %}
+<section class="wrap narrow">
+  <a class="back" href="{{ url_for('index') }}#catalogue">← Back to shop</a>
+  <article class="card">
+    <h1>{{ product.name }}</h1>
+    {% if product.description %}<p>{{ product.description|striptags }}</p>{% endif %}
+    <dl class="summary">
+      <div><dt>Unit price</dt><dd>{{ money(product.price) }} USDT</dd></div>
+      <div><dt>Wallet balance</dt><dd>{{ money(wallet.wallet_usdt) }} USDT</dd></div>
+    </dl>
+    {% if not maintenance and product.stock >= product.min and product.max >= product.min %}
+      <form class="fields" data-unit-price="{{ money(product.price) }}" action="{{ url_for('pay', product_id=product.id) }}" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="ticket" value="{{ ticket }}">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" type="number" min="{{ product.min }}" max="{{ [product.stock, product.max]|min }}" value="{{ product.min }}" required>
+        <p class="total">Total <strong><output data-order-total>{{ money(product.price * product.min) }}</output> USDT</strong></p>
+        <button class="button primary" type="submit">Pay from wallet</button>
+      </form>
+      {% if bot_url %}<p><a class="plain-link" href="{{ bot_url }}" rel="noopener noreferrer">Top up in Telegram ↗</a></p>{% endif %}
+    {% else %}
+      <p>{{ 'Checkout is temporarily paused.' if maintenance else 'This product is currently unavailable.' }}</p>
+    {% endif %}
+  </article>
+</section>
+{% endblock %}
