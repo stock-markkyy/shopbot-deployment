@@ -124,7 +124,12 @@ async def handle_report_callbacks(update: Update, context: ContextTypes.DEFAULT_
     action = (query.data or "").split(":", 1)[1] if ":" in (query.data or "") else ""
     if action == "cancel":
         clear_report_flow(user_id)
-        await query.edit_message_text(tr(lang, "report_cancelled"))
+        await query.edit_message_text(
+            tr(lang, "report_cancelled"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton(tr(lang, "menu_orders"), callback_data="nav:menu:orders")],
+            ]),
+        )
         return
     if action == "submit":
         await _finish_report(update, context, user_id, screenshot_file_id="")

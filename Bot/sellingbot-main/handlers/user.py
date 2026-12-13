@@ -148,7 +148,9 @@ async def _user_lang(user_id: int) -> str:
     return await db.get_user_language(user_id)
 
 
-def _language_keyboard(enabled_languages: list[str] | None = None) -> InlineKeyboardMarkup:
+def _language_keyboard(
+    enabled_languages: list[str] | None = None, *, back_lang: str | None = None,
+) -> InlineKeyboardMarkup:
     enabled = enabled_languages or ["en", "es"]
     rows = []
     if "en" in enabled:
@@ -157,6 +159,8 @@ def _language_keyboard(enabled_languages: list[str] | None = None) -> InlineKeyb
         rows.append([InlineKeyboardButton("🇪🇸 Español", callback_data="lang:es")])
     if not rows:
         rows.append([InlineKeyboardButton("🇬🇧 English", callback_data="lang:en")])
+    if back_lang is not None:
+        rows.append(_back_button(back_lang))
     return InlineKeyboardMarkup(rows)
 
 
@@ -365,35 +369,55 @@ def _product_button_label(product: dict, payment_settings: dict | None = None, l
     return product_emoji_prefix(product) + _fit_product_button(prefix, product['name'], stock_part, _price_label(product, payment_settings, lang=lang))
 
 
-def _main_menu_keyboard(user_id: int, lang: str = "en") -> InlineKeyboardMarkup:
-    """Builds the user-only main menu. Admin actions are handled in WebAdmin."""
-    buttons = [
+_MENU_SECTIONS = {
+    "shop": ("btn_shop", (
+        ("btn_browse_products", "nav:shop"),
+        ("btn_search", "nav:search"),
+        ("btn_favorites", "nav:favorites"),
+    )),
+    "orders": ("menu_orders", (
+        ("btn_orders", "nav:orders"),
+        ("btn_replacements", "nav:replacements"),
+        ("btn_report", "nav:report"),
+    )),
+    "help": ("menu_help", (
+        ("btn_support", "nav:support"),
+        ("btn_language", "nav:language"),
+        ("btn_commands", "nav:commands"),
+        ("btn_api", "nav:api"),
+    )),
+}
+
+
+def _main_menu_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton(tr(lang, "btn_shop"), callback_data="nav:shop"),
-            InlineKeyboardButton(tr(lang, "btn_wallet"), callback_data="nav:wallet"),
+            InlineKeyboardButton(tr(lang, "btn_shop"), callback_data="nav:menu:shop"),
+            InlineKeyboardButton(tr(lang, "menu_topup"), callback_data="nav:loadwallet"),
         ],
-        [InlineKeyboardButton(tr(lang, "btn_topup"), callback_data="nav:loadwallet")],
         [
-            InlineKeyboardButton(tr(lang, "btn_orders"), callback_data="nav:orders"),
-            InlineKeyboardButton(tr(lang, "btn_replacements"), callback_data="nav:replacements"),
+            InlineKeyboardButton(tr(lang, "menu_api"), callback_data="nav:api"),
+            InlineKeyboardButton(tr(lang, "btn_support"), callback_data="nav:support"),
         ],
-        [InlineKeyboardButton(tr(lang, "btn_favorites"), callback_data="nav:favorites")],
-        [InlineKeyboardButton(tr(lang, "btn_search"), callback_data="nav:search")],
-        [InlineKeyboardButton(tr(lang, "btn_report"), callback_data="nav:report")],
-        [InlineKeyboardButton(tr(lang, "btn_api"), callback_data="nav:api")],
-        [InlineKeyboardButton(tr(lang, "btn_commands"), callback_data="nav:commands")],
-        [InlineKeyboardButton(tr(lang, "btn_language"), callback_data="nav:language")],
-        [InlineKeyboardButton(tr(lang, "btn_support"), callback_data="nav:support")],
-    ]
-    return InlineKeyboardMarkup(buttons)
+        [
+            InlineKeyboardButton(tr(lang, "menu_orders"), callback_data="nav:menu:orders"),
+            InlineKeyboardButton(tr(lang, "btn_language"), callback_data="nav:language"),
+        ],
+    ])
+
+
+def _section_keyboard(items, lang: str) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(tr(lang, label), callback_data=action)] for label, action in items]
+    rows.append([InlineKeyboardButton(tr(lang, "btn_main_menu"), callback_data="nav:back")])
+    return InlineKeyboardMarkup(rows)
 
 
 def _main_menu_text(first_name: str, lang: str = "en") -> str:
-    return tr(lang, "main_menu", first_name=first_name)
+    return tr(lang, "main_menu", first_name=escape_markdown(first_name, version=1))
 
 
-def _back_button(lang: str = "en") -> list[InlineKeyboardButton]:
-    return [InlineKeyboardButton(tr(lang, "btn_back"), callback_data="nav:back")]
+def _back_button(lang: str = "en", *, destination: str = "back") -> list[InlineKeyboardButton]:
+    return [InlineKeyboardButton(tr(lang, "btn_back"), callback_data=f"nav:{destination}")]
 
 
 def _product_list_keyboard(products: list[dict], payment_settings: dict | None = None, include_back: bool = True, lang: str = "en") -> InlineKeyboardMarkup:
@@ -403,7 +427,7 @@ def _product_list_keyboard(products: list[dict], payment_settings: dict | None =
     ]
     if include_back:
         buttons.append([InlineKeyboardButton(tr(lang, "btn_search"), callback_data="nav:search")])
-        buttons.append(_back_button(lang))
+        buttons.append(_back_button(lang, destination="menu:shop"))
     return InlineKeyboardMarkup(buttons)
 
 
@@ -451,7 +475,7 @@ def _favorites_keyboard(favorite_products: list[dict], payment_settings: dict | 
         for p in favorite_products
     ]
     rows.append([InlineKeyboardButton(tr(lang, "btn_edit_favorites"), callback_data="nav:favorites_edit")])
-    rows.append(_back_button(lang))
+    rows.append(_back_button(lang, destination="menu:shop"))
     return InlineKeyboardMarkup(rows)
 
 
@@ -465,7 +489,7 @@ def _favorites_edit_keyboard(products: list[dict], payment_settings: dict | None
         for p in products
     ]
     rows.append([InlineKeyboardButton(tr(lang, "btn_back_favorites"), callback_data="nav:favorites")])
-    rows.append(_back_button(lang))
+    rows.append([InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:menu:shop")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -489,6 +513,8 @@ async def _load_wallet_keyboard(lang: str = "en") -> tuple[InlineKeyboardMarkup,
     if _payment_enabled(settings, "upi"):
         rows.append([InlineKeyboardButton(tr(lang, "wallet_topup_inr"), callback_data="wallet_currency:inr")])
     has_methods = bool(rows)
+    rows.append([InlineKeyboardButton(tr(lang, "btn_wallet"), callback_data="nav:wallet")])
+    rows.append([InlineKeyboardButton(tr(lang, "wallet_history_title"), callback_data="wallethistory:0")])
     rows.append(_back_button(lang))
     return InlineKeyboardMarkup(rows), has_methods
 
@@ -534,7 +560,8 @@ def _support_keyboard(include_back: bool = False, lang: str = "en") -> InlineKey
             label = tr(lang, "support_open") if len(supports) == 1 else tr(lang, "support_open_n", n=idx)
             buttons.append([InlineKeyboardButton(label, url=url)])
     if include_back:
-        buttons.append([InlineKeyboardButton(tr(lang, "btn_back"), callback_data="nav:back")])
+        buttons.append([InlineKeyboardButton(tr(lang, "btn_commands"), callback_data="nav:commands")])
+        buttons.append(_back_button(lang))
     return InlineKeyboardMarkup(buttons) if buttons else None
 
 
@@ -857,7 +884,7 @@ def _orders_keyboard(page: int = 0, total_count: int = 0, lang: str = "en") -> I
         buttons.append(nav_buttons)
 
     buttons.append([InlineKeyboardButton(tr(lang, "btn_shop_again"), callback_data="nav:shop")])
-    buttons.append(_back_button(lang))
+    buttons.append(_back_button(lang, destination="menu:orders"))
     return InlineKeyboardMarkup(buttons)
 
 
@@ -914,7 +941,7 @@ def _replacements_keyboard(page: int = 0, total_count: int = 0, lang: str = "en"
     if nav_buttons:
         buttons.append(nav_buttons)
     buttons.append([InlineKeyboardButton(tr(lang, "btn_orders"), callback_data="nav:orders")])
-    buttons.append(_back_button(lang))
+    buttons.append(_back_button(lang, destination="menu:orders"))
     return InlineKeyboardMarkup(buttons)
 
 
@@ -970,7 +997,7 @@ async def show_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _send_start_text(
         update, _main_menu_text(user.first_name, lang),
         parse_mode="Markdown",
-        reply_markup=_main_menu_keyboard(user.id, lang)
+        reply_markup=_main_menu_keyboard(lang)
     )
 
 
@@ -1016,7 +1043,7 @@ async def handle_language_select(update: Update, context: ContextTypes.DEFAULT_T
     await query.edit_message_text(
         _main_menu_text(query.from_user.first_name, lang),
         parse_mode="Markdown",
-        reply_markup=_main_menu_keyboard(user_id, lang),
+        reply_markup=_main_menu_keyboard(lang),
     )
 
 
@@ -1027,7 +1054,7 @@ async def cmd_commands(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         commands_text(lang),
         parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+        reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="support")])
     )
 
 
@@ -1309,6 +1336,15 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text(tr(lang, "blocked"))
         return
 
+    if base_action == "menu" and len(action_parts) == 2:
+        section = _MENU_SECTIONS.get(action_parts[1])
+        if section:
+            _shop_flow.pop(user_id, None)
+            _clear_wallet_flow_if_available(user_id)
+            title, items = section
+            await query.edit_message_text(tr(lang, title), reply_markup=_section_keyboard(items, lang))
+        return
+
     if base_action == "shop":
         _shop_flow.pop(user_id, None)
         _clear_wallet_flow_if_available(user_id)
@@ -1318,7 +1354,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if not products:
             await query.edit_message_text(
                 tr(lang, "shop_empty"),
-                reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="menu:shop")])
             )
             return
         await query.edit_message_text(
@@ -1412,7 +1448,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.edit_message_text(
                 tr(lang, "favorites_empty_products"),
                 parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="menu:shop")])
             )
             return
 
@@ -1440,7 +1476,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.edit_message_text(
                 tr(lang, "favorites_edit_empty"),
                 parse_mode="Markdown",
-                reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+                reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="menu:shop")])
             )
             return
         await query.edit_message_text(
@@ -1475,7 +1511,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text(
             commands_text(lang),
             parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup([_back_button(lang)])
+            reply_markup=InlineKeyboardMarkup([_back_button(lang, destination="support")])
         )
         return
 
@@ -1483,7 +1519,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text(
             tr(lang, "language_current", language=language_name(lang)),
             parse_mode="Markdown",
-            reply_markup=_language_keyboard(await db.get_enabled_languages()),
+            reply_markup=_language_keyboard(await db.get_enabled_languages(), back_lang=lang),
         )
         return
 
@@ -1500,7 +1536,7 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text(
             _main_menu_text(query.from_user.first_name, lang),
             parse_mode="Markdown",
-            reply_markup=_main_menu_keyboard(user_id, lang)
+            reply_markup=_main_menu_keyboard(lang)
         )
         return
 
