@@ -35,8 +35,8 @@ TEXT = {
     "en": {
         "channel_join_required": "📢 Please join our channel to use this bot.\n\nAfter joining, tap ‘I’ve joined’ below. Stay subscribed to keep access.",
         "btn_join_channel": "📢 Join channel",
-        "sales_group_purchase": "🛍 New Purchase",
-        "sales_group_view_product": "🛒 View Product",
+        "purchase_post_title": "📱 New Purchase",
+        "purchase_post_buyer": "👤 Buyer: {buyer}",
         "btn_check_channel_join": "✅ I’ve joined",
         "btn_retry_channel_check": "🔄 Check again",
         "channel_not_joined": "Please join the channel first. If your join request is pending, wait for approval and try again.",
@@ -364,8 +364,8 @@ TEXT = {
     "es": {
         "channel_join_required": "📢 Únete a nuestro canal para usar este bot.\n\nDespués de unirte, pulsa «Ya me uní» abajo. Mantén tu suscripción para conservar el acceso.",
         "btn_join_channel": "📢 Unirme al canal",
-        "sales_group_purchase": "🛍 Nueva compra",
-        "sales_group_view_product": "🛒 Ver producto",
+        "purchase_post_title": "📱 Nueva compra",
+        "purchase_post_buyer": "👤 Comprador: {buyer}",
         "btn_check_channel_join": "✅ Ya me uní",
         "btn_retry_channel_check": "🔄 Comprobar de nuevo",
         "channel_not_joined": "Primero debes unirte al canal. Si tu solicitud está pendiente, espera a que la aprueben y vuelve a intentarlo.",

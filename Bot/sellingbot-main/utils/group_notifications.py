@@ -1,12 +1,8 @@
 """Group announcement preferences, including migration from the former channel relay."""
-from utils.channel_gate_settings import validate_channel_settings
-
-
 DEFAULTS = {'group_notifications_enabled': '0', 'group_notifications_chat_id': '',
             'group_notifications_language': 'en', 'group_notifications_stock': '1',
             'group_notifications_broadcast': '1', 'group_notifications_polls': '1',
-            'group_notifications_products': '1', 'group_notifications_prices': '1',
-            'group_notifications_sales': '0', 'group_notifications_join_url': ''}
+            'group_notifications_products': '1', 'group_notifications_prices': '1'}
 
 
 def settings(raw):
@@ -24,22 +20,9 @@ def settings(raw):
     return result
 
 
-def sales_join_url(raw):
-    current = settings(raw)
-    if current['group_notifications_sales'] != '1' or not current['group_notifications_chat_id']:
-        return ''
-    group = current['group_notifications_chat_id']
-    public_name = group if group.startswith('@') else ''
-    return validate_channel_settings(
-        False, public_name, current['group_notifications_join_url'],
-    )['required_channel_join_url']
-
-
 def enabled(raw, payload):
     current = settings(raw)
     kind = (payload.get('notification') or {}).get('notification_type', '')
-    if kind == 'purchase':
-        return current['group_notifications_sales'] == '1'
     category = {'stock': 'stock', 'restock': 'stock', 'new_stock': 'stock',
                 'broadcast': 'broadcast', 'poll': 'polls', 'poll_result': 'polls',
                 'new_product': 'products', 'product': 'products', 'price_drop': 'prices', 'price_change': 'prices'}.get(kind)

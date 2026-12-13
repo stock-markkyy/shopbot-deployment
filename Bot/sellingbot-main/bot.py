@@ -820,7 +820,7 @@ def main():
 
     app.add_error_handler(log_runtime_error)
     app.add_handler(ChatMemberHandler(handle_membership_update, ChatMemberHandler.CHAT_MEMBER), group=-5)
-    # Recheck current channel membership before every command, message or old menu button.
+    # Recheck required memberships before commands, messages or old menu buttons.
     app.add_handler(MessageHandler(filters.ALL, require_channel_membership), group=-4)
     app.add_handler(CallbackQueryHandler(require_channel_membership), group=-4)
     # Votes must be recorded even when the shopping maintenance guard is active.

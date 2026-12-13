@@ -32,7 +32,6 @@ from utils.messages import commands_text, compact_blank_lines, md_code, telegram
 from utils.i18n import tr, language_name, normalize_lang, SUPPORTED_LANGUAGES
 from utils.stock_subscriptions import subscribe_async, unsubscribe_async, is_subscribed_async
 from utils.api_documentation import text as api_documentation_text
-from utils.group_notifications import sales_join_url
 from handlers.replacements import start_report_from_query
 
 logger = logging.getLogger(__name__)
@@ -366,7 +365,7 @@ def _product_button_label(product: dict, payment_settings: dict | None = None, l
     return product_emoji_prefix(product) + _fit_product_button(prefix, product['name'], stock_part, _price_label(product, payment_settings, lang=lang))
 
 
-def _main_menu_keyboard(user_id: int, lang: str = "en", *, sales_url: str = "") -> InlineKeyboardMarkup:
+def _main_menu_keyboard(user_id: int, lang: str = "en") -> InlineKeyboardMarkup:
     """Builds the user-only main menu. Admin actions are handled in WebAdmin."""
     buttons = [
         [
@@ -386,8 +385,6 @@ def _main_menu_keyboard(user_id: int, lang: str = "en", *, sales_url: str = "") 
         [InlineKeyboardButton(tr(lang, "btn_language"), callback_data="nav:language")],
         [InlineKeyboardButton(tr(lang, "btn_support"), callback_data="nav:support")],
     ]
-    if sales_url:
-        buttons.insert(0, [InlineKeyboardButton(tr(lang, "btn_join_sales_group"), url=sales_url)])
     return InlineKeyboardMarkup(buttons)
 
 
@@ -970,22 +967,11 @@ async def show_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _send_start_text(update, text, **kwargs)
         await _show_quantity_prompt(SimpleNamespace(edit_message_text=edit), user.id, product['name'])
         return
-    await _show_main_menu(update, lang)
-
-
-async def _show_main_menu(update, lang: str):
-    user = update.effective_user
-    sales_url = ""
-    if update.effective_chat.type == "private":
-        try:
-            sales_url = sales_join_url(await db.get_secret_settings())
-        except ValueError:
-            logger.warning("The configured Sales Group link is invalid")
-    text = _main_menu_text(user.first_name, lang)
-    if sales_url:
-        text += "\n\n" + tr(lang, "sales_group_invitation")
-    await _send_start_text(update, text, parse_mode="Markdown",
-                           reply_markup=_main_menu_keyboard(user.id, lang, sales_url=sales_url))
+    await _send_start_text(
+        update, _main_menu_text(user.first_name, lang),
+        parse_mode="Markdown",
+        reply_markup=_main_menu_keyboard(user.id, lang)
+    )
 
 
 async def _send_start_text(update, text, **kwargs):
@@ -1027,7 +1013,11 @@ async def handle_language_select(update: Update, context: ContextTypes.DEFAULT_T
     if context.user_data.get('pending_product_link') or context.user_data.get('pending_poll_link'):
         await show_start(update, context)
         return
-    await _show_main_menu(update, lang)
+    await query.edit_message_text(
+        _main_menu_text(query.from_user.first_name, lang),
+        parse_mode="Markdown",
+        reply_markup=_main_menu_keyboard(user_id, lang),
+    )
 
 
 async def cmd_commands(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1507,7 +1497,11 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if base_action == "back":
         _shop_flow.pop(user_id, None)
         _clear_wallet_flow_if_available(user_id)
-        await _show_main_menu(update, lang)
+        await query.edit_message_text(
+            _main_menu_text(query.from_user.first_name, lang),
+            parse_mode="Markdown",
+            reply_markup=_main_menu_keyboard(user_id, lang)
+        )
         return
 
 

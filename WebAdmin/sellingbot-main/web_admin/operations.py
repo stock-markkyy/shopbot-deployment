@@ -26,7 +26,7 @@ from utils.stock_reservations import sweep_reservations
 from utils.stock_subscriptions import DEFAULTS as STOCK_NOTICE_DEFAULTS
 from utils.buyer_api_settings import DEFAULTS as BUYER_API_DEFAULTS, normalize_endpoint_url
 from web_admin.stock_notifications import process_subscriptions
-from web_admin.group_announcements import enqueue_sales
+from web_admin.group_announcements import enqueue_purchases
 
 DEFAULTS = {
     "stock_reservations_enabled": "1",
@@ -297,11 +297,11 @@ def service_tick(app, shop):
     pulse = threading.Thread(target=heartbeat, daemon=True); pulse.start()
     try:
         with work_guard(db):
-            sweep_reservations(db)
             try:
-                enqueue_sales(db, shop, secret_settings)
+                enqueue_purchases(db, shop, secret_settings)
             except Exception:
-                app.logger.exception("Could not queue Sales Group purchases")
+                app.logger.exception("Could not queue purchase notifications")
+            sweep_reservations(db)
             process_alerts(app, shop, settings)
             process_subscriptions(app, shop, settings)
         state = control.find_one({"_id": "backup"}) or {}

@@ -10,7 +10,10 @@ import database as db
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, RetryAfter, TelegramError
 from telegram.ext import ApplicationHandlerStop
-from utils.channel_gate_settings import channel_gate_enabled, chat_member_is_joined, validate_channel_settings
+from utils.channel_gate_settings import (
+    channel_gate_enabled, chat_member_is_joined, validate_channel_settings, validate_group_join_link,
+)
+from utils.group_notifications import settings as group_notification_settings
 from utils.i18n import LANGUAGE_NAMES, normalize_lang, tr
 
 logger = logging.getLogger(__name__)
@@ -23,10 +26,10 @@ async def _language(update, saved_user, enabled):
     return lang if lang in enabled else "en"
 
 
-def _keyboard(settings, lang, enabled, unavailable=False):
+def _keyboard(kind, join_url, lang, enabled, unavailable=False):
     rows = []
     if not unavailable:
-        rows.append([InlineKeyboardButton(tr(lang, "btn_join_channel"), url=settings["required_channel_join_url"])])
+        rows.append([InlineKeyboardButton(tr(lang, f"btn_join_{kind}"), url=join_url)])
     rows.append([InlineKeyboardButton(tr(lang, "btn_retry_channel_check" if unavailable else "btn_check_channel_join"), callback_data=CALLBACK_PREFIX + "check")])
     if len(enabled) > 1:
         rows.append([InlineKeyboardButton(LANGUAGE_NAMES[code], callback_data=CALLBACK_PREFIX + "language:" + code) for code in enabled])
@@ -56,48 +59,58 @@ def _ttl(settings):
         return 30
 
 
+def _required_chats(settings):
+    return [kind for kind in ("channel", "group") if channel_gate_enabled(settings.get(f"required_{kind}_enabled"))]
+
+
+def _chat_reference(settings, kind):
+    if kind == "group":
+        return group_notification_settings(settings)["group_notifications_chat_id"]
+    return str(settings.get("required_channel_id") or "").strip()
+
+
+def _chat_to_check(settings, kind):
+    chat_id = _chat_reference(settings, kind)
+    if kind == "group":
+        return chat_id, validate_group_join_link(True, chat_id, settings.get("required_group_join_url"))
+    validated = validate_channel_settings(True, chat_id, settings.get("required_channel_join_url"))
+    return chat_id, validated["required_channel_join_url"]
+
+
 async def handle_membership_update(update, context):
     event = update.chat_member
     settings = await db.get_secret_settings()
-    channel = str(settings.get('required_channel_id') or '').strip()
-    matches = (channel == str(event.chat.id) or
-               channel.casefold() == '@' + str(event.chat.username or '').casefold())
-    if not matches:
-        return
-    cache = context.bot_data.setdefault('channel_membership_cache', {})
+    references = {_chat_reference(settings, "channel"), _chat_reference(settings, "group")}
+    identifiers = {str(event.chat.id), '@' + str(event.chat.username or '').casefold()}
     uid = event.new_chat_member.user.id
-    for key in list(cache):
-        if key[1] == uid:
-            cache.pop(key, None)
-    key = (channel, uid)
-    # Only keep revisions for in-flight checks. A leave event must never be
-    # overwritten by a background request that began before the user left.
-    if context.bot_data.get('channel_membership_inflight', {}).get(key):
-        context.bot_data.setdefault('channel_membership_revisions', {})[key] = (
-            time.monotonic_ns(), chat_member_is_joined(event.new_chat_member))
-    # Telegram's leave/join events invalidate the cached status immediately.
+    for reference in references:
+        if reference.casefold() not in identifiers:
+            continue
+        key = (reference, uid)
+        context.bot_data.setdefault('channel_membership_cache', {}).pop(key, None)
+        # Do not let a check that started before this event cache old membership.
+        if context.bot_data.get('channel_membership_inflight', {}).get(key):
+            context.bot_data.setdefault('channel_membership_revisions', {})[key] = (
+                time.monotonic_ns(), chat_member_is_joined(event.new_chat_member))
 
 
-async def _check_membership(context, settings, user_id, force=False, refresh=False):
+async def _check_membership(context, chat_id, user_id, ttl, *, force=False, refresh=False):
     cache = context.bot_data.setdefault('channel_membership_cache', {})
-    key = (settings['required_channel_id'], user_id)
+    key = (chat_id, user_id)
     cached = cache.get(key)
-    if not force and _ttl(settings) and cached and cached[0] > time.monotonic():
+    if not force and ttl and cached and cached[0] > time.monotonic():
         return True
     if not refresh:
         cache.pop(key, None)
     if context.bot_data.get("channel_membership_retry_until", 0) > time.monotonic():
         return None
-    channel_id = settings["required_channel_id"]
-    if channel_id.startswith("-100"):
-        channel_id = int(channel_id)
     inflight = context.bot_data.setdefault('channel_membership_inflight', {})
     revisions = context.bot_data.setdefault('channel_membership_revisions', {})
     revision = revisions.get(key)
     inflight[key] = inflight.get(key, 0) + 1
     try:
         member = await context.bot.get_chat_member(
-            chat_id=channel_id, user_id=user_id,
+            chat_id=int(chat_id) if chat_id.startswith("-") else chat_id, user_id=user_id,
             read_timeout=3, connect_timeout=3, write_timeout=3, pool_timeout=3,
         )
         joined = chat_member_is_joined(member)
@@ -106,18 +119,18 @@ async def _check_membership(context, settings, user_id, force=False, refresh=Fal
             return bool(revisions.get(key, (None, False))[1])
         if not joined:
             cache.pop(key, None)
-        if joined and _ttl(settings):
+        if joined and ttl:
             if len(cache) >= 10000:
                 cache.pop(next(iter(cache)), None)
-            cache[key] = (time.monotonic() + _ttl(settings), True)
+            cache[key] = (time.monotonic() + ttl, True)
         return joined
     except RetryAfter as error:
         delay = error.retry_after
         seconds = delay.total_seconds() if hasattr(delay, "total_seconds") else float(delay)
         context.bot_data["channel_membership_retry_until"] = time.monotonic() + seconds + 1
-        logger.warning("Channel membership checks temporarily rate limited by Telegram.")
+        logger.warning("Membership checks temporarily rate limited by Telegram.")
     except TelegramError as error:
-        logger.warning("Channel membership check failed (%s). Check channel ID and bot admin access.", type(error).__name__)
+        logger.warning("Membership check failed (%s). Check the chat ID and bot admin access.", type(error).__name__)
     finally:
         inflight[key] -= 1
         if not inflight[key]:
@@ -128,25 +141,29 @@ async def _check_membership(context, settings, user_id, force=False, refresh=Fal
 
 async def refresh_recent_memberships(context):
     raw = await db.get_secret_settings()
-    if not channel_gate_enabled(raw.get('required_channel_enabled')) or not _ttl(raw):
+    ttl = _ttl(raw)
+    targets = _required_chats(raw)
+    if not targets or not ttl:
         return
-    try:
-        settings = validate_channel_settings(True, raw.get('required_channel_id'), raw.get('required_channel_join_url'))
-    except ValueError:
-        return
-    settings['required_channel_cache_seconds'] = raw.get('required_channel_cache_seconds', 30)
+    chat_ids = set()
+    for kind in targets:
+        try:
+            chat_id, _ = _chat_to_check(raw, kind)
+            chat_ids.add(chat_id)
+        except ValueError:
+            continue
     cache = context.bot_data.setdefault('channel_membership_cache', {})
     recent = context.bot_data.setdefault('channel_membership_recent', {})
     current = time.monotonic()
     for key, last_seen in list(recent.items()):
-        if last_seen < current - 300 or key[0] != settings['required_channel_id']:
+        if last_seen < current - 300 or key[0] not in chat_ids:
             recent.pop(key, None)
             cache.pop(key, None)
-    ahead = min(10, max(0.5, _ttl(settings) / 3))
+    ahead = min(10, max(0.5, ttl / 3))
     due = sorted([(key, value) for key, value in cache.items() if key in recent and value[0] <= current + ahead],
                  key=lambda row: row[1][0])[:4]
     for key, _ in due:
-        await _check_membership(context, settings, key[1], force=True, refresh=True)
+        await _check_membership(context, key[0], key[1], ttl, force=True, refresh=True)
         if context.bot_data.get('channel_membership_retry_until', 0) > time.monotonic():
             break
 
@@ -173,6 +190,10 @@ async def require_channel_membership(update, context):
     if not user or user.is_bot:
         return
     raw_settings = await db.get_secret_settings()
+    targets = _required_chats(raw_settings)
+    if "group" in targets and getattr(update.effective_chat, 'type', None) != 'private':
+        # Keep private invite links out of group conversations.
+        raise ApplicationHandlerStop
     message = getattr(update, 'message', None)
     match = re.match(r'^/start(?:@\w+)?\s+product_([a-fA-F0-9]{24})\s*$', str(getattr(message, 'text', '') or ''))
     if match:
@@ -180,7 +201,7 @@ async def require_channel_membership(update, context):
     poll_link = re.match(r'^/start(?:@\w+)?\s+poll_([A-F0-9]{12})\s*$', str(getattr(message, 'text', '') or ''))
     if poll_link:
         context.user_data['pending_poll_link'] = poll_link.group(1)
-    if not channel_gate_enabled(raw_settings.get("required_channel_enabled")):
+    if not targets:
         return
     saved_user = await db.upsert_user(user.id, user.username or "")
     enabled = await db.get_enabled_languages()
@@ -199,32 +220,34 @@ async def require_channel_membership(update, context):
             await query.answer(tr(lang, "blocked"), show_alert=True)
         await _show_prompt(update, context, tr(lang, "blocked"))
         raise ApplicationHandlerStop
-    try:
-        settings = validate_channel_settings(True, raw_settings.get("required_channel_id"), raw_settings.get("required_channel_join_url"))
-        settings['required_channel_cache_seconds'] = raw_settings.get('required_channel_cache_seconds', 30)
-        joined = await _check_membership(context, settings, user.id, force=data == CALLBACK_PREFIX + 'check')
-    except ValueError:
-        logger.error("Required channel settings are invalid. Correct them in WebAdmin Secret Settings.")
-        settings = {}
-        joined = None
-    if joined is True:
+    for kind in targets:
+        try:
+            chat_id, join_url = _chat_to_check(raw_settings, kind)
+            joined = await _check_membership(
+                context, chat_id, user.id, _ttl(raw_settings), force=data == CALLBACK_PREFIX + 'check',
+            )
+        except ValueError:
+            logger.error("Required %s settings are invalid. Check WebAdmin Secret Settings.", kind)
+            joined, join_url = None, ""
+        if joined is not True:
+            break
         recent = context.bot_data.setdefault('channel_membership_recent', {})
-        key = (settings['required_channel_id'], user.id)
+        key = (chat_id, user.id)
         if len(recent) >= 10000 and key not in recent:
             recent.pop(next(iter(recent)), None)
         recent[key] = time.monotonic()
-        # No prompt, no persistent exemption. The next action checks membership again.
+    else:
         return
     if query:
         product_link = re.fullmatch(r'(?:product_id|favorite_buy_id|favorite_product_id):([a-fA-F0-9]{24})', data)
         if product_link:
             context.user_data['pending_product_link'] = product_link.group(1).lower()
     unavailable = joined is None
-    key = "channel_check_unavailable" if unavailable else "channel_join_required"
+    key = f"{kind}_check_unavailable" if unavailable else f"{kind}_join_required"
     if query:
-        alert_key = key if unavailable else "channel_not_joined"
+        alert_key = key if unavailable else f"{kind}_not_joined"
         await query.answer(tr(lang, alert_key), show_alert=True)
-    await _show_prompt(update, context, tr(lang, key), _keyboard(settings, lang, enabled, unavailable))
+    await _show_prompt(update, context, tr(lang, key), _keyboard(kind, join_url, lang, enabled, unavailable))
     raise ApplicationHandlerStop
 
 

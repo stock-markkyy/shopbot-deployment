@@ -61,7 +61,7 @@ from pymongo.errors import DuplicateKeyError
 from werkzeug.security import check_password_hash, generate_password_hash
 from utils.i18n import tr, lang_from_user, normalize_lang, LANGUAGE_NAMES
 from utils.usdt_errors import public_usdt_error_text, extract_usdt_received_amount_from_error
-from utils.channel_gate_settings import validate_channel_settings
+from utils.channel_gate_settings import validate_channel_settings, validate_group_join_link
 from utils.data_guard import GuardedDatabase, work_guard
 from utils.wallet_audit import change_wallet, event_id
 from utils.stock_reservations import reserve_stock, release_stock
@@ -322,13 +322,15 @@ SECRET_DEFAULTS: dict[str, Any] = {
     **EMOJI_DEFAULTS,
     **OPERATIONS_DEFAULTS,
     **GROUP_DEFAULTS,
-    "group_notifications_sales_since": "",
+    "group_notifications_purchase_since": "",
     "bot_token": "",
     "support_usernames": "",
     "admin_ids": "",
     "required_channel_enabled": "0",
     "required_channel_id": "",
     "required_channel_join_url": "",
+    "required_group_enabled": "0",
+    "required_group_join_url": "",
     "bscscan_api_key": "",
     "polygonscan_api_key": "",
     "etherscan_api_key": "",
@@ -1049,6 +1051,7 @@ def ensure_admin_indexes(db) -> None:
     db.orders.create_index([("user_id", 1), ("created_at", -1)])
     db.orders.create_index([("product_name", 1), ("status", 1), ("created_at", 1)])
     db.orders.create_index([("delivered_at", -1)])
+    db.orders.create_index([("sales_group_queued_at", 1), ("status", 1), ("delivered_at", 1)])
     db.orders.create_index(
         [("api_buyer_user_id", 1), ("api_client_order_id", 1)],
         unique=True,
@@ -2004,6 +2007,8 @@ def register_routes(app: Flask) -> None:
         settings["required_channel_enabled"] = "1" if request.form.get("required_channel_enabled") == "1" else "0"
         settings["required_channel_id"] = request.form.get("required_channel_id", "").strip()
         settings["required_channel_join_url"] = request.form.get("required_channel_join_url", "").strip()
+        settings["required_group_enabled"] = "1" if request.form.get("required_group_enabled") == "1" else "0"
+        settings["required_group_join_url"] = request.form.get("required_group_join_url", "").strip()
         for key in OPERATIONS_DEFAULTS:
             if key == "backup_encryption_key": continue
             settings[key] = ("1" if request.form.get(key) == "1" else "0") if key in OPERATIONS_BOOL_KEYS else request.form.get(key, str(existing.get(key, OPERATIONS_DEFAULTS[key]))).strip()
@@ -2038,6 +2043,15 @@ def register_routes(app: Flask) -> None:
             ))
         except ValueError as error:
             validation_errors.append(str(error))
+        if settings["required_group_enabled"] == "1":
+            try:
+                join_link = validate_group_join_link(
+                    True, settings["group_notifications_chat_id"], settings["required_group_join_url"],
+                )
+                if settings["required_group_join_url"]:
+                    settings["required_group_join_url"] = join_link
+            except ValueError as error:
+                validation_errors.append(str(error))
         for int_key, label, minimum in [
             ("payment_timeout_minutes", "Payment timeout minutes", 1),
             ("payment_reminder_minutes", "Payment reminder minutes", 1),
@@ -2075,11 +2089,11 @@ def register_routes(app: Flask) -> None:
                                    emoji_choices=EMOJI_CHOICES, premium_mapping=premium_mapping(settings)), 400
         if not settings.get("admin_panel_username") and not os.getenv("ADMIN_PANEL_USERNAME"):
             settings["admin_panel_username"] = "admin"
-        if settings["group_notifications_sales"] != "1":
-            settings["group_notifications_sales_since"] = ""
-        elif (not existing["group_notifications_sales_since"]
+        if settings["group_notifications_enabled"] != "1" or settings["group_notifications_sales"] != "1":
+            settings["group_notifications_purchase_since"] = ""
+        elif (not existing["group_notifications_purchase_since"]
               or settings["group_notifications_chat_id"] != existing["group_notifications_chat_id"]):
-            settings["group_notifications_sales_since"] = utcnow().isoformat()
+            settings["group_notifications_purchase_since"] = utcnow().isoformat()
         set_secret_settings(app.db, settings)
         set_language_settings(app.db, enabled_languages)
         saved_token_preview = mask_bot_token(settings.get("bot_token"))
@@ -10640,7 +10654,6 @@ def notification_type_label(value: str | None) -> str:
         "api_low_balance": "API low balance",
         "payment": "Payment notice",
         "order": "Order notice",
-        "purchase": "New purchase",
         "replacement": "Replacement notice",
         "document": "Document",
         "photo": "Photo",
