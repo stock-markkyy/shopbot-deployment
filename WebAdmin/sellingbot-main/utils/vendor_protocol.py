@@ -5,7 +5,10 @@ import hashlib
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from utils.vendor_custom import CUSTOM_JSON, custom_catalogue_request, custom_settings, field_value, validate_custom
+from utils.vendor_custom import (
+    CUSTOM_JSON, MAPPED_ORDER, custom_catalogue_request, custom_order_request, custom_settings,
+    field_value, mapped_delivery, validate_custom,
+)
 
 TELEGRAM_BUYER = "telegram-buyer"
 GGSOMA = "ggsoma"
@@ -16,7 +19,7 @@ VENDOR_API_FORMATS = {
     TELEGRAM_BUYER: "client_order_id (Telegram Buyer)",
     GGSOMA: "externalOrderId (GGSoma)",
     SSON: "external_order_id (Sson Digital Works)",
-    CUSTOM_JSON: "Custom JSON Catalogue",
+    CUSTOM_JSON: "Custom JSON API",
 }
 _DOCUMENTED_REJECTIONS = {
     "INVALID_API_KEY", "API_KEY_EXPIRED", "USER_BLOCKED", "API_ACCESS_DISABLED", "PARTNER_SUSPENDED",
@@ -54,7 +57,7 @@ def vendor_order_format(supplier: dict) -> str | None:
     if kind != CUSTOM_JSON:
         return kind
     configured = custom_settings(supplier).get("order_format")
-    return configured if configured in ORDER_FORMATS else None
+    return configured if configured in (*ORDER_FORMATS, MAPPED_ORDER) else None
 
 
 def validate_vendor(supplier: dict) -> None:
@@ -64,9 +67,9 @@ def validate_vendor(supplier: dict) -> None:
         validate_custom(supplier)
         settings = custom_settings(supplier)
         order_format = settings.get("order_format")
-        if order_format and order_format not in ORDER_FORMATS:
+        if order_format and order_format not in (*ORDER_FORMATS, MAPPED_ORDER):
             raise ValueError("Choose a supported order format or catalogue preview only.")
-        requires_key = settings.get("auth_mode") != "none" or bool(order_format)
+        requires_key = settings.get("auth_mode") != "none" or order_format in ORDER_FORMATS
     key = str(supplier.get("api_key") or "").strip()
     if (requires_key and not key) or any(ord(char) < 32 or ord(char) == 127 for char in key):
         raise ValueError("Enter a valid vendor API key.")
@@ -121,6 +124,8 @@ def order_request(supplier: dict, product_id: str, quantity: int, order_id: str)
     kind = vendor_order_format(supplier)
     if kind is None:
         raise ValueError("This vendor is configured for catalogue preview only.")
+    if kind == MAPPED_ORDER:
+        return custom_order_request(supplier, product_id, quantity, order_id)
     url, params = _endpoint(supplier, order=True)
     key = str(supplier["api_key"]).strip()
     kwargs = {"params": params, "allow_redirects": False}
@@ -306,6 +311,11 @@ def parse_order_response(supplier: dict, http_status: int, payload, quantity: in
     kind = vendor_order_format(supplier)
     if kind is None:
         return VendorOrderResult("uncertain", [], error="Vendor has no supported order format")
+    if kind == MAPPED_ORDER:
+        verified, items, code = mapped_delivery(supplier, payload, request_id)
+        if 200 <= http_status < 300 and http_status != 202 and verified and len(items) == quantity:
+            return VendorOrderResult("success", items, code)
+        return VendorOrderResult("uncertain", [], code, f"Mapped vendor delivery requires review (HTTP {http_status})")
     body = _object(payload)
     if kind == GGSOMA:
         result = body

@@ -65,7 +65,7 @@ from utils.channel_gate_settings import validate_channel_settings, validate_grou
 from utils.data_guard import GuardedDatabase, work_guard
 from utils.wallet_audit import change_wallet, event_id
 from utils.stock_reservations import reserve_stock, release_stock
-from utils.vendor_custom import AUTH_MODES, CATALOGUE_FIELDS, CUSTOM_JSON, settings_from_form
+from utils.vendor_custom import AUTH_MODES, CATALOGUE_FIELDS, CUSTOM_JSON, MAPPED_ORDER, ORDER_FIELDS, settings_from_form
 from utils.vendor_protocol import (
     ORDER_FORMATS, VENDOR_API_FORMATS, catalogue_request, order_request, parse_order_response,
     stock_counts, validate_vendor, vendor_cache_key, vendor_cache_seconds, vendor_format, vendor_order_format,
@@ -2818,7 +2818,8 @@ def register_routes(app: Flask) -> None:
         return render_template("supplier_apis.html", suppliers=rows, recent_logs=recent_logs,
                                api_formats=VENDOR_API_FORMATS, vendor_format=vendor_format,
                                catalogue_fields=CATALOGUE_FIELDS, catalogue_auth_modes=AUTH_MODES,
-                               supported_order_formats=ORDER_FORMATS)
+                               supported_order_formats=ORDER_FORMATS, mapped_order_format=MAPPED_ORDER,
+                               mapped_order_fields=ORDER_FIELDS)
 
     @app.post("/supplier-apis/save")
     @login_required
