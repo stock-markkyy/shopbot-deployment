@@ -1,14 +1,18 @@
 """Public notices share the persistent delivery queue; private financial data does not."""
 import hashlib
+import html
 import re
 from datetime import datetime, timezone
 
 from web_admin.delivery_queue import enqueue_job
 
 from utils.group_notifications import DEFAULTS as GROUP_DEFAULTS
+from utils.group_notifications import sales_join_url
 
 DEFAULTS = {**GROUP_DEFAULTS, 'required_channel_cache_seconds': '30'}
-BOOL_KEYS = {key for key in GROUP_DEFAULTS if key not in {'group_notifications_chat_id', 'group_notifications_language'}}
+BOOL_KEYS = GROUP_DEFAULTS.keys() - {
+    'group_notifications_chat_id', 'group_notifications_language', 'group_notifications_join_url',
+}
 
 
 def validate(settings):
@@ -25,14 +29,24 @@ def validate(settings):
         raise ValueError('Group announcements require a numeric group ID or a public @group username.')
     if result['group_notifications_enabled'] == '1' and not group:
         raise ValueError('Enter an announcement group before enabling group notifications.')
+    if result['group_notifications_sales'] == '1':
+        if not group:
+            raise ValueError('Enter the Sales Group username or chat ID.')
+        try:
+            join_url = sales_join_url(result)
+        except ValueError as error:
+            raise ValueError('Use a Telegram invite link or a public link matching the Sales Group username.') from error
+        if not join_url:
+            raise ValueError('Enter an invite link for the Sales Group when using a numeric chat ID.')
     if result['group_notifications_language'] not in {'en', 'es'}:
         raise ValueError('Choose English or Spanish for group announcements.')
     return result
 
 
-def target(db, shop, category):
-    settings = shop.get_secret_settings(db)
-    if settings.get('group_notifications_enabled') != '1' or settings.get('group_notifications_' + category) != '1':
+def target(settings, category):
+    if settings.get('group_notifications_' + category) != '1':
+        return None
+    if category != 'sales' and settings.get('group_notifications_enabled') != '1':
         return None
     group = str(settings.get('group_notifications_chat_id') or '').strip()
     if not re.fullmatch(r'(?:@[A-Za-z][A-Za-z0-9_]{4,31}|-[1-9][0-9]{0,19})', group):
@@ -43,7 +57,7 @@ def target(db, shop, category):
 
 
 def enqueue_notice(db, shop, payload, category):
-    recipient = target(db, shop, category)
+    recipient = target(shop.get_secret_settings(db), category)
     if not recipient:
         return
     language = recipient['language']
@@ -63,7 +77,7 @@ def enqueue_notice(db, shop, payload, category):
 
 
 def enqueue_poll(db, shop, campaign):
-    recipient = target(db, shop, 'polls')
+    recipient = target(shop.get_secret_settings(db), 'polls')
     if not recipient:
         return
     from utils.survey import survey_text
@@ -72,6 +86,49 @@ def enqueue_poll(db, shop, campaign):
                      notification={'notification_type': 'poll', 'notification_target_kind': 'group',
                                    'notification_title': campaign['question'], 'notification_source': 'web_admin_poll'})
     return enqueue_job(db, 'text', recipient, job_id='group-poll:' + campaign['campaign_id'], priority=15)
+
+
+def enqueue_sales(db, shop, settings, limit=50):
+    """Queue completed sales from either service after the group was enabled."""
+    recipient = target(settings, 'sales')
+    since = settings.get('group_notifications_sales_since')
+    if not recipient or not since:
+        return
+
+    orders = db.orders.find({
+        'status': 'delivered',
+        'delivered_at': {'$gte': datetime.fromisoformat(since)},
+        'sales_group_queued_at': None,
+        'payment_method': {'$nin': ['replacement', 'admin_stock']},
+        'is_replacement': {'$ne': True},
+        'admin_stock_delivery': {'$ne': True},
+        'delivery_revoked': {'$ne': True},
+        'product_name': {'$type': 'string', '$ne': ''},
+        'quantity': {'$gt': 0},
+        '$or': [{'amount_usdt': {'$gt': 0}}, {'amount_inr': {'$gt': 0}}],
+    }, {'product_name': 1, 'quantity': 1}).sort('delivered_at', 1).limit(limit)
+    for order in orders:
+        name = order['product_name']
+        title = shop.tr(recipient['language'], 'sales_group_purchase')
+        identifier = 'group-sale:' + str(order['_id'])
+        payload = {
+            **recipient,
+            'text': f"<b>{title}</b>\n{html.escape(name)} × {order['quantity']}",
+            'parse_mode': 'HTML',
+            'sales_group_since': since,
+            'notification': {
+                'notification_type': 'purchase',
+                'notification_target_kind': 'group',
+                'notification_title': title,
+                'notification_product_name': name,
+                'notification_source': 'sales_group',
+            },
+        }
+        product = db.products.find_one({'name': shop.name_regex(name), 'enabled': {'$ne': False}}, {'_id': 1})
+        if product:
+            payload['deep_link_product_id'] = str(product['_id'])
+        enqueue_job(db, 'text', payload, job_id=identifier, priority=15)
+        db.orders.update_one({'_id': order['_id']}, {'$set': {'sales_group_queued_at': datetime.now(timezone.utc)}})
 
 
 def bot_username(db, shop):

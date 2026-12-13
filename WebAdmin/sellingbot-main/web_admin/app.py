@@ -322,6 +322,7 @@ SECRET_DEFAULTS: dict[str, Any] = {
     **EMOJI_DEFAULTS,
     **OPERATIONS_DEFAULTS,
     **GROUP_DEFAULTS,
+    "group_notifications_sales_since": "",
     "bot_token": "",
     "support_usernames": "",
     "admin_ids": "",
@@ -2074,6 +2075,11 @@ def register_routes(app: Flask) -> None:
                                    emoji_choices=EMOJI_CHOICES, premium_mapping=premium_mapping(settings)), 400
         if not settings.get("admin_panel_username") and not os.getenv("ADMIN_PANEL_USERNAME"):
             settings["admin_panel_username"] = "admin"
+        if settings["group_notifications_sales"] != "1":
+            settings["group_notifications_sales_since"] = ""
+        elif (not existing["group_notifications_sales_since"]
+              or settings["group_notifications_chat_id"] != existing["group_notifications_chat_id"]):
+            settings["group_notifications_sales_since"] = utcnow().isoformat()
         set_secret_settings(app.db, settings)
         set_language_settings(app.db, enabled_languages)
         saved_token_preview = mask_bot_token(settings.get("bot_token"))
@@ -10634,6 +10640,7 @@ def notification_type_label(value: str | None) -> str:
         "api_low_balance": "API low balance",
         "payment": "Payment notice",
         "order": "Order notice",
+        "purchase": "New purchase",
         "replacement": "Replacement notice",
         "document": "Document",
         "photo": "Photo",

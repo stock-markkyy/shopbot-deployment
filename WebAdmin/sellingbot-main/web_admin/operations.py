@@ -26,6 +26,7 @@ from utils.stock_reservations import sweep_reservations
 from utils.stock_subscriptions import DEFAULTS as STOCK_NOTICE_DEFAULTS
 from utils.buyer_api_settings import DEFAULTS as BUYER_API_DEFAULTS, normalize_endpoint_url
 from web_admin.stock_notifications import process_subscriptions
+from web_admin.group_announcements import enqueue_sales
 
 DEFAULTS = {
     "stock_reservations_enabled": "1",
@@ -282,7 +283,8 @@ def process_reconciliation(app, shop, settings):
 
 def service_tick(app, shop):
     db = app.db
-    settings = validate_settings(shop.get_secret_settings(db))
+    secret_settings = shop.get_secret_settings(db)
+    settings = validate_settings(secret_settings)
     control = db.operational_control
     control.update_one({"_id": "services"}, {"$setOnInsert": {"expires_at": now()}}, upsert=True)
     owner = uuid.uuid4().hex
@@ -296,6 +298,10 @@ def service_tick(app, shop):
     try:
         with work_guard(db):
             sweep_reservations(db)
+            try:
+                enqueue_sales(db, shop, secret_settings)
+            except Exception:
+                app.logger.exception("Could not queue Sales Group purchases")
             process_alerts(app, shop, settings)
             process_subscriptions(app, shop, settings)
         state = control.find_one({"_id": "backup"}) or {}

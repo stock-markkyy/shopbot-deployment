@@ -21,6 +21,7 @@ def ensure_delivery_indexes(db):
     db.delivery_jobs.create_index([("lease_until", 1)])
     db.delivery_jobs.create_index("expires_at", expireAfterSeconds=0)
     db.delivery_control.create_index("key", unique=True)
+    db.orders.create_index([("sales_group_queued_at", 1), ("status", 1), ("delivered_at", 1)])
 
 
 def enqueue_job(db, kind, payload, *, job_id=None, parent_id=None, priority=5):
@@ -171,6 +172,10 @@ def _deliver(app, shop, job):
             payload.setdefault('notification', {})['notification_target_kind'] = 'group'
     group_post = job['kind'] == 'text' and bool(payload.get('group_recipient'))
     if group_post and not job.get('acknowledged_at'):
+        sale_since = payload.get('sales_group_since')
+        if sale_since and sale_since != current_settings.get('group_notifications_sales_since'):
+            _finish(db, job, {'status': 'cancelled', 'error': 'The Sales Group was changed after this purchase.'})
+            return
         if not group_enabled(current_groups, payload):
             _finish(db, job, {'status': 'cancelled', 'error': 'Group announcements are disabled for this notice.'})
             return
@@ -263,7 +268,8 @@ def _deliver(app, shop, job):
             label = words(payload.get('language', 'en'))['vote']
             link = 'poll_' + payload['deep_link_poll_id']
         else:
-            label = shop.tr(payload.get('language', 'en'), 'channel_buy_product')
+            label_key = 'sales_group_view_product' if payload.get('sales_group_since') else 'channel_buy_product'
+            label = shop.tr(payload.get('language', 'en'), label_key)
             link = 'product_' + payload['deep_link_product_id']
         payload['reply_markup'] = {'inline_keyboard': [[{'text': label, 'url': 'https://t.me/' + username + '?start=' + link}]]}
     # Persist the fact that sending began. A process crash with no Telegram

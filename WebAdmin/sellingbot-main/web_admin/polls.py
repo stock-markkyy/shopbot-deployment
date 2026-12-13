@@ -129,7 +129,7 @@ def register_poll_routes(app, login_required, owner_required, csrf_required, log
         except ValueError as exc:
             flash(str(exc), "error")
             return redirect(url_for("polls"))
-        if app.db.users.count_documents(query) == 0 and not (shop and target(app.db, shop, 'polls')):
+        if app.db.users.count_documents(query) == 0 and not (shop and target(shop.get_secret_settings(app.db), 'polls')):
             flash("No active users match this audience.", "error")
             return redirect(url_for("polls"))
         campaign_id = uuid.uuid4().hex[:12].upper()
