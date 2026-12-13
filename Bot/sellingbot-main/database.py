@@ -11,6 +11,7 @@ Collections:
 
 from __future__ import annotations
 import logging
+import json
 import re
 import hashlib
 import secrets
@@ -29,9 +30,10 @@ from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 from config import MONGO_URI, DB_NAME, MONGO_TLS_ALLOW_INVALID_CERTIFICATES, is_admin_id
 from utils.update_context import current_upserts, timed
+from utils.vendor_custom import CUSTOM_JSON, MAX_CATALOGUE_BYTES
 from utils.vendor_protocol import (
-    GGSOMA, catalogue_request, order_request, parse_order_response, stock_counts,
-    vendor_cache_key, vendor_cache_seconds, vendor_format,
+    catalogue_request, order_request, parse_order_response, stock_counts,
+    vendor_cache_key, vendor_cache_seconds, vendor_format, vendor_order_format,
 )
 
 _client: Optional[AsyncIOMotorClient] = None
@@ -1659,7 +1661,7 @@ async def refresh_supplier_catalogues():
     if not ids:
         return
     suppliers = await get_db().supplier_apis.find({'_id': {'$in': list(ids)}, 'enabled': {'$ne': False}}).to_list(length=None)
-    await asyncio.gather(*(_supplier_catalogue(supplier, force_refresh=vendor_format(supplier) != GGSOMA)
+    await asyncio.gather(*(_supplier_catalogue(supplier, force_refresh=vendor_cache_seconds(supplier) == 30)
                            for supplier in suppliers))
 
 
@@ -1687,6 +1689,8 @@ def _supplier_catalogue_cache_key(supplier: dict) -> str:
 @timed('vendor_catalogue')
 async def _supplier_catalogue(supplier, *, force_refresh=False):
     global _SUPPLIER_LOOP, _SUPPLIER_SEMAPHORE
+    if vendor_order_format(supplier) is None:
+        return {}
     loop = asyncio.get_running_loop()
     if _SUPPLIER_LOOP is not loop:
         _SUPPLIER_LOOP = loop
@@ -1706,7 +1710,18 @@ async def _supplier_catalogue(supplier, *, force_refresh=False):
                         url, request_options = catalogue_request(supplier)
                         async with session.get(url, **request_options) as response:
                             response.raise_for_status()
-                            counts = stock_counts(supplier, await response.json(content_type=None))
+                            if vendor_format(supplier) == CUSTOM_JSON:
+                                if response.status != 200:
+                                    raise ValueError("Custom vendor catalogue did not return HTTP 200.")
+                                body = bytearray()
+                                async for chunk in response.content.iter_chunked(65536):
+                                    if len(body) + len(chunk) > MAX_CATALOGUE_BYTES:
+                                        raise ValueError("Custom vendor catalogue exceeds the size limit.")
+                                    body.extend(chunk)
+                                payload = json.loads(body)
+                            else:
+                                payload = await response.json(content_type=None)
+                            counts = stock_counts(supplier, payload)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -1769,7 +1784,7 @@ async def purchase_from_supplier_fallbacks(product_name: str, quantity: int, *, 
     async with aiohttp.ClientSession(timeout=timeout) as session:
         for row in fallbacks:
             supplier = suppliers.get(row["supplier_id"])
-            if not supplier:
+            if not supplier or vendor_order_format(supplier) is None:
                 continue
             request_id = f"{order_id or uuid.uuid4().hex}-{row['supplier_id']}"[:120]
             log_doc = {

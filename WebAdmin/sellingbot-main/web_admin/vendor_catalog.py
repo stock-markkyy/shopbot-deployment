@@ -9,31 +9,40 @@ import requests
 from bson import ObjectId
 from flask import abort, flash, redirect, render_template, request, url_for
 from pymongo.errors import DuplicateKeyError
-from utils.vendor_protocol import TELEGRAM_BUYER, catalogue_request, catalogue_rows, vendor_format
+from utils.vendor_custom import MAX_CATALOGUE_BYTES
+from utils.vendor_protocol import (
+    TELEGRAM_BUYER, catalogue_request, catalogue_rows, vendor_cache_key, vendor_format, vendor_order_format,
+)
 
 
 class CatalogueError(ValueError):
     pass
 
 
-def fetch_catalogue(supplier):
+def fetch_catalogue_payload(supplier, *, timeout=(3, 8)):
     try:
         url, request_options = catalogue_request(supplier)
     except ValueError as exc:
         raise CatalogueError(str(exc)) from exc
-    with requests.get(url, timeout=(3, 8), stream=True, **request_options) as response:
+    with requests.get(url, timeout=timeout, stream=True, **request_options) as response:
         if response.status_code != 200:
             raise CatalogueError(f'Vendor returned HTTP {response.status_code}. Check its format, base URL and API key.')
         chunks, size = [], 0
         for chunk in response.iter_content(65536):
             size += len(chunk)
-            if size > 2 * 1024 * 1024:
+            if size > MAX_CATALOGUE_BYTES:
                 raise CatalogueError('Vendor catalogue exceeds the 2 MB preview limit.')
             chunks.append(chunk)
     try:
-        records = catalogue_rows(supplier, json.loads(b''.join(chunks)), limit=1000)
+        return json.loads(b''.join(chunks))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CatalogueError('Vendor returned a non-JSON catalogue. Check its base URL and format.') from exc
+
+
+def fetch_catalogue(supplier):
+    payload = fetch_catalogue_payload(supplier)
+    try:
+        records = catalogue_rows(supplier, payload, limit=1000)
     except ValueError as exc:
         raise CatalogueError(str(exc)) from exc
 
@@ -78,33 +87,40 @@ def register_vendor_catalog_routes(app, shop):
     def vendor_products(supplier_id):
         supplier = vendor(supplier_id)
         snapshot = app.db.vendor_catalog_snapshots.find_one({'_id': supplier_id})
+        configuration = vendor_cache_key(supplier)[1]
         now = datetime.now(timezone.utc)
         expiry = (snapshot or {}).get('expires_at')
         if expiry and expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        if not snapshot or not expiry or expiry <= now or request.args.get('refresh') == '1':
+        if (not snapshot or snapshot.get('configuration') != configuration or not expiry
+                or expiry <= now or request.args.get('refresh') == '1'):
             try:
                 rows = fetch_catalogue(supplier)
             except Exception as error:
                 message = str(error) if isinstance(error, CatalogueError) else 'Could not load vendor products. Check the connection and try again.'
                 flash(message, 'error')
                 return redirect(url_for('supplier_apis'))
-            snapshot = {'_id': supplier_id, 'revision': uuid.uuid4().hex, 'rows': rows,
+            snapshot = {'_id': supplier_id, 'revision': uuid.uuid4().hex, 'configuration': configuration, 'rows': rows,
                         'expires_at': now + timedelta(minutes=15)}
             app.db.vendor_catalog_snapshots.replace_one({'_id': supplier_id}, snapshot, upsert=True)
-        return render_template('vendor_products.html', supplier=supplier, snapshot=snapshot)
+        return render_template('vendor_products.html', supplier=supplier, snapshot=snapshot,
+                               catalogue_only=vendor_order_format(supplier) is None)
 
     @app.post('/supplier-apis/<supplier_id>/products/import')
     @shop.login_required
     @shop.owner_required
     @shop.csrf_required
     def import_vendor_products(supplier_id):
-        vendor(supplier_id)
+        supplier = vendor(supplier_id)
+        if vendor_order_format(supplier) is None:
+            flash('Choose a supported order format for this vendor before importing products into your shop.', 'error')
+            return redirect(url_for('vendor_products', supplier_id=supplier_id))
         snapshot = app.db.vendor_catalog_snapshots.find_one({'_id': supplier_id, 'revision': request.form.get('revision')})
         expiry = (snapshot or {}).get('expires_at')
         if expiry and expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
-        if not expiry or expiry <= datetime.now(timezone.utc):
+        if (not expiry or expiry <= datetime.now(timezone.utc)
+                or snapshot.get('configuration') != vendor_cache_key(supplier)[1]):
             flash('Preview expired or changed. Load the catalogue again before importing.', 'error')
             return redirect(url_for('vendor_products', supplier_id=supplier_id, refresh=1))
         selected = list(dict.fromkeys(request.form.getlist('selected')))

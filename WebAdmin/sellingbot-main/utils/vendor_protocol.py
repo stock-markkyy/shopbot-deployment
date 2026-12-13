@@ -5,14 +5,18 @@ import hashlib
 import re
 from urllib.parse import urlsplit, urlunsplit
 
+from utils.vendor_custom import CUSTOM_JSON, custom_catalogue_request, custom_settings, field_value, validate_custom
+
 TELEGRAM_BUYER = "telegram-buyer"
 GGSOMA = "ggsoma"
 SSON = "sson"
+ORDER_FORMATS = (TELEGRAM_BUYER, GGSOMA, SSON)
 VENDOR_API_FORMATS = {
     "auto": "Auto-detect",
     TELEGRAM_BUYER: "client_order_id (Telegram Buyer)",
     GGSOMA: "externalOrderId (GGSoma)",
     SSON: "external_order_id (Sson Digital Works)",
+    CUSTOM_JSON: "Custom JSON Catalogue",
 }
 _DOCUMENTED_REJECTIONS = {
     "INVALID_API_KEY", "API_KEY_EXPIRED", "USER_BLOCKED", "API_ACCESS_DISABLED", "PARTNER_SUSPENDED",
@@ -24,7 +28,7 @@ _DOCUMENTED_REJECTIONS = {
 
 def vendor_format(supplier: dict) -> str:
     configured = supplier.get("api_format")
-    if configured in (TELEGRAM_BUYER, GGSOMA, SSON):
+    if configured in (*ORDER_FORMATS, CUSTOM_JSON):
         return configured
     try:
         host = urlsplit(str(supplier.get("base_url") or "").strip()).hostname or ""
@@ -41,32 +45,48 @@ def _base_parts(supplier: dict):
     parsed = urlsplit(str(supplier.get("base_url") or "").strip())
     schemes = {"http", "https"} if vendor_format(supplier) == TELEGRAM_BUYER else {"https"}
     if parsed.scheme not in schemes or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-        raise ValueError("Enter a vendor base URL without credentials. GGSoma and Sson require HTTPS.")
+        raise ValueError("Enter a vendor base URL without credentials. Use HTTPS for custom, GGSoma and Sson connections.")
     return parsed
+
+
+def vendor_order_format(supplier: dict) -> str | None:
+    kind = vendor_format(supplier)
+    if kind != CUSTOM_JSON:
+        return kind
+    configured = custom_settings(supplier).get("order_format")
+    return configured if configured in ORDER_FORMATS else None
 
 
 def validate_vendor(supplier: dict) -> None:
     _base_parts(supplier)
+    requires_key = True
+    if vendor_format(supplier) == CUSTOM_JSON:
+        validate_custom(supplier)
+        settings = custom_settings(supplier)
+        order_format = settings.get("order_format")
+        if order_format and order_format not in ORDER_FORMATS:
+            raise ValueError("Choose a supported order format or catalogue preview only.")
+        requires_key = settings.get("auth_mode") != "none" or bool(order_format)
     key = str(supplier.get("api_key") or "").strip()
-    if not key or any(ord(char) < 32 or ord(char) == 127 for char in key):
+    if (requires_key and not key) or any(ord(char) < 32 or ord(char) == 127 for char in key):
         raise ValueError("Enter a valid vendor API key.")
 
 
 def vendor_cache_key(supplier: dict) -> tuple[str, str]:
     settings = (
         vendor_format(supplier), supplier.get("base_url"), supplier.get("api_key"),
-        supplier.get("legacy_query_auth", True),
+        supplier.get("legacy_query_auth", True), custom_settings(supplier),
     )
     return str(supplier["_id"]), hashlib.sha256(repr(settings).encode()).hexdigest()
 
 
 def vendor_cache_seconds(supplier: dict) -> int:
-    return 60 if vendor_format(supplier) == GGSOMA else 30
+    return 60 if vendor_format(supplier) in (GGSOMA, CUSTOM_JSON) else 30
 
 
 def _endpoint(supplier: dict, *, order: bool) -> tuple[str, dict]:
     parsed = _base_parts(supplier)
-    kind = vendor_format(supplier)
+    kind = vendor_order_format(supplier) if order else vendor_format(supplier)
     path = parsed.path.rstrip("/")
     params = {}
     if kind == GGSOMA:
@@ -87,6 +107,8 @@ def _endpoint(supplier: dict, *, order: bool) -> tuple[str, dict]:
 
 def catalogue_request(supplier: dict) -> tuple[str, dict]:
     validate_vendor(supplier)
+    if vendor_format(supplier) == CUSTOM_JSON:
+        return custom_catalogue_request(supplier)
     url, params = _endpoint(supplier, order=False)
     key = str(supplier["api_key"]).strip()
     if vendor_format(supplier) == TELEGRAM_BUYER and supplier.get("legacy_query_auth", True):
@@ -96,9 +118,11 @@ def catalogue_request(supplier: dict) -> tuple[str, dict]:
 
 def order_request(supplier: dict, product_id: str, quantity: int, order_id: str) -> tuple[str, dict]:
     validate_vendor(supplier)
+    kind = vendor_order_format(supplier)
+    if kind is None:
+        raise ValueError("This vendor is configured for catalogue preview only.")
     url, params = _endpoint(supplier, order=True)
     key = str(supplier["api_key"]).strip()
-    kind = vendor_format(supplier)
     kwargs = {"params": params, "allow_redirects": False}
     if kind == TELEGRAM_BUYER:
         body = {"key": key, "product_id": product_id, "quantity": quantity, "client_order_id": order_id}
@@ -136,7 +160,12 @@ def catalogue_rows(supplier: dict, payload, *, limit: int | None = None) -> list
     data = _object(payload)
     if data.get("success") is False or data.get("ok") is False:
         raise ValueError("Vendor rejected the catalogue request.")
-    if kind == GGSOMA:
+    mapping = custom_settings(supplier)
+    if kind == CUSTOM_JSON:
+        records = field_value(payload, mapping.get("products_path", ""))
+        if not isinstance(records, list):
+            raise ValueError("The configured product list path did not point to a JSON array.")
+    elif kind == GGSOMA:
         records = data.get("data")
     elif kind == SSON:
         records = data.get("products")
@@ -156,7 +185,14 @@ def catalogue_rows(supplier: dict, payload, *, limit: int | None = None) -> list
         stock = record.get("stock")
         stats = _object(record.get("stats"))
         flags = _object(record.get("flags"))
-        if kind == GGSOMA:
+        if kind == CUSTOM_JSON:
+            product_id = _text(field_value(record, mapping.get("product_id_path", "")))
+            name = field_value(record, mapping.get("product_name_path", ""))
+            available = _count(field_value(record, mapping.get("stock_path", "")))
+            price = field_value(record, mapping.get("price_path", ""))
+            currency = field_value(record, mapping.get("currency_path", ""))
+            supported = vendor_order_format(supplier) is not None
+        elif kind == GGSOMA:
             product_id = _text(record.get("slug") or record.get("id"))
             stock = _object(stock)
             available = _count(stock.get("count"), stock.get("maxQuantity"))
@@ -201,6 +237,8 @@ def catalogue_rows(supplier: dict, payload, *, limit: int | None = None) -> list
             })
     if kind == SSON and records and not any(row["stock"] is not None for row in rows):
         raise ValueError("Sson catalogue did not include a recognizable numeric stock field.")
+    if kind == CUSTOM_JSON and records and not any(row["name"] and row["stock"] is not None for row in rows):
+        raise ValueError("Check the mapped product ID, name and numeric stock fields against the catalogue response.")
     return rows
 
 
@@ -265,7 +303,9 @@ def _sson_items(data: dict) -> list:
 
 
 def parse_order_response(supplier: dict, http_status: int, payload, quantity: int, request_id: str) -> VendorOrderResult:
-    kind = vendor_format(supplier)
+    kind = vendor_order_format(supplier)
+    if kind is None:
+        return VendorOrderResult("uncertain", [], error="Vendor has no supported order format")
     body = _object(payload)
     if kind == GGSOMA:
         result = body

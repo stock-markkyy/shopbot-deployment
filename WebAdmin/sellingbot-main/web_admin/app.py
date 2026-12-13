@@ -37,7 +37,7 @@ import requests
 from utils.premium_emojis import DEFAULTS as EMOJI_DEFAULTS, EMOJI_CHOICES, mapping as premium_mapping, form_settings as premium_form_settings, transform_payload, emoji_rejected, plain_product_payload, multipart_data, file_positions, rewind_files
 from bson import ObjectId
 from dotenv import load_dotenv
-from web_admin.vendor_catalog import register_vendor_catalog_routes
+from web_admin.vendor_catalog import fetch_catalogue_payload, register_vendor_catalog_routes
 from web_admin.group_announcements import DEFAULTS as GROUP_DEFAULTS, BOOL_KEYS as GROUP_BOOL_KEYS, validate as validate_group_announcements, enqueue_notice
 from utils.group_notifications import settings as group_notification_settings
 from utils.product_emojis import label as product_emoji_label
@@ -65,9 +65,10 @@ from utils.channel_gate_settings import validate_channel_settings, validate_grou
 from utils.data_guard import GuardedDatabase, work_guard
 from utils.wallet_audit import change_wallet, event_id
 from utils.stock_reservations import reserve_stock, release_stock
+from utils.vendor_custom import AUTH_MODES, CATALOGUE_FIELDS, CUSTOM_JSON, settings_from_form
 from utils.vendor_protocol import (
-    VENDOR_API_FORMATS, catalogue_request, order_request, parse_order_response,
-    stock_counts, validate_vendor, vendor_cache_key, vendor_cache_seconds, vendor_format,
+    ORDER_FORMATS, VENDOR_API_FORMATS, catalogue_request, order_request, parse_order_response,
+    stock_counts, validate_vendor, vendor_cache_key, vendor_cache_seconds, vendor_format, vendor_order_format,
 )
 from web_admin.operations import DEFAULTS as OPERATIONS_DEFAULTS, BOOL_KEYS as OPERATIONS_BOOL_KEYS, validate_settings as validate_operations_settings, register_operations_routes, start_operations_worker
 
@@ -1626,7 +1627,11 @@ def _supplier_stock_future(supplier):
                 if old[1].done() and time.monotonic() - old[0] > 60:
                     _SUPPLIER_HTTP_CACHE.pop(old_key, None)
         def fetch():
+            if vendor_order_format(supplier) is None:
+                return {}
             try:
+                if vendor_format(supplier) == CUSTOM_JSON:
+                    return stock_counts(supplier, fetch_catalogue_payload(supplier, timeout=(2, 3)))
                 url, request_options = catalogue_request(supplier)
                 with requests.get(url, timeout=(2, 3), **request_options) as response:
                     if response.status_code != 200:
@@ -1667,7 +1672,7 @@ def purchase_from_supplier_fallbacks(db, product_name: str, quantity: int, *, or
     product = db.products.find_one({"name": name_regex(product_name)})
     for row in normalize_supplier_fallbacks(product):
         supplier = db.supplier_apis.find_one({"_id": ObjectId(row["supplier_id"]), "enabled": {"$ne": False}}) if ObjectId.is_valid(row["supplier_id"]) else None
-        if not supplier:
+        if not supplier or vendor_order_format(supplier) is None:
             continue
         log_doc = {
             "supplier_id": row["supplier_id"],
@@ -2811,7 +2816,9 @@ def register_routes(app: Flask) -> None:
         rows = list(app.db.supplier_apis.find({}).sort("alias", 1))
         recent_logs = list(app.db.supplier_api_logs.find({}).sort("created_at", -1).limit(30))
         return render_template("supplier_apis.html", suppliers=rows, recent_logs=recent_logs,
-                               api_formats=VENDOR_API_FORMATS, vendor_format=vendor_format)
+                               api_formats=VENDOR_API_FORMATS, vendor_format=vendor_format,
+                               catalogue_fields=CATALOGUE_FIELDS, catalogue_auth_modes=AUTH_MODES,
+                               supported_order_formats=ORDER_FORMATS)
 
     @app.post("/supplier-apis/save")
     @login_required
@@ -2832,8 +2839,8 @@ def register_routes(app: Flask) -> None:
                 return redirect(url_for("supplier_apis"))
         api_format = str(request.form.get("api_format") or (existing or {}).get("api_format") or "auto")
         api_key = api_key or str((existing or {}).get("api_key") or "").strip()
-        if not alias or not base_url or not api_key or api_format not in VENDOR_API_FORMATS:
-            flash("Alias, a valid API format, base URL, and API key are required.", "error")
+        if not alias or not base_url or api_format not in VENDOR_API_FORMATS:
+            flash("Alias, a valid API format, and base URL are required.", "error")
             return redirect(url_for("supplier_apis"))
         fields = {
             "alias": alias,
@@ -2846,6 +2853,8 @@ def register_routes(app: Flask) -> None:
             "enabled": enabled,
             "updated_at": utcnow(),
         }
+        if api_format == CUSTOM_JSON:
+            fields["custom_api"] = settings_from_form(request.form)
         try:
             validate_vendor(fields)
         except ValueError as exc:
