@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Product Requests{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1>Product Requests</h1><p>See what customers would like you to stock.</p></div></div>
+<section class="panel">
+  {% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Requested</th><th>Customer</th><th>Product and plan</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ fmt_dt(row.created_at) }}</td>
+          <td>
+            {% if row.username %}<strong>@{{ row.username }}</strong><br>{% endif %}
+            <span class="muted">{{ row.user_id }}</span>
+          </td>
+          <td>{{ row.product }}</td>
+          <td><span class="badge">{{ 'Reviewed' if row.status == 'reviewed' else 'New' }}</span></td>
+          <td>
+            {% if row.status == 'new' %}
+            <form method="post" action="{{ url_for('review_product_request', request_id=row['_id'], page=page) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit">Mark reviewed</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted">No product requests yet.</p>
+  {% endif %}
+  {% include "pagination.html" %}
+</section>
+{% endblock %}

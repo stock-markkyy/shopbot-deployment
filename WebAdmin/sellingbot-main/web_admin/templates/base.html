@@ -28,6 +28,7 @@
         {% if current_admin_role == 'owner' and stock_upload_rejection_count %}<span class="nav-badge stock-rejection-badge stock-rejection-alert" title="{{ stock_upload_rejection_count }} rejected stock-manager upload log(s)">R{{ stock_upload_rejection_count }}</span>{% endif %}
       </a>
       {% endif %}
+      {% if can_access('product_requests') %}<a href="{{ url_for('product_requests') }}">Product Requests</a>{% endif %}
       {% if current_admin_role == 'owner' %}<a href="{{ url_for('supplier_apis') }}">Vendor APIs</a>{% endif %}
       {% if can_access('users') %}<a href="{{ url_for('users') }}">Users</a>{% endif %}
       {% if can_access('orders') %}

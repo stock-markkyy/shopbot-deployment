@@ -56,7 +56,9 @@ from handlers.channel_gate import require_channel_membership, handle_channel_gat
 from handlers.api_catalog import cmd_api_products, handle_api_catalog
 from utils.update_processor import OrderedUserProcessor
 from utils.update_context import upserts, UpdateCache
+from utils.callback_loading import start_callback_loading
 from handlers.search import cmd_search, handle_search_callback, handle_search_input, clear_search_flow
+from handlers.product_requests import clear_product_request, handle_product_request_input
 
 from handlers.user import (
     cmd_start, cmd_commands, cmd_support, cmd_shop, cmd_favorites, cmd_language, cmd_orders as cmd_user_orders_command, cmd_replacements, cmd_api,
@@ -474,6 +476,7 @@ async def clear_input_flows_on_new_command_or_navigation(update: Update, context
         return
 
     if update.message and update.message.text and update.message.text.strip().startswith("/"):
+        clear_product_request(context)
         command_name = _command_name_from_text(update.message.text)
         # Do not silently cancel Manual USDT verification for typo/unknown
         # commands such as /txid. Keep the manual-payment state alive so the
@@ -487,8 +490,9 @@ async def clear_input_flows_on_new_command_or_navigation(update: Update, context
         return
 
     if update.callback_query:
+        clear_product_request(context)
         data = str(update.callback_query.data or "")
-        if data == "nav:search" or data == "search:new":
+        if data in {"nav:search", "search:new", "nav:request_product"}:
             _clear_user_input_flows(user.id)
             return
         if data.startswith(("nav:", "product:", "product_id:", "stock_watch:", "favorite_buy:", "favorite_buy_id:", "wallet_currency:", "report:", "api:")):
@@ -508,6 +512,8 @@ async def clear_input_flows_on_new_command_or_navigation(update: Update, context
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if await db.is_blocked(user_id):
+        return
+    if await handle_product_request_input(update, context):
         return
     if await handle_search_input(update, context):
         return
@@ -643,6 +649,10 @@ class NotificationRecordingBot(PremiumEmojiBot):
         result = await super().send_message(*args, **kwargs)
         await _record_outgoing_notification("message", "send_message", result, args, kwargs)
         return result
+
+    async def send_loading_message(self, *args, **kwargs):
+        """Render premium emojis without logging this temporary message."""
+        return await super().send_message(*args, **kwargs)
 
     async def send_photo(self, *args, **kwargs):
         result = await super().send_photo(*args, **kwargs)
@@ -789,11 +799,14 @@ async def log_runtime_error(update: object, context: ContextTypes.DEFAULT_TYPE) 
 class CoordinatedApplication(Application):
     async def process_update(self, update):
         started_at = time.monotonic()
+        loading_finished = start_callback_loading(self, update)
         token = upserts.set(UpdateCache())
         try:
             async with async_update_unit(db.get_db()):
                 return await super().process_update(update)
         finally:
+            if loading_finished is not None:
+                loading_finished.set()
             profile = upserts.get()
             upserts.reset(token)
             elapsed = time.monotonic() - started_at

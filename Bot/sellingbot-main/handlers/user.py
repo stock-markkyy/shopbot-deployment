@@ -36,6 +36,7 @@ from utils.i18n import tr, language_name, normalize_lang, SUPPORTED_LANGUAGES
 from utils.stock_subscriptions import subscribe_async, unsubscribe_async, is_subscribed_async
 from utils.api_documentation import text as api_documentation_text
 from handlers.replacements import start_report_from_query
+from handlers.product_requests import start_product_request
 from handlers.wallet import wallet_balance_lines, wallet_menu, wallet_topup_menu
 
 logger = logging.getLogger(__name__)
@@ -458,7 +459,7 @@ def _product_list_keyboard(
         if key:
             groups.setdefault(key, []).append(product)
 
-    buttons = []
+    buttons = [[styled_button(tr(lang, "btn_request_product"), "nav:request_product")]]
     for product in products:
         key = _product_shop_group_key(product)
         if not key:
@@ -477,7 +478,7 @@ async def _shop_view(user_id: int, lang: str, *, group_key: str | None = None) -
             return tr(lang, "shop_group_unavailable"), InlineKeyboardMarkup([
                 [styled_button(tr(lang, "btn_back_shop"), "nav:shop")],
             ])
-        return tr(lang, "shop_empty"), InlineKeyboardMarkup([_main_menu_button(lang)])
+        return tr(lang, "shop_empty"), _product_list_keyboard([], lang=lang)
 
     products = await db.apply_effective_prices_to_products_for_user(products, user_id)
     payment_settings = await db.get_payment_settings()
@@ -1402,6 +1403,10 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     if await db.is_blocked(user_id):
         await query.edit_message_text(tr(lang, "blocked"))
+        return
+
+    if action == "request_product":
+        await start_product_request(update, context, lang)
         return
 
     if base_action == "menu" and len(action_parts) == 2:

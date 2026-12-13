@@ -1045,6 +1045,7 @@ def ensure_admin_indexes(db) -> None:
     db.products.create_index([("api_product_id", 1)], unique=True, sparse=True)
     db.products.create_index([("enabled", 1), ("shop_order", 1), ("created_at", -1)])
     db.products.create_index("shop_group_key", sparse=True)
+    db.product_requests.create_index([("created_at", -1), ("_id", -1)])
 
     db.orders.create_index([("order_id", 1)])
     db.orders.create_index([("status", 1), ("created_at", -1)])
@@ -2908,6 +2909,28 @@ def register_routes(app: Flask) -> None:
         log_admin_action(app.db, "supplier_api_deleted", f"alias={supplier.get('alias')}")
         flash(f"Vendor API {supplier.get('alias')} deleted.", "success")
         return redirect(url_for("supplier_apis"))
+
+    @app.get("/product-requests")
+    @login_required
+    @owner_required
+    def product_requests():
+        collection = app.db.product_requests
+        total_pages = max(1, math.ceil(collection.count_documents({}) / PAGE_SIZE))
+        page = min(int_arg("page", 1, minimum=1), total_pages)
+        rows = list(collection.find().sort([("created_at", -1), ("_id", -1)])
+                    .skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))
+        return render_template("product_requests.html", rows=rows, page=page, total_pages=total_pages)
+
+    @app.post("/product-requests/<request_id>/review")
+    @login_required
+    @owner_required
+    @csrf_required
+    def review_product_request(request_id: str):
+        app.db.product_requests.update_one(
+            {"_id": request_id, "status": "new"},
+            {"$set": {"status": "reviewed", "reviewed_at": datetime.now(timezone.utc)}},
+        )
+        return redirect(url_for("product_requests", page=int_arg("page", 1, minimum=1)))
 
     @app.get("/products")
     @login_required
