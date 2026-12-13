@@ -2228,7 +2228,7 @@ async def claim_restock_notification_slot(
 
 
 @timed('catalogue')
-async def get_all_products_with_availability(include_disabled: bool = False) -> list[dict]:
+async def get_all_products_with_availability(include_disabled: bool = False, *, shop_group_key: str | None = None) -> list[dict]:
     """Return products with stock/preorder availability using bulk queries.
 
     The old version queried pending/preorder counts once per product and also
@@ -2239,6 +2239,8 @@ async def get_all_products_with_availability(include_disabled: bool = False) -> 
     visibility_query = {} if include_disabled else {
         "$or": [{"enabled": True}, {"enabled": {"$exists": False}}]
     }
+    if shop_group_key is not None:
+        visibility_query["shop_group_key"] = shop_group_key
     project = {
         "name": 1,
         "price_inr": 1,
@@ -2249,6 +2251,8 @@ async def get_all_products_with_availability(include_disabled: bool = False) -> 
         "api_product_id": 1,
         "created_at": 1,
         "shop_order": 1,
+        "shop_group": 1,
+        "shop_group_key": 1,
         "premium_emoji_id": 1,
         "low_stock_threshold": 1,
         "min_order_quantity": 1,

@@ -124,6 +124,7 @@
               <strong>{{ p.name }}</strong>
               <span class="product-row-meta">
                 <small class="date-pill">{{ fmt_dt(p.created_at) }}</small>
+                {% if p.shop_group %}<small class="date-pill">Shop group · {{ p.shop_group }}</small>{% endif %}
                 {% if current_admin_role == 'owner' and p.rejected_upload_count %}<small class="date-pill stock-rejection-row-badge">R{{ p.rejected_upload_count }} rejected upload log(s)</small>{% endif %}
               </span>
             </span>

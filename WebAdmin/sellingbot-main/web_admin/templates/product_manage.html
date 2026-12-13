@@ -85,6 +85,22 @@
   </div>
 </section>
 
+{% if can_access('update_product_shop_group') %}
+<section class="panel">
+  <h2>Telegram Shop group</h2>
+  <form method="post" action="{{ url_for('update_product_shop_group', name=product.name) }}" class="settings-grid compact-settings-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Group name
+      <input name="shop_group" value="{{ product.shop_group or '' }}" list="shop-group-names" maxlength="40" placeholder="CapCut" aria-describedby="shop-group-help">
+    </label>
+    <datalist id="shop-group-names">
+      {% for group in shop_groups %}<option value="{{ group }}"></option>{% endfor %}
+    </datalist>
+    <div class="form-button-cell"><button class="primary" type="submit">Save group</button></div>
+  </form>
+  <p id="shop-group-help" class="muted">Give each variant the same group name. Leave it blank to show the product on its own in Shop.</p>
+</section>
+{% endif %}
 
 <section class="product-manage-grid">
   {% if can_access('add_stock') %}

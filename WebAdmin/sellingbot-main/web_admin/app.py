@@ -1044,6 +1044,7 @@ def ensure_admin_indexes(db) -> None:
     db.products.create_index([("name", 1)])
     db.products.create_index([("api_product_id", 1)], unique=True, sparse=True)
     db.products.create_index([("enabled", 1), ("shop_order", 1), ("created_at", -1)])
+    db.products.create_index("shop_group_key", sparse=True)
 
     db.orders.create_index([("order_id", 1)])
     db.orders.create_index([("status", 1), ("created_at", -1)])
@@ -2937,8 +2938,11 @@ def register_routes(app: Flask) -> None:
             product_query=product_query,
         )
         if q:
-            q_lower = q.lower()
-            products = [p for p in products if q_lower in str(p.get("name", "")).lower()]
+            q_lower = q.casefold()
+            products = [
+                p for p in products
+                if any(q_lower in str(p.get(field) or "").casefold() for field in ("name", "shop_group"))
+            ]
         if is_stock_manager_role():
             username = current_admin_username()
             replacement_summary = get_stock_manager_replacement_summary(app.db, username)
@@ -3000,7 +3004,14 @@ def register_routes(app: Flask) -> None:
         product["paid_preorder_quantity"] = get_paid_preorder_quantity(app.db, product["name"])
         product["preorder_capacity_remaining"] = get_preorder_capacity_remaining(product, active_preorders)
         product["shop_order"] = parse_product_shop_order(product.get("shop_order"), default=None)
-        position_products = sort_products_for_shop(list(app.db.products.find({}, {"name": 1, "shop_order": 1, "created_at": 1})))
+        position_products = sort_products_for_shop(list(app.db.products.find(
+            {}, {"name": 1, "shop_order": 1, "created_at": 1, "shop_group": 1},
+        )))
+        shop_groups = {}
+        for row in position_products:
+            group = row.get("shop_group")
+            if isinstance(group, str) and group:
+                shop_groups.setdefault(group.casefold(), group)
         product["total_product_positions"] = len(position_products)
         product["current_shop_position"] = next(
             (index for index, row in enumerate(position_products, start=1) if row.get("_id") == product.get("_id")),
@@ -3039,6 +3050,7 @@ def register_routes(app: Flask) -> None:
         return render_template(
             "product_manage.html",
             product=product,
+            shop_groups=sorted(shop_groups.values(), key=str.casefold),
             low_stock_threshold=product["low_stock_threshold"],
             stock_preview=None,
             stock_view_items=stock_view_items,
@@ -3457,6 +3469,37 @@ def register_routes(app: Flask) -> None:
             f"Display position saved for {product.get('name', name)}. It is now #{result['position']} on the website and Telegram bot.",
             "success",
         )
+        return redirect(url_for("product_manage", name=product["name"]))
+
+
+    @app.post("/products/<path:name>/shop-group")
+    @login_required
+    @owner_required
+    @csrf_required
+    def update_product_shop_group(name: str):
+        product = app.db.products.find_one({"name": name_regex(name)}, {"name": 1})
+        if not product:
+            flash("Product not found.", "error")
+            return redirect(url_for("products"))
+
+        group = " ".join(request.form.get("shop_group", "").split())
+        if len(group) > 40:
+            flash("Use a shop group name of 40 characters or fewer.", "error")
+            return redirect(url_for("product_manage", name=product["name"]))
+
+        fields = {"updated_at": utcnow()}
+        update = {"$set": fields}
+        if group:
+            fields.update(shop_group=group, shop_group_key=_stable_text_hash(group.casefold()))
+        else:
+            update["$unset"] = {"shop_group": "", "shop_group_key": ""}
+        result = app.db.products.update_one({"_id": product["_id"]}, update)
+        if not result.matched_count:
+            flash("Product not found.", "error")
+            return redirect(url_for("products"))
+
+        log_admin_action(app.db, "product_shop_group_saved", f"{product['name']}: {group or 'standalone'}")
+        flash(f"Shop group set to {group}." if group else "Product will appear on its own in Shop.", "success")
         return redirect(url_for("product_manage", name=product["name"]))
 
 
@@ -9692,6 +9735,7 @@ def _products_with_stock_counts(db, query: dict[str, Any], *, include_stock_item
         "enabled": 1,
         "created_at": 1,
         "shop_order": 1,
+        "shop_group": 1,
         "premium_emoji_id": 1,
         "low_stock_threshold": 1,
         "min_order_quantity": 1,
@@ -10273,6 +10317,7 @@ def activity_action_label(action: Any) -> str:
         "product_description_saved": "Product details saved",
         "product_limits_saved": "Product limits saved",
         "product_display_position_saved": "Product position saved",
+        "product_shop_group_saved": "Product shop group saved",
         "stock_manager_rates_saved": "Stock manager rate saved",
         "approved_stock_pool_saved": "Approved stock pool updated",
         "approved_stock_rejections_cleared": "Rejected stock logs cleared",

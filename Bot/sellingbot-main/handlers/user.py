@@ -426,20 +426,76 @@ def _back_button(lang: str = "en", *, destination: str = "back") -> list[InlineK
     return [styled_button(tr(lang, "btn_back"), f"nav:{destination}")]
 
 
-def _product_list_keyboard(products: list[dict], payment_settings: dict | None = None, include_back: bool = True, lang: str = "en") -> InlineKeyboardMarkup:
-    buttons = [
-        [_catalog_button(p, payment_settings, lang)]
-        for p in products
-    ]
+def _product_shop_group_key(product: dict) -> str | None:
+    key = product.get("shop_group_key")
+    if product.get("shop_group") and isinstance(key, str) and re.fullmatch(r"[a-f0-9]{16}", key):
+        return key
+    return None
+
+
+def _shop_group_button(key: str, variants: list[dict], lang: str) -> InlineKeyboardButton:
+    styles = {_product_availability(product, lang)[2] for product in variants}
+    style = next(value for value in ("success", "primary", "danger") if value in styles)
+    caption = "shop_group_one_variant" if len(variants) == 1 else "shop_group_variants"
+    text = tr(lang, caption, group=variants[0]["shop_group"], count=len(variants))
+    icon = product_emoji_prefix(variants[0]) or "📁 "
+    return styled_button(icon + text, f"nav:shop_group:{key}", style=style)
+
+
+def _product_list_keyboard(
+    products: list[dict], payment_settings: dict | None = None, include_back: bool = True,
+    lang: str = "en", *, group_key: str | None = None,
+) -> InlineKeyboardMarkup:
+    if group_key is not None:
+        buttons = [[_catalog_button(product, payment_settings, lang)] for product in products]
+        if include_back:
+            buttons.append([styled_button(tr(lang, "btn_back_shop"), "nav:shop")])
+        return InlineKeyboardMarkup(buttons)
+
+    groups: dict[str, list[dict]] = {}
+    for product in products:
+        key = _product_shop_group_key(product)
+        if key:
+            groups.setdefault(key, []).append(product)
+
+    buttons = []
+    for product in products:
+        key = _product_shop_group_key(product)
+        if not key:
+            buttons.append([_catalog_button(product, payment_settings, lang)])
+        elif key in groups:
+            buttons.append([_shop_group_button(key, groups.pop(key), lang)])
     if include_back:
         buttons.append(_main_menu_button(lang))
     return InlineKeyboardMarkup(buttons)
 
 
-def _product_buy_keyboard(back_to: str = "shop", lang: str = "en") -> InlineKeyboardMarkup:
+async def _shop_view(user_id: int, lang: str, *, group_key: str | None = None) -> tuple[str, InlineKeyboardMarkup]:
+    products = await db.get_all_products_with_availability(shop_group_key=group_key)
+    if not products:
+        if group_key:
+            return tr(lang, "shop_group_unavailable"), InlineKeyboardMarkup([
+                [styled_button(tr(lang, "btn_back_shop"), "nav:shop")],
+            ])
+        return tr(lang, "shop_empty"), InlineKeyboardMarkup([_main_menu_button(lang)])
+
+    products = await db.apply_effective_prices_to_products_for_user(products, user_id)
+    payment_settings = await db.get_payment_settings()
+    title = tr(lang, "shop_title")
+    if group_key:
+        name = escape_markdown(products[0]["shop_group"], version=1)
+        title = tr(lang, "shop_group_title", group=name)
+    return title, _product_list_keyboard(products, payment_settings, lang=lang, group_key=group_key)
+
+
+def _product_buy_keyboard(
+    back_to: str = "shop", lang: str = "en", *, shop_group_key: str | None = None,
+) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     if back_to == "favorites":
         rows.append([InlineKeyboardButton(tr(lang, "btn_back_favorites"), callback_data="nav:favorites")])
+    elif shop_group_key:
+        rows.append([styled_button(tr(lang, "btn_back_shop_group"), f"nav:shop_group:{shop_group_key}")])
     else:
         rows.append([InlineKeyboardButton(tr(lang, "btn_back_shop"), callback_data="nav:shop")])
     rows.append(_back_button(lang))
@@ -1104,21 +1160,8 @@ async def cmd_shop(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     _shop_flow.pop(user_id, None)
     _clear_wallet_flow_if_available(user_id)
-    products = await db.get_all_products_with_availability()
-    products = await db.apply_effective_prices_to_products_for_user(products, user_id)
-    payment_settings = await db.get_payment_settings()
-    if not products:
-        await update.message.reply_text(
-            tr(lang, "shop_empty"),
-            reply_markup=InlineKeyboardMarkup([_main_menu_button(lang)])
-        )
-        return
-
-    await update.message.reply_text(
-        tr(lang, "shop_title"),
-        parse_mode="Markdown",
-        reply_markup=_product_list_keyboard(products, payment_settings, lang=lang)
-    )
+    text, keyboard = await _shop_view(user_id, lang)
+    await update.message.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
 
 
 async def cmd_favorites(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1376,23 +1419,16 @@ async def handle_nav_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.edit_message_text(text, parse_mode="Markdown", reply_markup=_section_keyboard(items, lang))
         return
 
-    if base_action == "shop":
+    if base_action in {"shop", "shop_group"}:
+        group_key = None
+        if base_action == "shop_group":
+            if len(action_parts) != 2 or not re.fullmatch(r"[a-f0-9]{16}", action_parts[1]):
+                return
+            group_key = action_parts[1]
         _shop_flow.pop(user_id, None)
         _clear_wallet_flow_if_available(user_id)
-        products = await db.get_all_products_with_availability()
-        products = await db.apply_effective_prices_to_products_for_user(products, user_id)
-        payment_settings = await db.get_payment_settings()
-        if not products:
-            await query.edit_message_text(
-                tr(lang, "shop_empty"),
-                reply_markup=InlineKeyboardMarkup([_main_menu_button(lang)])
-            )
-            return
-        await query.edit_message_text(
-            tr(lang, "shop_title"),
-            parse_mode="Markdown",
-            reply_markup=_product_list_keyboard(products, payment_settings, lang=lang)
-        )
+        text, keyboard = await _shop_view(user_id, lang, group_key=group_key)
+        await query.edit_message_text(text, parse_mode="Markdown", reply_markup=keyboard)
         return
 
     if base_action == "profile":
@@ -1620,7 +1656,7 @@ async def _show_quantity_prompt(query, user_id: int, product_name: str, *, back_
         return
 
     display_product = escape_markdown(product_emoji_label(product, product.get("name") or product_name), version=1)
-    back_keyboard = _product_buy_keyboard(back_to, lang)
+    back_keyboard = _product_buy_keyboard(back_to, lang, shop_group_key=_product_shop_group_key(product))
 
     if product.get("enabled", True) is False:
         await query.edit_message_text(
