@@ -11,6 +11,8 @@ from utils.i18n import tr
 
 logger = logging.getLogger(__name__)
 LOADING_DELAY_SECONDS = 0.8
+LOADING_MIN_VISIBLE_SECONDS = 1.0
+LOADING_MAX_VISIBLE_SECONDS = 3.0
 REQUEST_TIMEOUTS = {
     "connect_timeout": 3.0,
     "read_timeout": 3.0,
@@ -34,13 +36,13 @@ async def _show_loading(bot, chat_id: int, query, finished: asyncio.Event) -> No
     try:
         await asyncio.wait_for(finished.wait(), timeout=LOADING_DELAY_SECONDS)
         return
-    except TimeoutError:
+    except asyncio.TimeoutError:
         pass
 
     default_language = query.from_user.language_code or "en"
     try:
         lang = await asyncio.wait_for(db.get_user_language(query.from_user.id, default_language), timeout=0.35)
-    except (TimeoutError, PyMongoError):
+    except (asyncio.TimeoutError, PyMongoError):
         lang = default_language
 
     if finished.is_set():
@@ -55,7 +57,13 @@ async def _show_loading(bot, chat_id: int, query, finished: asyncio.Event) -> No
             disable_notification=True,
             **REQUEST_TIMEOUTS,
         )
-        await finished.wait()
+        await asyncio.sleep(LOADING_MIN_VISIBLE_SECONDS)
+        try:
+            await asyncio.wait_for(
+                finished.wait(), timeout=LOADING_MAX_VISIBLE_SECONDS - LOADING_MIN_VISIBLE_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            pass
     except TelegramError as error:
         logger.debug("Could not show callback loading message (%s)", type(error).__name__)
     finally:

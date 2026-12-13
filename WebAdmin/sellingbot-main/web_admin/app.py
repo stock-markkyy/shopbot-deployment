@@ -150,6 +150,13 @@ ADMIN_LIVE_STATE_CACHE_TTL_SECONDS = _env_int("ADMIN_LIVE_STATE_CACHE_TTL_SECOND
 ADMIN_LIVE_STATE_REFRESH_MS = _env_int("ADMIN_LIVE_STATE_REFRESH_MS", 15000, minimum=5000, maximum=120000)
 ADMIN_LIVE_FULL_REFRESH = _env_bool("ADMIN_LIVE_FULL_REFRESH", False)
 ADMIN_AUTO_INDEXES = _env_bool("ADMIN_AUTO_INDEXES", False)
+# Views that only read shop data. GET handlers with side effects keep the request lease.
+READ_ONLY_ADMIN_PAGES = {
+    "activity_log", "admins_panel", "broadcast_form", "dashboard", "delivery_queue",
+    "help_page", "live_state", "login_form", "orders", "payment_settings_form", "payments",
+    "pending_orders", "product_requests", "products", "ranking", "replacements",
+    "secret_settings_form", "supplier_apis", "users", "wallet_reconciliation",
+}
 # Backwards-compatible default keeps existing Railway/Atlas deployments working.
 # Set MONGO_TLS_ALLOW_INVALID_CERTIFICATES=0 after your MongoDB TLS chain is valid.
 MONGO_TLS_ALLOW_INVALID_CERTIFICATES = _env_bool("MONGO_TLS_ALLOW_INVALID_CERTIFICATES", True)
@@ -708,8 +715,9 @@ def _parse_admin_ids(value: str) -> list[int]:
     return ids
 
 
-def get_admin_ids(db=None) -> list[int]:
-    settings = get_secret_settings(db)
+def get_admin_ids(db=None, *, settings=None) -> list[int]:
+    if settings is None:
+        settings = get_secret_settings(db)
     raw = str(settings.get("admin_ids") or os.getenv("ADMIN_IDS", "") or "")
     return _parse_admin_ids(raw)
 
@@ -831,13 +839,15 @@ def create_app() -> Flask:
 
     install_admin_security(app, sys.modules[__name__])
 
-    app._last_expiry_cleanup = 0  # type: ignore[attr-defined]
+    background_worker = _env_bool("ADMIN_BACKGROUND_WORKER", True)
+    app.unpaid_cleanup_lock = threading.Lock()
+    app.last_unpaid_cleanup = float("-inf")
 
     @app.before_request
     def coordinate_database_work():
-        if request.endpoint == "static": return None
-        if request.method == "GET" and request.endpoint in {"secret_settings_form", "wallet_reconciliation"}:
-            g.read_only_backup_status = True
+        if request.endpoint == "static":
+            return None
+        if request.method in {"GET", "HEAD"} and request.endpoint in READ_ONLY_ADMIN_PAGES:
             return None
         guard = work_guard(app.db, wait=False)
         try:
@@ -872,20 +882,10 @@ def create_app() -> Flask:
 
     @app.before_request
     def expire_stale_unpaid_request_cleanup():
-        if g.get("read_only_backup_status"): return
-        if not session.get("admin_logged_in"):
+        if background_worker or not session.get("admin_logged_in"):
             return
-        now = time.time()
-        if now - float(getattr(app, "_last_expiry_cleanup", 0) or 0) < 30:
-            return
-        try:
-            result = expire_stale_unpaid_payments_and_orders(app.db)
-            if any(result.values()):
-                app.logger.info("Expired stale unpaid orders/payments from WebAdmin: %s", result)
-        except Exception as exc:
-            app.logger.warning("Could not expire stale unpaid orders/payments: %s", exc)
-        finally:
-            app._last_expiry_cleanup = now  # type: ignore[attr-defined]
+        if request.endpoint not in {"static", "live_state", "secret_settings_form", "wallet_reconciliation"}:
+            run_periodic_unpaid_cleanup(app)
 
     @app.context_processor
     def inject_globals():
@@ -903,25 +903,28 @@ def create_app() -> Flask:
         }
 
         def build_sidebar_state() -> dict[str, Any]:
+            badges = get_admin_badge_counts(app.db)
+            settings = get_secret_settings(app.db)
             return {
-                "pending_review_count": count_pending_payment_reviews(app.db),
+                "pending_review_count": badges["payment_reviews"],
                 "pending_stock_order_count": app.db.orders.count_documents({"status": "pending_stock"}),
-                "pending_payout_request_count": count_pending_stock_manager_payout_requests(app.db),
-                "pending_refund_request_count": count_pending_refund_requests(app.db),
-                "pending_replacement_report_count": count_pending_replacement_reports(app.db),
+                "pending_payout_request_count": badges["stock_manager_payout_requests"],
+                "pending_refund_request_count": badges["refund_requests_pending"],
+                "pending_replacement_report_count": badges["replacement_reports_pending"],
                 "product_stock_alert": get_product_stock_alert_summary(app.db),
-                "stock_upload_rejection_count": count_stock_upload_rejections(app.db),
-                "poll_results_unread_count": app.db.user_polls.count_documents({'results_unread': True}),
+                "stock_upload_rejection_count": badges["stock_upload_rejections"],
+                "poll_results_unread_count": badges["poll_results_unread"],
                 "active_payment_currencies": get_active_payment_currencies(app.db),
-                "admin_ids": get_admin_ids(app.db),
-                "bot_token_configured": bool(get_bot_token(app.db)),
+                "admin_ids": get_admin_ids(settings=settings),
+                "bot_token_configured": bool(settings.get("bot_token")),
             }
 
-        try:
-            sidebar_state = cached_value("sidebar_state", ADMIN_CACHE_TTL_SECONDS, build_sidebar_state)
-        except Exception:
-            # Keep login/error pages renderable even if the database is temporarily unavailable.
-            pass
+        if session.get("admin_logged_in"):
+            try:
+                sidebar_state = cached_value("sidebar_state", ADMIN_CACHE_TTL_SECONDS, build_sidebar_state)
+            except Exception:
+                # Keep error pages renderable if the database is temporarily unavailable.
+                pass
         user_display_cache: dict[tuple[str, str], str] = {}
 
         def telegram_user_label(user_id, fallback_username=None):
@@ -1001,7 +1004,7 @@ def create_app() -> Flask:
     register_delivery_routes(app, sys.modules[__name__])
     register_operations_routes(app, sys.modules[__name__])
     register_vendor_catalog_routes(app, sys.modules[__name__])
-    if _env_bool("ADMIN_BACKGROUND_WORKER", True):
+    if background_worker:
         start_delivery_worker(app, sys.modules[__name__])
         start_operations_worker(app, sys.modules[__name__])
     return app
@@ -1899,8 +1902,6 @@ def register_routes(app: Flask) -> None:
     @app.get("/")
     @login_required
     def dashboard():
-        expire_stale_unpaid_payments_and_orders(app.db)
-
         def build_dashboard_state() -> dict[str, Any]:
             stats = get_bot_stats(app.db)
             low_stock_rows = get_low_stock_products(app.db, limit=8)
@@ -5111,7 +5112,6 @@ def register_routes(app: Flask) -> None:
     @app.get("/orders")
     @login_required
     def orders():
-        expire_stale_unpaid_payments_and_orders(app.db)
         query: dict[str, Any] = {"is_replacement": {"$ne": True}}
         q = request.args.get("q", "").strip()
         combined_filter = request.args.get("filter", "").strip().lower()
@@ -6157,11 +6157,21 @@ def count_stock_upload_rejections(db) -> int:
     return _count_safe(db, "stock_upload_rejections", {})
 
 
-def get_live_admin_state(db) -> dict:
-    review_query = {"status": {"$in": ["upi_submitted", "binance_submitted", "usdt_manual_submitted"]}}
-    pending_stock_query = {"status": "pending_stock"}
-    active_order_query = {"status": {"$in": ["pending", "pending_stock"]}}
+def get_admin_badge_counts(db) -> dict[str, int]:
+    def build() -> dict[str, int]:
+        return {
+            "payment_reviews": count_pending_payment_reviews(db),
+            "stock_manager_payout_requests": count_pending_stock_manager_payout_requests(db),
+            "refund_requests_pending": count_pending_refund_requests(db),
+            "replacement_reports_pending": count_pending_replacement_reports(db),
+            "stock_upload_rejections": count_stock_upload_rejections(db),
+            "poll_results_unread": _count_safe(db, "user_polls", {"results_unread": True}),
+        }
 
+    return cached_value("admin_badge_counts", ADMIN_CACHE_TTL_SECONDS, build)
+
+
+def get_live_admin_state(db) -> dict:
     normal_order_query = {"is_replacement": {"$ne": True}}
     latest_order_created = _max_mongo_value(db, "orders", "created_at", normal_order_query)
     latest_order_delivered = _max_mongo_value(
@@ -6179,23 +6189,19 @@ def get_live_admin_state(db) -> dict:
     latest_stock_upload_rejection = _max_mongo_value(db, "stock_upload_rejections", "created_at")
 
     stock_alert = get_product_stock_alert_summary(db)
+    badges = get_admin_badge_counts(db)
     counts = {
+        **badges,
         "orders_total": _count_safe(db, "orders", normal_order_query),
         "orders_pending": _count_safe(db, "orders", {"status": "pending", "is_replacement": {"$ne": True}}),
         "orders_pending_stock": _count_safe(db, "orders", {"status": "pending_stock", "is_replacement": {"$ne": True}}),
         "orders_delivered": _count_safe(db, "orders", {"status": "delivered", "is_replacement": {"$ne": True}}),
         "active_orders": _count_safe(db, "orders", {"status": {"$in": ["pending", "pending_stock"]}, "is_replacement": {"$ne": True}}),
-        "payment_reviews": _count_safe(db, "pending_payments", review_query),
-        "stock_manager_payout_requests": _count_safe(db, "stock_manager_payment_requests", {"status": "pending"}),
-        "refund_requests_pending": count_pending_refund_requests(db),
-        "replacement_reports_pending": _count_safe(db, "replacement_reports", {"status": {"$in": ["pending", "reviewing", "approved", "replacement_ready"]}}),
-        "replacement_reports_open": _count_safe(db, "replacement_reports", {"status": {"$in": ["pending", "reviewing", "approved", "replacement_ready"]}}),
+        "replacement_reports_open": badges["replacement_reports_pending"],
         "waiting_payments": _count_safe(db, "pending_payments", {"status": "waiting"}),
         "products_low_stock": int(stock_alert.get("low_stock", 0) or 0),
         "products_out_of_stock": int(stock_alert.get("out_of_stock", 0) or 0),
         "product_stock_alerts": int(stock_alert.get("count", 0) or 0),
-        "stock_upload_rejections": count_stock_upload_rejections(db),
-        "poll_results_unread": _count_safe(db, 'user_polls', {'results_unread': True}),
     }
     latest = {
         "order_created": _dt_or_number_signature(latest_order_created),
@@ -9229,6 +9235,28 @@ def _created_at_ts(value: Any) -> float | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.timestamp()
+
+
+def run_periodic_unpaid_cleanup(app) -> bool:
+    """Sweep reservations and unpaid orders at most once every 30 seconds."""
+    if not app.unpaid_cleanup_lock.acquire(blocking=False):
+        return False
+    try:
+        now = time.monotonic()
+        if now - app.last_unpaid_cleanup < 30:
+            return False
+        app.last_unpaid_cleanup = now
+        with work_guard(app.db, wait=False):
+            result = expire_stale_unpaid_payments_and_orders(app.db)
+        if any(result.values()):
+            clear_admin_cache()
+            app.logger.info("Expired stale unpaid orders/payments from WebAdmin: %s", result)
+        return True
+    except Exception as exc:
+        app.logger.warning("Could not expire stale unpaid orders/payments: %s", exc)
+        return False
+    finally:
+        app.unpaid_cleanup_lock.release()
 
 
 def expire_stale_unpaid_payments_and_orders(db) -> dict[str, int]:

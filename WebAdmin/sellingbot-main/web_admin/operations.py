@@ -301,7 +301,8 @@ def service_tick(app, shop):
                 enqueue_purchases(db, shop, secret_settings)
             except Exception:
                 app.logger.exception("Could not queue purchase notifications")
-            sweep_reservations(db)
+            if not shop.run_periodic_unpaid_cleanup(app):
+                sweep_reservations(db)
             process_alerts(app, shop, settings)
             process_subscriptions(app, shop, settings)
         state = control.find_one({"_id": "backup"}) or {}
