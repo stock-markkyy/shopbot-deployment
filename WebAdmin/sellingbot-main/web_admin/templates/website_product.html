@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
-<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=4">
 <script defer src="{{ url_for('static', filename='website-admin.js') }}?v=2"></script>
 {% endblock %}
 {% block content %}
@@ -14,9 +14,11 @@
     <h2>Card preview</h2>
     <div class="website-card-preview" data-card-preview>
       <img data-preview-image alt="" {% if listing.image_version %}src="{{ url_for('website_image_preview', product_id=product_id, version=listing.image_version) }}"{% else %}hidden{% endif %}>
-      <strong>{{ product.name }}</strong>
-      <span>{{ product.shop_group or 'Products' }}</span>
-      {% if product.price_usdt %}<p>{{ money_usdt(product.price_usdt) }}</p>{% endif %}
+      <div class="website-card-preview-details">
+        <strong>{{ product.name }}</strong>
+        <span>{{ product.shop_group or 'Products' }}</span>
+        {% if product.price_usdt %}<p>{{ money_usdt(product.price_usdt) }}</p>{% endif %}
+      </div>
     </div>
   </section>
   <section class="panel">

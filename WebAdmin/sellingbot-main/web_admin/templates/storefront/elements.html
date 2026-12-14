@@ -19,16 +19,18 @@
       {{ glyph(product.kind) }}
     {% endif %}
   </div>
-  <div class="product-card-body">
-    <h3>{{ product.name }}</h3>
-    <div class="product-card-meta">
-      <p>{{ product.group }}{% if product.term %}<span aria-hidden="true">·</span>{{ product.term }}{% endif %}</p>
-      {{ inventory(product.available) }}
+  <div class="product-card-details">
+    <div class="product-card-body">
+      <h3>{{ product.name }}</h3>
+      <div class="product-card-meta">
+        <p>{{ product.group }}{% if product.term %}<span aria-hidden="true">·</span>{{ product.term }}{% endif %}</p>
+        {{ inventory(product.available) }}
+      </div>
     </div>
-  </div>
-  <div class="product-card-foot">
-    <div class="product-price"><strong>{{ money(product.price) }}</strong><small>USDT</small></div>
-    <a class="product-open" href="{{ url_for('product_detail', product_id=product.id) }}" aria-label="View {{ product.name }}">View<span class="sr-only"> {{ product.name }}</span> {{ arrow('up') }}</a>
+    <div class="product-card-foot">
+      <div class="product-price"><strong>{{ money(product.price) }}</strong><small>USDT</small></div>
+      <a class="product-open" href="{{ url_for('product_detail', product_id=product.id) }}" aria-label="View {{ product.name }}">View<span class="sr-only"> {{ product.name }}</span> {{ arrow('up') }}</a>
+    </div>
   </div>
 </article>
 {%- endmacro %}

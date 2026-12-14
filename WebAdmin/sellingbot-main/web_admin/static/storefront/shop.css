@@ -201,12 +201,13 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .category-tile .glyph{width:36px;height:36px;border-radius:10px}
 
 .product-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.product-card{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--edge);border-radius:var(--radius);background:var(--surface);padding:14px;transition:border-color .18s,box-shadow .18s}
+.product-card{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--edge);border-radius:var(--radius);background:var(--surface);transition:border-color .18s,box-shadow .18s}
 .product-card:hover,.product-card:focus-within{border-color:var(--hover-border);box-shadow:var(--shadow)}
 .product-card-meta,.product-card-foot,.line-product{display:flex;align-items:center;justify-content:space-between;gap:9px}
-.product-card-media{display:grid;place-items:center;aspect-ratio:2.3;max-height:172px;overflow:hidden;border-radius:10px;background:var(--panel)}
-.product-card-media img{width:100%;height:100%;min-height:0;object-fit:contain}
-.product-card-body{margin:11px 0 12px;flex:1}
+.product-card-media{display:grid;place-items:center;aspect-ratio:2.3;max-height:172px;overflow:hidden;border-radius:inherit;border-end-start-radius:0;border-end-end-radius:0;background:var(--panel)}
+.product-card-media img{width:100%;height:100%;min-height:0;object-fit:cover}
+.product-card-details{display:flex;flex:1;flex-direction:column;padding:11px 14px 14px}
+.product-card-body{margin-bottom:12px;flex:1}
 .product-card-meta{flex-wrap:wrap;gap:4px 9px;margin-top:5px}
 .product-card-body p{font-size:.8rem;margin:0;min-width:0;overflow-wrap:anywhere}
 .product-card-body p span{margin-inline:5px;color:var(--subtle-icon)}
@@ -399,11 +400,11 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
   .category-tile small{font-size:.68rem}
   .product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .catalogue-products .has-listing-image:only-child{grid-column:1/-1}
-  .product-card{border-radius:12px;padding:8px}
+  .product-card{border-radius:12px}
+  .product-card-details{padding:8px}
   .product-card-foot{gap:5px}
-  .product-card-media{border-radius:7px}
   .product-card-media .glyph{width:32px;height:32px;border-radius:8px}
-  .product-card-body{margin:7px 0}
+  .product-card-body{margin-bottom:7px}
   .product-card h3{font-size:.93rem}
   .product-card-body p{font-size:.71rem}
   .product-card-body p span{margin-inline:3px}
@@ -436,7 +437,7 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 }
 @media(max-width:360px){
   .product-grid{grid-template-columns:1fr}
-  .product-card{padding:10px}
+  .product-card-details{padding:10px}
   .header-search{display:none}
 }
 @media(prefers-reduced-motion:reduce){

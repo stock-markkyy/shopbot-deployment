@@ -17,9 +17,10 @@
 .website-product-name small{display:block;color:var(--muted);margin-top:3px}
 .website-check{display:flex;align-items:center;gap:8px}
 .website-check input{width:auto;accent-color:var(--primary)}
-.website-card-preview{display:flex;flex-direction:column;padding:14px;border:1px solid var(--line);border-radius:14px;background:#172641}
-.website-card-preview img{width:100%;aspect-ratio:2.3;max-height:172px;object-fit:contain;border-radius:10px;background:#0f192c;margin-bottom:11px}
+.website-card-preview{overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;background:#172641}
+.website-card-preview img{width:100%;aspect-ratio:2.3;max-height:172px;object-fit:cover;background:#0f192c}
 .website-card-preview img[hidden]{display:none}
+.website-card-preview-details{display:flex;flex-direction:column;padding:11px 14px 14px}
 .website-card-preview strong{font-size:1.13rem;overflow-wrap:anywhere}
 .website-card-preview span{font-size:.83rem;color:#e0ebf9}
 .website-card-preview p{margin:7px 0 0;color:#fff;font-weight:700}
