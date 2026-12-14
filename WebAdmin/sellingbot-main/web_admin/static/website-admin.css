@@ -1,6 +1,7 @@
 .sidebar nav a[aria-current=page]{background:#102139;border-color:#35587b}
 .website-settings-grid,.website-editor-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:start;gap:16px}
 .website-editor-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.website-settings-side{display:grid;gap:16px}
 .website-action{display:inline-flex;align-items:center;justify-content:center;min-height:39px;padding:7px 11px;border:1px solid #37577e;border-radius:9px;color:#c8e5ff;background:#15243b;text-align:center}
 .website-action:hover{border-color:#79baff;text-decoration:none}
 .website-list-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Website Storefront{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=2">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=5">{% endblock %}
 {% block content %}
 <header class="page-header">
-  <div><h1>Website Storefront</h1><p>Manage the homepage, website listings, and product images.</p></div>
+  <div><h1>Website Storefront</h1><p>Manage the homepage, product listings, and customer support.</p></div>
   <a class="website-action" href="{{ public_url }}" target="_blank" rel="noopener noreferrer">Open storefront ↗</a>
 </header>
 <div class="website-settings-grid">
@@ -21,11 +21,23 @@
       <div><button class="primary" type="submit">Save homepage</button></div>
     </form>
   </section>
-  <aside class="panel website-quick-links">
-    <h2>Website payments</h2>
-    <a href="{{ url_for('payment_settings_form', _anchor='website-payments') }}"><strong>Payment Settings</strong><small>Set up deposit methods.</small><span aria-hidden="true">↗</span></a>
-    <a href="{{ url_for('payments') }}"><strong>Payment Reviews</strong><small>Review submitted transfers.</small><span aria-hidden="true">↗</span></a>
-  </aside>
+  <div class="website-settings-side">
+    <section class="panel" id="website-support">
+      <h2>Support options</h2>
+      <form class="stacked-form" method="post" action="{{ url_for('website_support_save') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Support email<input name="email" type="email" maxlength="254" value="{{ support.email }}" placeholder="support@yourdomain.com"></label>
+        <label>WhatsApp number<input name="whatsapp" type="tel" maxlength="32" value="{{ '+' + support.whatsapp if support.whatsapp else '' }}" placeholder="Include country code"></label>
+        <small class="muted">Leave a field blank to hide that contact option. Manage Telegram contacts in <a href="{{ url_for('secret_settings_form') }}">Secret Settings</a>.</small>
+        <div><button class="primary" type="submit">Save support options</button></div>
+      </form>
+    </section>
+    <aside class="panel website-quick-links">
+      <h2>Website payments</h2>
+      <a href="{{ url_for('payment_settings_form', _anchor='website-payments') }}"><strong>Payment Settings</strong><small>Set up deposit methods.</small><span aria-hidden="true">↗</span></a>
+      <a href="{{ url_for('payments') }}"><strong>Payment Reviews</strong><small>Review submitted transfers.</small><span aria-hidden="true">↗</span></a>
+    </aside>
+  </div>
 </div>
 <section class="panel" aria-labelledby="website-products">
   <div class="website-list-heading">

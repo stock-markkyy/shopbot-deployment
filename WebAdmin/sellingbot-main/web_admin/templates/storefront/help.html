@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Help Centre{% endblock %}
 {% block content %}
+{% set has_support = support or bot_url or contacts.email or contacts.whatsapp %}
 <div class="wrap page">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Home</a><span aria-current="page">Help Centre</span></nav>
-  <header class="page-heading"{% if not support and not bot_url %} id="support-contact"{% endif %}><h1>Help Centre</h1><p>Find help signing in, topping up your wallet, or opening a delivery.</p></header>
+  <header class="page-heading"{% if not has_support %} id="support-contact"{% endif %}><h1>Help Centre</h1><p>Find help signing in, topping up your wallet, or opening a delivery.</p></header>
   <div class="detail-grid">
     <section class="faq-list" data-help-topics>
       <div class="help-search-field" data-help-controls hidden>
@@ -19,10 +20,12 @@
       <details class="card" id="deposit"><summary>Where can I check a deposit?</summary><p>Open Website deposits from your wallet to view the transfer details and status. Use the transaction hash for an on-chain USDT transfer. Other methods may require a shop review.</p><a class="text-link" href="{{ url_for('wallet') }}">Open Wallet {{ ui.arrow() }}</a></details>
       <details class="card" id="orders"><summary>Where are my delivered items?</summary><p>Open Orders, select your order, and look under Delivery. Keep the order reference if you need to contact the shop.</p><a class="text-link" href="{{ url_for('orders') }}">View Orders {{ ui.arrow() }}</a></details>
     </section>
-    {% if support or bot_url %}
+    {% if has_support %}
     <aside class="card sticky-panel" id="support-contact"><h2>Contact the shop</h2><p>Include your order or deposit reference so the shop can find it.</p><div class="support-links">
-      {% for name in support %}<a class="button secondary" href="https://t.me/{{ name }}" rel="noopener noreferrer">@{{ name }} {{ ui.arrow('up') }}</a>{% endfor %}
+      {% for name in support %}<a class="button secondary" href="https://t.me/{{ name }}" rel="noopener noreferrer"><span><strong>Telegram</strong><small>@{{ name }}</small></span> {{ ui.arrow('up') }}</a>{% endfor %}
       {% if not support and bot_url %}<a class="button secondary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot {{ ui.arrow('up') }}</a>{% endif %}
+      {% if contacts.email %}<a class="button secondary" href="mailto:{{ support_email_path }}"><span><strong>Email</strong><small>{{ contacts.email }}</small></span> {{ ui.arrow('up') }}</a>{% endif %}
+      {% if contacts.whatsapp %}<a class="button secondary" href="https://wa.me/{{ contacts.whatsapp }}" rel="noopener noreferrer"><span><strong>WhatsApp</strong><small>Chat with the shop</small></span> {{ ui.arrow('up') }}</a>{% endif %}
     </div></aside>
     {% endif %}
   </div>

@@ -1,13 +1,17 @@
-"""Website-only listing settings and small, versioned product images."""
+"""Website settings, listings, and small, versioned product images."""
 
+import re
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import BytesIO
 
 from flask import Request, send_file
 from PIL import Image, ImageOps
+from web_admin.storefront_auth import normalize_email
 
 SETTINGS_KEY = "storefront_presentation"
+SUPPORT_SETTINGS_KEY = "storefront_support"
+DEFAULT_SUPPORT_EMAIL = "support@stockmarkky.com"
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 24_000_000
 MAX_IMAGE_EDGE = 1440
@@ -15,6 +19,21 @@ IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 
 LISTING_FIELDS = {"hidden": 1, "image_version": 1, "image_width": 1, "image_height": 1, "image_alt": 1}
 PRODUCT_FIELDS = {"name": 1, "shop_group": 1, "enabled": 1, "api_enabled": 1, "api_product_id": 1, "price_usdt": 1}
+
+
+def normalize_whatsapp_number(value):
+    digits = re.sub(r"[ ()-]", "", value.strip()).removeprefix("+")
+    return digits if re.fullmatch(r"[1-9][0-9]{6,14}", digits) else ""
+
+
+def get_support_settings(db, shop):
+    settings = shop.get_setting(db, SUPPORT_SETTINGS_KEY, {})
+    if not isinstance(settings, dict):
+        settings = {}
+    return {
+        "email": normalize_email(str(settings.get("email", DEFAULT_SUPPORT_EMAIL) or "")) or "",
+        "whatsapp": normalize_whatsapp_number(str(settings.get("whatsapp") or "")),
+    }
 
 
 class ListingError(ValueError):

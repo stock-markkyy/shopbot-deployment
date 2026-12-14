@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from types import SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import quote as url_quote, urlsplit
 
 import jwt
 import qrcode
@@ -424,7 +424,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         settings = shop.get_secret_settings(db)
         names = str(settings.get("support_usernames") or "").split(",")
         support = [name for raw in names if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name := raw.strip().lstrip("@"))]
-        return render_template("help.html", support=support)
+        contacts = listing_settings.get_support_settings(db, shop)
+        return render_template("help.html", support=support, contacts=contacts,
+                               support_email_path=url_quote(contacts["email"], safe="@"))
 
     auth_endpoint = {"signup": "signup", "signin": "email_signin", "reset": "reset_password", "legacy": "login"}
 
