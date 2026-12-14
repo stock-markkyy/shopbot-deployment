@@ -21,7 +21,6 @@ if (photo && upload) {
     if (src) photo.src = src;
     else photo.removeAttribute('src');
     photo.hidden = !src;
-    preview.classList.toggle('with-background', Boolean(src));
   }
 
   upload.addEventListener('change', () => {

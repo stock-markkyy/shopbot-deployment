@@ -34,7 +34,7 @@
 </section>
 <div class="wrap home-body">
   {% if maintenance %}<p class="notice">Checkout is temporarily paused. You can still browse.</p>{% endif %}
-  {% if groups|length > 1 %}
+  {% if groups %}
   <section class="store-section" aria-labelledby="home-categories">
     <div class="section-heading"><h2 id="home-categories">Shop by category</h2></div>
     <div class="category-grid">{% for category, total in groups.items() %}{{ ui.category_link(category, total) }}{% endfor %}</div>

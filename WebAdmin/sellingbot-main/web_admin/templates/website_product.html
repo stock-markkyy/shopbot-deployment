@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
-<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=2">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=1"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=3">
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=2"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
@@ -12,20 +12,19 @@
 <div class="website-editor-grid">
   <section class="panel">
     <h2>Card preview</h2>
-    <div class="website-card-preview {{ 'with-background' if listing.image_version else '' }}" data-card-preview>
+    <div class="website-card-preview" data-card-preview>
       <img data-preview-image alt="" {% if listing.image_version %}src="{{ url_for('website_image_preview', product_id=product_id, version=listing.image_version) }}"{% else %}hidden{% endif %}>
       <strong>{{ product.name }}</strong>
       <span>{{ product.shop_group or 'Products' }}</span>
       {% if product.price_usdt %}<p>{{ money_usdt(product.price_usdt) }}</p>{% endif %}
     </div>
-    <p class="muted">The photo sits behind the product name and price.</p>
   </section>
   <section class="panel">
     <h2>Listing settings</h2>
     <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Product image<input type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-describedby="website-image-formats"></label>
-      <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. A wide photo works well behind the product details.</small>
+      <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. The image appears above the product details.</small>
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}

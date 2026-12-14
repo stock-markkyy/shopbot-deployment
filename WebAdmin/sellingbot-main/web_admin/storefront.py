@@ -57,10 +57,19 @@ PRODUCT_KINDS = (
     ("privacy", r"vpns?\b|\bprivacy\b|\bsecurity\b"),
     ("streaming", r"\b(?:streaming|video|music|entertainment|netflix|spotify|youtube|moviebox|prime video)\b"),
     ("creative", r"\b(?:canva|capcut|adobe|design|creativity|creative|editing)\b"),
-    ("ai", r"\b(?:ai|chatgpt|claude|gemini|perplexity)\b"),
+    ("ai", r"\b(?:ai|chatgpt|claude|gemini|perplexity|lovable)\b"),
     ("productivity", r"\b(?:workspace|productivity|office|microsoft|telegram|social|software)\b"),
     ("gaming", r"\b(?:game|gaming|steam|xbox|playstation)\b"),
 )
+PRODUCT_CATEGORIES = {
+    "privacy": "VPN & Privacy",
+    "streaming": "Streaming",
+    "creative": "Design & Editing",
+    "ai": "AI Tools",
+    "productivity": "Productivity",
+    "gaming": "Gaming",
+    "general": "Other Products",
+}
 PLAN_TERM = re.compile(r"\b(\d{1,3}|one|three|six|twelve)[\s–—-]*(months?|mos?|m|weeks?|wks?|yrs?|years?|days?|[dwy])\b", re.I)
 
 
@@ -248,7 +257,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         product = shop.product_effective_price(row, wallet, override) if wallet else row
         product_id = shop.public_api_product_id(row)
         name = row["name"]
-        group = str(row.get("shop_group") or "Products")
+        group = str(row.get("shop_group") or "").strip()
+        kind = _product_kind(f"{name} {group}")
+        group = group or PRODUCT_CATEGORIES[kind]
         stock = max(0, int(row.get("available_stock") or 0))
         minimum = shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1)
         maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
@@ -256,7 +267,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         media = listing or {}
         version = media.get("image_version")
         url = url_for("product_image", product_id=product_id, version=version) if version else ""
-        return {"id": product_id, "name": name, "group": group, "term": term, "kind": _product_kind(f"{name} {group}"),
+        return {"id": product_id, "name": name, "group": group, "term": term, "kind": kind,
                 "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
@@ -316,13 +327,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             products.sort(key=lambda product: product["name"].casefold())
         else:
             products.sort(key=lambda item: not item["available"])
-        sections = {}
-        if not (query or selected or sort) and len(groups) > 1:
-            for item in products:
-                sections.setdefault(item["group"], []).append(item)
         return render_template("catalogue.html", products=products, groups=groups, query=query, count=len(all_products),
                                selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
-                               sections=sections,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/product/<product_id>")

@@ -12,16 +12,19 @@
 {%- endmacro %}
 {% macro product_card(product) -%}
 <article class="product-card {{ 'has-listing-image' if product.image_url else '' }}">
-  {% if product.image_url %}
-    <img class="listing-background" src="{{ product.image_url }}" width="{{ product.image_width }}" height="{{ product.image_height }}" alt="" loading="lazy" decoding="async">
-  {% endif %}
-  <div class="product-card-top">
-    {{ glyph(product.kind) }}
-    {{ inventory(product.available) }}
+  <div class="product-card-media">
+    {% if product.image_url %}
+      <img src="{{ product.image_url }}" width="{{ product.image_width }}" height="{{ product.image_height }}" alt="" loading="lazy" decoding="async">
+    {% else %}
+      {{ glyph(product.kind) }}
+    {% endif %}
   </div>
   <div class="product-card-body">
     <h3>{{ product.name }}</h3>
-    <p>{{ product.group }}{% if product.term %}<span aria-hidden="true">·</span>{{ product.term }}{% endif %}</p>
+    <div class="product-card-meta">
+      <p>{{ product.group }}{% if product.term %}<span aria-hidden="true">·</span>{{ product.term }}{% endif %}</p>
+      {{ inventory(product.available) }}
+    </div>
   </div>
   <div class="product-card-foot">
     <div class="product-price"><strong>{{ money(product.price) }}</strong><small>USDT</small></div>
@@ -29,10 +32,12 @@
   </div>
 </article>
 {%- endmacro %}
-{% macro category_link(group, count) -%}
-<a class="category-tile" href="{{ url_for('catalogue', group=group) }}">
+{% macro category_link(group, count, query='', sort='', in_stock=false, selected=none) -%}
+<a class="category-tile" data-category="{{ group }}"
+   href="{{ url_for('catalogue', group=group or none, q=query or none, sort=sort or none, stock='1' if in_stock else none) }}"
+   {% if group == selected %}aria-current="true"{% endif %}>
   {{ glyph(product_kind(group)) }}
-  <span><strong>{{ group }}</strong><small>{{ count }} {{ 'product' if count == 1 else 'products' }}</small></span>
+  <span><strong>{{ group or 'All products' }}</strong><small>{{ count }} {{ 'product' if count == 1 else 'products' }}</small></span>
   {{ arrow() }}
 </a>
 {%- endmacro %}
