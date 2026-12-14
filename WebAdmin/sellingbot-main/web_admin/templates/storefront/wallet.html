@@ -1,30 +1,66 @@
 {% extends "base.html" %}
 {% block title %}Wallet{% endblock %}
 {% block content %}
-<section class="wrap narrow">
-  <article class="card">
-    <h1>Your wallet</h1>
-    <p>{{ account._id }}</p>
-    {% if wallet %}
-      <p class="balance">{{ money(wallet.wallet_usdt) }} <small>USDT</small></p>
-      {% if bot_url %}<a class="button primary" href="{{ bot_url }}" rel="noopener noreferrer">Top up in Telegram ↗</a>{% endif %}
-      <a class="button secondary" href="{{ url_for('index') }}#catalogue">Browse products</a>
-    {% elif account.telegram_user_id %}
-      <p>Your linked Telegram wallet is currently unavailable. Check your account in the Telegram bot.</p>
-      {% if bot_url %}<a class="button secondary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot ↗</a>{% endif %}
-    {% elif ready %}
-      <p>Link the Telegram account you use with the shop. You’ll sign in with email on future visits.</p>
-      <form action="{{ url_for('link_telegram') }}" method="post">
+<section class="wrap page-space wallet-page">
+  <div class="page-heading"><h1>Your wallet</h1><p>{{ account._id }}</p></div>
+  {% if wallet %}
+    <div class="wallet-columns">
+      <article class="wallet-balance">
+        <span>Available balance</span>
+        <p class="balance">{{ money(wallet.wallet_usdt) }} <small>USDT</small></p>
+        <p>Shared with your Telegram shop wallet.</p>
+        <div class="button-row">
+          <a class="button light" href="{{ url_for('deposit') }}">Add funds <span aria-hidden="true" class="arrow up"></span></a>
+          {% if checkout_product %}<a class="button ghost-light" href="{{ url_for('checkout', product_id=checkout_product) }}">Return to checkout</a>{% endif %}
+        </div>
+      </article>
+      <aside class="card account-card">
+        <h2>Account</h2>
+        <div class="account-links">
+          <a href="{{ url_for('orders') }}">Order history <span aria-hidden="true" class="arrow up"></span></a>
+          {% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot <span aria-hidden="true" class="arrow up"></span></a>{% endif %}
+          <form action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <button class="button secondary" type="submit">Sign out</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+    <section class="wallet-activity" aria-labelledby="deposit-history">
+      <h2 id="deposit-history">Website deposits</h2>
+      {% if activity %}
+        <ul class="order-list">
+          {% for row in activity %}
+            <li><div><strong>{{ row.web_method.label }}</strong><small>{{ row.ref_id }}</small></div>
+            <strong>{{ money(row.load_amount) }} USDT</strong>
+            <span class="status {{ row.status }}">{{ 'Payment window ended' if row.status == 'web_payment_open' and row.web_method.kind == 'crypto' and now_ts >= row.web_pay_before else {'web_payment_submitted': 'In review', 'web_payment_open': 'Awaiting transfer', 'web_payment_verified': 'Credit pending', 'completed': 'Credited', 'rejected': 'Rejected'}.get(row.status, row.status) }}</span>
+            <a href="{{ url_for('deposit_detail', ref_id=row.ref_id) }}">View <span aria-hidden="true" class="arrow up"></span></a></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="card empty-small">Your website deposits will appear here.</div>
+      {% endif %}
+    </section>
+  {% else %}
+    <article class="card narrow standalone-card">
+      {% if account.telegram_user_id %}
+        <h2>Wallet unavailable</h2><p>Check your account in the Telegram bot.</p>
+        {% if bot_url %}<a class="button secondary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot <span class="arrow up" aria-hidden="true"></span></a>{% endif %}
+      {% elif ready %}
+        <h2>Connect your wallet</h2>
+        <p>Link the Telegram account you use with the shop to keep one balance across the bot and website.</p>
+        <form action="{{ url_for('link_telegram') }}" method="post">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="button primary" type="submit">Link Telegram wallet <span aria-hidden="true" class="arrow up"></span></button>
+        </form>
+      {% else %}
+        <h2>Wallet linking is currently unavailable.</h2>
+      {% endif %}
+      <form class="separated" action="{{ url_for('logout') }}" method="post">
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
-        <button class="button primary" type="submit">Link Telegram wallet ↗</button>
+        <button class="button secondary" type="submit">Sign out</button>
       </form>
-    {% else %}
-      <p>Wallet linking is currently unavailable.</p>
-    {% endif %}
-    <form class="separated" action="{{ url_for('logout') }}" method="post">
-      <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <button class="button secondary" type="submit">Sign out</button>
-    </form>
-  </article>
+    </article>
+  {% endif %}
 </section>
 {% endblock %}

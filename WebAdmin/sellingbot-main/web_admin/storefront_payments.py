@@ -1,0 +1,255 @@
+"""Website deposits and shared-wallet settlement."""
+import asyncio
+import logging
+import re
+import secrets
+from decimal import Decimal, InvalidOperation, ROUND_UP
+
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError, OperationFailure
+
+from utils.wallet_audit import change_wallet, event_id
+
+logger = logging.getLogger(__name__)
+METHODS_KEY = "storefront_payment_methods"
+REVIEW = "web_payment_submitted"
+MINOR = Decimal("0.01")
+MICRO = Decimal("0.000001")
+ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+TX_HASH = re.compile(r"0x[0-9a-fA-F]{64}")
+REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./:+@-]{3,127}")
+FORM_ID = re.compile(r"[a-f0-9]{32}")
+CUSTOM_ID = re.compile(r"[a-f0-9]{16}")
+
+
+class DepositError(ValueError):
+    pass
+
+
+def ensure_deposit_indexes(db):
+    rows = db.pending_payments
+    for name in ("web_open_amount", "web_proof_key"):
+        rows.create_index(name, unique=True, sparse=True)
+    rows.create_index("web_pay_before", partialFilterExpression={"web_open_amount": {"$exists": True}})
+    try:
+        # Same indexes used by the Telegram bot, so both surfaces claim the same transaction.
+        existing = rows.index_information()
+        for field, name in (("usdt_transaction_hash", "uniq_usdt_transaction_hash_nonempty"),
+                            ("usdt_txn_hash_key", "uniq_usdt_txn_hash_key_nonempty")):
+            condition = {field: {"$type": "string", "$gt": ""}}
+            index = existing.get(name, {})
+            if index.get("key") != [(field, 1)] or not index.get("unique") or index.get("partialFilterExpression") != condition:
+                rows.create_index(field, unique=True, name=name, partialFilterExpression=condition)
+    except OperationFailure:
+        logger.warning("Website crypto deposits disabled until the shared USDT transaction index is available")
+        return False
+    return True
+
+
+def parse_manual_methods(form):
+    fields = [form.getlist(f"web_method_{field}[]") for field in ("id", "label", "unit", "rate", "instructions")]
+    if len({len(values) for values in fields}) != 1:
+        raise DepositError("Reload Payment Settings and enter the website methods again.")
+    methods = {}
+    for key, label, unit, rate, instructions in zip(*fields):
+        label, unit, rate, instructions = (label.strip(), unit.strip().upper(), rate.strip(), instructions.strip())
+        if not any((label, unit, rate, instructions)):
+            continue
+        if not label or len(label) > 60 or not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", unit) or not 1 <= len(instructions) <= 2000:
+            raise DepositError("Each website method needs a name, currency or token code, and payment instructions.")
+        if not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,6})?", rate) or Decimal(rate) <= 0:
+            raise DepositError(f"Enter a positive rate for {label}.")
+        key = key if CUSTOM_ID.fullmatch(key) else secrets.token_hex(8)
+        if key in methods:
+            raise DepositError("Remove the duplicate website payment method and save again.")
+        methods[key] = {"id": key, "label": label, "unit": unit, "rate": rate, "instructions": instructions}
+    return list(methods.values())
+
+
+def deposit_methods(settings, manual, *, crypto_ready):
+    methods = {}
+    for key, label in (("bep20", "BNB Smart Chain (BEP20)"), ("polygon", "Polygon PoS")):
+        config = settings.get("usdt_" + key, {})
+        address = str(config.get("wallet_address") or "").strip()
+        if crypto_ready and config.get("enabled") and ADDRESS.fullmatch(address) and int(address, 16) > 0:
+            methods[key] = {"id": key, "label": "USDT · " + label, "kind": "crypto", "network": key,
+                            "network_label": label, "destination": address, "unit": "USDT"}
+    config = settings.get("binance", {})
+    if config.get("enabled") and config.get("binance_pay_id"):
+        methods["binance"] = {"id": "binance", "label": "Binance Pay", "kind": "manual", "unit": "USDT",
+                              "rate": "1", "destination": config["binance_pay_id"],
+                              "instructions": "Send USDT through Binance Pay to the Pay ID below. Then enter your Binance Pay transaction ID."}
+    for method in manual if isinstance(manual, list) else []:
+        methods[method["id"]] = dict(method, kind="manual")
+    return methods
+
+
+def deposit_minimum(settings):
+    try:
+        minimum = Decimal(str(settings.get("wallet_limits", {}).get("min_usdt", "1")))
+        if minimum.is_finite() and minimum > 0:
+            return minimum.quantize(MINOR, rounding=ROUND_UP)
+    except (InvalidOperation, TypeError, ValueError):
+        pass
+    return Decimal("1.00")
+
+
+def find_deposit(db, ref_id, user_id):
+    return db.pending_payments.find_one({"_id": ref_id, "user_id": user_id, "web_deposit": True})
+
+
+def create_deposit(db, *, form_id, user_id, method, amount_text, minimum, now, timeout_minutes):
+    if not FORM_ID.fullmatch(form_id):
+        raise DepositError("Reload the deposit form and try again.")
+    ref_id = "WEB-" + form_id.upper()
+    existing = find_deposit(db, ref_id, user_id)
+    if existing:
+        return existing
+    if not re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,2})?", amount_text):
+        raise DepositError("Enter a USDT amount with up to two decimal places.")
+    amount = Decimal(amount_text).quantize(MINOR)
+    if amount < minimum:
+        raise DepositError(f"The minimum deposit is {minimum:.2f} USDT.")
+    start = int(now.timestamp())
+    # Expired quotes no longer occupy an amount. The old invoice can still be checked
+    # using the transaction timestamp and its original payment window.
+    crypto = method["kind"] == "crypto"
+    if crypto:
+        db.pending_payments.update_many(
+            {"web_pay_before": {"$lte": start}, "web_open_amount": {"$exists": True}},
+            {"$unset": {"web_open_amount": ""}},
+        )
+    row = {"_id": ref_id, "ref_id": ref_id, "web_deposit": True, "user_id": user_id, "pay_type": "wallet",
+           "method": method["id"], "web_method": method, "status": "web_payment_open",
+           "currency": "usdt", "load_amount": float(amount), "expected_usdt": float(amount),
+           "created_at": start, "web_pay_before": start + timeout_minutes * 60}
+    for _ in range(12 if crypto else 1):
+        if crypto:
+            # Leave the bot's 3-decimal transfer amounts in their own range.
+            millistep, microstep = divmod(secrets.randbelow(10 * 999), 999)
+            suffix = millistep * 1000 + microstep + 1
+            total = amount + suffix * MICRO
+            row.update(web_open_amount=f"{method['network']}:{total:.6f}",
+                       web_pay_amount=f"{total:.6f}", usdt_network=method["network"])
+        else:
+            total = (amount * Decimal(method["rate"])).quantize(MINOR, rounding=ROUND_UP)
+            row["web_pay_amount"] = f"{total:.2f}"
+        try:
+            db.pending_payments.insert_one(row)
+            return row
+        except DuplicateKeyError:
+            existing = find_deposit(db, ref_id, user_id)
+            if existing:
+                return existing
+    raise DepositError("A payment reference couldn’t be reserved. Reload and try again.")
+
+
+def settle_deposit(db, row, now):
+    if row["status"] == "completed":
+        return True
+    if row["status"] != "web_payment_verified":
+        return False
+    ref_id, uid, delta = row["ref_id"], row["user_id"], row["load_amount"]
+    reference = "topup-" + ref_id
+    if not change_wallet(db, uid, "usdt", delta, reference=reference, source="storefront_topup"):
+        return False
+    db.pending_payments.update_one(
+        {"_id": row["_id"], "status": "web_payment_verified"},
+        {"$set": {"status": "completed", "wallet_credited_at": now,
+                  "wallet_event_id": event_id(uid, "usdt", reference), "wallet_event_delta": delta},
+         "$unset": {"web_open_amount": ""}},
+    )
+    return True
+
+
+def submit_manual(db, row, reference, now):
+    if not REFERENCE.fullmatch(reference):
+        raise DepositError("Enter the transaction reference shown by your payment provider.")
+    try:
+        db.pending_payments.update_one(
+            {"_id": row["_id"], "status": "web_payment_open"},
+            {"$set": {"status": REVIEW, "web_reference": reference,
+                      "web_proof_key": f"{row['method']}:{reference.casefold()}", "web_submitted_at": now}},
+        )
+    except DuplicateKeyError as error:
+        raise DepositError("That payment reference has already been submitted.") from error
+
+
+def review_deposit(db, row, *, approve, reviewer, now):
+    if approve and row["status"] in {"web_payment_verified", "completed"}:
+        return settle_deposit(db, row, now)
+    fields = {"status": "web_payment_verified" if approve else "rejected",
+              "reviewed_at": now, "reviewed_by": reviewer}
+    update = {"$set": fields}
+    if approve and row["method"] == "binance":
+        try:
+            db.pending_payments.create_index("binance_transaction_id", unique=True, sparse=True)
+        except OperationFailure as error:
+            raise DepositError("Binance Pay transaction IDs could not be checked. Review the payment index before approving.") from error
+        fields["binance_transaction_id"] = row["web_reference"]
+    if not approve:
+        update["$unset"] = {"web_proof_key": ""}
+    try:
+        reviewed = db.pending_payments.find_one_and_update(
+            {"_id": row["_id"], "status": REVIEW}, update, return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError as error:
+        raise DepositError("That transaction is already assigned to another payment.") from error
+    if not reviewed:
+        return False
+    return settle_deposit(db, reviewed, now) if approve else True
+
+
+def verify_transfer(row, txn_hash):
+    from utils.bscscan import verify_usdt_tx_hash_detailed
+
+    async def check():
+        return await asyncio.wait_for(
+            verify_usdt_tx_hash_detailed(txn_hash, row["web_pay_amount"],
+                wallet_address=row["web_method"]["destination"], network=row["usdt_network"],
+                min_timestamp=row["created_at"], amount_tolerance=0),
+            timeout=14,
+        )
+
+    try:
+        return asyncio.run(check())
+    except TimeoutError as error:
+        raise DepositError("The network check took too long. Try checking this transfer again in a moment.") from error
+
+
+def verify_crypto(db, row, txn_hash, *, find_used_hash, now):
+    if row["status"] in {"web_payment_verified", "completed"}:
+        return settle_deposit(db, row, now)
+    if row["status"] != "web_payment_open":
+        return False
+    txn_hash = txn_hash.lower()
+    if not TX_HASH.fullmatch(txn_hash):
+        raise DepositError("Enter the complete transaction hash starting with 0x.")
+    if find_used_hash(db, txn_hash, exclude_ref_id=row["ref_id"]):
+        raise DepositError("That transfer has already been used.")
+    db.pending_payments.update_one({"_id": row["_id"], "status": "web_payment_open"},
+                                   {"$set": {"web_last_hash": txn_hash}})
+    result = verify_transfer(row, txn_hash)
+    if not result.found:
+        raise DepositError("A confirmed transfer didn’t match yet. Check the network and exact amount, or try again after it confirms.")
+    tx = result.tx or {}
+    try:
+        match = (str(tx.get("hash")).lower() == txn_hash
+                 and Decimal(tx.get("value_usdt", "")) == Decimal(row["web_pay_amount"])
+                 and row["created_at"] <= int(tx.get("timeStamp", "")) < row["web_pay_before"])
+    except (InvalidOperation, TypeError, ValueError):
+        match = False
+    if not match:
+        raise DepositError("The transfer amount or time doesn’t match this deposit. Contact support with your deposit reference.")
+    try:
+        verified = db.pending_payments.find_one_and_update(
+            {"_id": row["_id"], "status": "web_payment_open"},
+            {"$set": {"status": "web_payment_verified", "confirmed_at": now, "usdt_auto_verified": True,
+                      "usdt_transaction_hash": txn_hash, "usdt_txn_hash_key": f"{row['usdt_network']}:{txn_hash}",
+                      "usdt_transaction_amount": row["web_pay_amount"], "usdt_expected_amount": row["web_pay_amount"],
+                      "usdt_match_type": "exact"}},
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError as error:
+        raise DepositError("That transfer has already been used.") from error
+    return settle_deposit(db, verified or find_deposit(db, row["ref_id"], row["user_id"]), now)

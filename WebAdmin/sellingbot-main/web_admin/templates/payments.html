@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Payment Reviews{% endblock %}
 {% block content %}
-<div class="page-header"><div><h1>Payment Reviews</h1><p>Approve or reject UPI, Binance Pay and manual USDT submissions from the website.</p></div></div>
+<div class="page-header"><div><h1>Payment Reviews</h1><p>Review payment references and approve verified transfers.</p></div></div>
 <section class="panel">
   <div class="toolbar">
     <form method="get" class="search-form">
@@ -21,13 +21,14 @@
       <thead><tr><th>Ref</th>{% if show_payment_user_identity %}<th>User</th>{% endif %}<th>Type</th><th>Method</th><th>Amount</th><th>Proof</th><th>Action</th></tr></thead>
       <tbody>
       {% for p in payments %}
+        {% set shown_method = p.web_method.label if p.web_deposit else method_label(p.method) %}
         {% set file_id = p.upi_screenshot_file_id or p.binance_screenshot_file_id or p.usdt_screenshot_file_id %}
         {% set screenshot_url = url_for('telegram_file', file_id=file_id) if file_id and bot_token_configured else '' %}
         <tr>
           <td><strong>{{ p.ref_id }}</strong><br><small>{{ fmt_dt(p.created_at) }}</small></td>
           {% if show_payment_user_identity %}<td><a href="{{ url_for('user_detail', user_id=p.user_id) }}">{{ telegram_user_label(p.user_id, p.username) }}</a></td>{% endif %}
           <td>{{ p.pay_type|title }}</td>
-          <td>{{ method_label(p.method) }}</td>
+          <td>{{ shown_method }}</td>
           <td>{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}</td>
           <td>
             <button type="button" class="proof-button" data-proof-target="proof-{{ loop.index }}">View proof</button>
@@ -42,12 +43,18 @@
                   <div class="proof-overview-grid">
                     <div class="proof-card"><span class="proof-label">Reference</span><strong>{{ p.ref_id }}</strong></div>
                     {% if show_payment_user_identity %}<div class="proof-card"><span class="proof-label">User</span><strong>{{ telegram_user_label(p.user_id, p.username) }}</strong></div>{% endif %}
-                    <div class="proof-card"><span class="proof-label">Payment method</span><strong>{{ method_label(p.method) }}</strong></div>
+                    <div class="proof-card"><span class="proof-label">Payment method</span><strong>{{ shown_method }}</strong></div>
                     <div class="proof-card"><span class="proof-label">Type</span><strong>{{ p.pay_type|title }}</strong></div>
                     <div class="proof-card"><span class="proof-label">Amount</span><strong>{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}</strong></div>
                     {% if p.pay_type == 'order' and p.order_product_name %}<div class="proof-card"><span class="proof-label">Ordered item</span><strong>{{ p.order_product_name }}{% if p.order_quantity %} x {{ p.order_quantity }}{% endif %}</strong></div>{% endif %}
                   </div>
                   <div class="proof-detail-list">
+                    {% if p.web_deposit %}
+                      <div class="proof-detail-row"><span>Paid amount to verify</span><strong>{{ p.web_pay_amount }} {{ p.web_method.unit }}</strong></div>
+                      {% if p.web_method.destination %}<div class="proof-detail-row"><span>Recipient</span><strong class="break-anywhere">{{ p.web_method.destination }}</strong></div>{% endif %}
+                      {% if p.web_reference %}<div class="proof-detail-row"><span>Transaction reference</span><strong class="break-anywhere">{{ p.web_reference }}</strong></div>{% endif %}
+                      {% if p.web_method.instructions %}<div class="proof-detail-row"><span>Payment instructions</span><strong class="break-anywhere">{{ p.web_method.instructions }}</strong></div>{% endif %}
+                    {% endif %}
                     {% if p.upi_payee_name %}<div class="proof-detail-row"><span>Payer name</span><strong>{{ p.upi_payee_name }}</strong></div>{% endif %}
                     {% if p.upi_txn_id %}<div class="proof-detail-row"><span>UTR / Transaction ID</span><strong>{{ p.upi_txn_id }}</strong></div>{% endif %}
                     {% if p.binance_name %}<div class="proof-detail-row"><span>Binance name / ID</span><strong>{{ p.binance_name }}</strong></div>{% endif %}
@@ -81,14 +88,14 @@
             </div>
           </td>
           <td>
-            {% if p.status in ['upi_submitted','binance_submitted','usdt_manual_submitted'] %}
+            {% if p.status in ['upi_submitted','binance_submitted','usdt_manual_submitted','web_payment_submitted','web_payment_verified'] %}
               <div class="payment-action-stack">
-                <form method="post" action="{{ url_for('decide_payment', ref_id=p.ref_id, action='approve') }}" class="payment-action-form" data-confirm-payment-action data-confirm-action="approve" data-confirm-ref="{{ p.ref_id }}" data-confirm-method="{{ method_label(p.method) }}" data-confirm-amount="{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}" data-confirm-user="{% if show_payment_user_identity %}{{ telegram_user_label(p.user_id, p.username) }}{% else %}Hidden{% endif %}" data-confirm-type="{{ p.pay_type|title }}">
+                <form method="post" action="{{ url_for('decide_payment', ref_id=p.ref_id, action='approve') }}" class="payment-action-form" data-confirm-payment-action data-confirm-action="approve" data-confirm-ref="{{ p.ref_id }}" data-confirm-method="{{ shown_method }}" data-confirm-amount="{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}" data-confirm-user="{% if show_payment_user_identity %}{{ telegram_user_label(p.user_id, p.username) }}{% else %}Hidden{% endif %}" data-confirm-type="{{ p.pay_type|title }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="success action-button" type="submit">Approve</button>
                 </form>
-                <form method="post" action="{{ url_for('decide_payment', ref_id=p.ref_id, action='reject') }}" class="payment-action-form" data-confirm-payment-action data-confirm-action="reject" data-confirm-ref="{{ p.ref_id }}" data-confirm-method="{{ method_label(p.method) }}" data-confirm-amount="{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}" data-confirm-user="{% if show_payment_user_identity %}{{ telegram_user_label(p.user_id, p.username) }}{% else %}Hidden{% endif %}" data-confirm-type="{{ p.pay_type|title }}">
+                {% if p.status != 'web_payment_verified' %}<form method="post" action="{{ url_for('decide_payment', ref_id=p.ref_id, action='reject') }}" class="payment-action-form" data-confirm-payment-action data-confirm-action="reject" data-confirm-ref="{{ p.ref_id }}" data-confirm-method="{{ shown_method }}" data-confirm-amount="{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}" data-confirm-user="{% if show_payment_user_identity %}{{ telegram_user_label(p.user_id, p.username) }}{% else %}Hidden{% endif %}" data-confirm-type="{{ p.pay_type|title }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger action-button" type="submit">Reject</button>
-                </form>
+                </form>{% endif %}
               </div>
             {% else %}<span class="muted">No action</span>{% endif %}
           </td>

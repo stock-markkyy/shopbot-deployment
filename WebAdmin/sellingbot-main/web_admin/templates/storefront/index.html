@@ -1,59 +1,76 @@
 {% extends "base.html" %}
 {% block title %}Digital shop{% endblock %}
 {% block content %}
-<section class="wrap hero">
+{% if not filtered and not sort %}
+<section class="wrap hero" aria-labelledby="hero-title">
   <div class="hero-panel">
+    <picture class="hero-media"><img src="{{ url_for('static', filename='shop-hero.webp') }}" width="1460" height="974" fetchpriority="high" alt=""></picture>
     <div class="hero-copy">
-      <h1>Shop digital<br>products</h1>
-      <p>Find the subscriptions and digital products you need. Pay with your linked Telegram shop wallet and find your deliveries in Orders.</p>
-      <a class="button light" href="#catalogue">Browse products</a>
-    </div>
-    <div class="hero-graphic" aria-hidden="true">
-      <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
-      <div class="tile tile-behind"><b>+</b><i></i><i></i></div>
-      <div class="tile tile-front"><span>✦</span><b>SM.</b><i></i><i></i></div>
-      <span class="spark spark-a">✧</span><span class="spark spark-b">✦</span>
+      <h1 id="hero-title">Digital goods,<br><em>ready to use.</em></h1>
+      <p>Shop subscriptions and digital products, pay from your wallet, and find your delivery in Orders.</p>
+      <a class="button light" href="#catalogue">Explore the catalogue <span aria-hidden="true" class="arrow down"></span></a>
     </div>
   </div>
 </section>
-<section class="wrap catalogue" id="catalogue">
+{% endif %}
+<section class="wrap catalogue" id="catalogue" data-catalogue>
   <div class="section-head">
     <h2>Catalogue</h2>
-    <form class="search" method="get" action="{{ url_for('index') }}#catalogue" role="search">
+    <form class="search" method="get" action="{{ url_for('index') }}#catalogue" role="search" data-catalogue-form>
+      <input type="hidden" name="group" value="{{ selected }}">
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <input type="hidden" name="stock" value="{{ '1' if in_stock else '' }}">
       <label class="sr-only" for="query">Search products</label>
-      <input id="query" name="q" value="{{ query }}" placeholder="Search products…" maxlength="100">
-      <button class="button secondary" type="submit">Search</button>
+      <i class="search-icon" aria-hidden="true"></i>
+      <input type="search" id="query" name="q" value="{{ query }}" placeholder="Search products" maxlength="100">
+      <button type="submit" class="search-submit">Search</button>
     </form>
   </div>
-  {% if maintenance %}<p class="message">Checkout is temporarily paused. You can still browse the shop.</p>{% endif %}
-  {% if products %}
-    {% if groups|length > 1 %}<div class="groups"><a class="group active" href="{{ url_for('index') }}#catalogue">All products</a>{% for group in groups %}<a class="group" href="#group-{{ loop.index }}">{{ group }}</a>{% endfor %}</div>{% endif %}
-    {% for group, group_products in groups.items() %}
-      <section class="catalogue-group" id="group-{{ loop.index }}">
-        {% if groups|length > 1 or group != 'Products' %}<h3>{{ group }}</h3>{% endif %}
-        <div class="products">
-          {% for product in group_products %}
-          <article class="product">
+  <div class="catalogue-controls">
+    <nav class="groups" aria-label="Filter by category">
+      <a class="group" data-category="" href="{{ url_for('index', q=query, sort=sort, stock='1' if in_stock else '') }}#catalogue" {% if not selected %}aria-current="true"{% endif %}>All products</a>
+      {% for group in groups %}<a class="group" data-category="{{ group }}" href="{{ url_for('index', q=query, group=group, sort=sort, stock='1' if in_stock else '') }}#catalogue" {% if selected == group %}aria-current="true"{% endif %}>{{ group }}</a>{% endfor %}
+    </nav>
+    <div class="catalogue-options">
+      <a class="stock-filter" data-stock-picker href="{{ url_for('index', q=query, group=selected, sort=sort, stock='' if in_stock else '1') }}#catalogue" {% if in_stock %}aria-current="true"{% endif %}><i></i>In stock only</a>
+      <label class="sort-field"><span>Sort by</span>
+        <select data-sort-picker aria-label="Sort products">
+          {% for key, label in [('', 'Featured'), ('price-asc', 'Price: low to high'), ('price-desc', 'Price: high to low'), ('name', 'Name: A to Z')] %}
+            <option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+  </div>
+  <div data-results aria-busy="false">
+    <p class="results-count" aria-live="polite">{{ products|length }} product{{ '' if products|length == 1 else 's' }}</p>
+    {% if maintenance %}<p class="message">Checkout is temporarily paused. You can still browse the shop.</p>{% endif %}
+    {% if products %}
+      <div class="products">
+        {% for product in products %}
+          {% set available = product.stock >= product.min and product.max >= product.min %}
+          <article class="product tone-{{ loop.index0 % 5 }}">
             <div class="product-top">
-              <span aria-hidden="true" class="monogram tone-{{ loop.index0 % 5 }}">{{ product.name[:2]|upper }}</span>
-              <span class="stock {{ 'available' if product.stock >= product.min else 'unavailable' }}">{{ 'In stock' if product.stock >= product.min else 'Sold out' }}</span>
+              <span aria-hidden="true" class="monogram">{{ product.name[:2]|upper }}</span>
+              <span class="stock {{ 'available' if available else 'unavailable' }}">{{ 'In stock' if available else 'Sold out' }}</span>
             </div>
-            <h4>{{ product.name }}</h4>
-            {% if product.description %}<p>{{ product.description|striptags|truncate(105, true) }}</p>{% endif %}
+            <div class="product-copy">
+              <span class="product-group">{{ product.group }}</span>
+              <h3><a href="{{ url_for('checkout', product_id=product.id) }}">{{ product.name }}</a></h3>
+              {% if product.description %}<p>{{ product.description|striptags|truncate(105, true) }}</p>{% endif %}
+            </div>
             <div class="product-foot">
               <strong>{{ money(product.price) }} <small>USDT</small></strong>
-              {% if product.stock >= product.min and not maintenance %}
-              <a class="product-link" href="{{ url_for('checkout', product_id=product.id) }}" aria-label="Buy {{ product.name }}">Buy</a>
-              {% else %}<span class="muted">Unavailable</span>{% endif %}
+              <a class="product-link" href="{{ url_for('checkout', product_id=product.id) }}" aria-label="View {{ product.name }}">View <span aria-hidden="true" class="arrow up"></span></a>
             </div>
           </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endfor %}
-  {% else %}
-    <div class="empty"><h3>{{ 'No matching products' if query else 'No products listed yet' }}</h3>
-    {% if query %}<a class="button secondary" href="{{ url_for('index') }}#catalogue">Clear search</a>{% endif %}</div>
-  {% endif %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty"><h3>{{ 'No matching products' if filtered else 'No products listed yet' }}</h3>
+        {% if filtered %}<p>Try a different search or clear your filters.</p><a class="button secondary" data-clear-filters href="{{ url_for('index') }}#catalogue">Clear filters</a>{% endif %}
+      </div>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}

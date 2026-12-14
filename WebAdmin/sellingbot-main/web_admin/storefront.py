@@ -9,12 +9,14 @@ import threading
 import time
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from io import BytesIO
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import jwt
+import qrcode
 import requests
-from flask import Flask, abort, flash, g, make_response, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, g, jsonify, make_response, redirect, render_template, request, send_file, session, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 from pymongo.errors import DuplicateKeyError
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
@@ -25,6 +27,7 @@ from utils.group_notifications import settings as group_settings
 from web_admin.admin_security import active_path
 from web_admin.api_security import rate_limit
 from web_admin.buyer_api import purchase_with_wallet
+from web_admin import storefront_payments as deposits
 from web_admin.storefront_auth import (
     TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     normalize_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email,
@@ -110,6 +113,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         SHOP_TELEGRAM_SECRET=os.getenv("TELEGRAM_LOGIN_CLIENT_SECRET", "").strip(),
     )
     app.extensions["shop_telegram_jwks"] = TelegramSigningKeyClient(TELEGRAM_ISSUER + "/.well-known/jwks.json", timeout=6)
+    app.config["SHOP_CRYPTO_DEPOSITS"] = deposits.ensure_deposit_indexes(db)
     db.storefront_accounts.create_index("telegram_user_id", unique=True, sparse=True)
     db.storefront_email_challenges.create_index("expires_at", expireAfterSeconds=0)
     quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-wallet-checkout")
@@ -154,6 +158,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     def wallet_redirect():
         return redirect(url_for("wallet" if g.account else "login"))
 
+    def resume_checkout():
+        product_id = session.get("checkout_product")
+        if product_id:
+            return redirect(url_for("checkout", product_id=product_id))
+        return redirect(url_for("wallet"))
+
     def current_products():
         with stock_lock:
             now = time.monotonic()
@@ -176,25 +186,44 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     @app.get("/")
     def index():
         query = request.args.get("q", "").strip()[:100]
+        selected = request.args.get("group", "").strip()[:100]
+        in_stock = request.args.get("stock") == "1"
+        sort = request.args.get("sort", "")
+        if sort not in {"price-asc", "price-desc", "name"}:
+            sort = ""
         wallet = g.wallet
         prices = shop.user_product_custom_price_map(db, wallet["user_id"]) if wallet else {}
         products = []
-        groups = {}
+        groups = set()
         for row in current_products():
             product = normalize_product(row, prices)
             if product["price"] <= 0:
                 continue
+            groups.add(product["group"])
+            if selected and product["group"] != selected:
+                continue
             if query.casefold() not in f"{product['name']} {product['group']}".casefold():
                 continue
+            if in_stock and product["stock"] < product["min"]:
+                continue
             products.append(product)
-            groups.setdefault(product["group"], []).append(product)
-        return render_template("index.html", products=products, groups=groups, query=query,
+        if sort.startswith("price"):
+            products.sort(key=lambda product: product["price"], reverse=sort == "price-desc")
+        elif sort == "name":
+            products.sort(key=lambda product: product["name"].casefold())
+        else:
+            products.sort(key=lambda product: product["stock"] < product["min"])
+        return render_template("index.html", products=products, groups=sorted(groups, key=str.casefold), query=query,
+                               selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/login")
     def login():
+        product_id = request.args.get("product", "").strip()
+        if product_id and len(product_id) <= 100:
+            session["checkout_product"] = product_id
         if g.account:
-            return redirect(url_for("wallet"))
+            return resume_checkout() if g.wallet else wallet_redirect()
         return render_template("login.html", ready=email_ready(app.config), has_challenge=bool(session.get("challenge")))
 
     @app.post("/login/send")
@@ -235,9 +264,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             # A second independently verified browser can create the account first.
             if not db.storefront_accounts.find_one({"_id": email}, {"_id": 1}):
                 raise
+        product_id = session.get("checkout_product")
         session.clear()
         session["email"] = email
         session.permanent = True
+        if product_id:
+            session["checkout_product"] = product_id
+            if db.storefront_accounts.find_one({"_id": email, "telegram_user_id": {"$exists": True}}):
+                return resume_checkout()
         return redirect(url_for("wallet"))
 
     @app.post("/logout")
@@ -250,7 +284,115 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     def wallet():
         if not g.account:
             return redirect(url_for("login"))
-        return render_template("wallet.html", ready=telegram_ready(app.config))
+        activity = list(db.pending_payments.find(
+            {"user_id": g.wallet["user_id"], "web_deposit": True}
+        ).sort("created_at", -1).limit(8)) if g.wallet else []
+        return render_template("wallet.html", ready=telegram_ready(app.config), activity=activity,
+                               now_ts=shop.utcnow().timestamp(),
+                               checkout_product=session.get("checkout_product"))
+
+    def available_deposits():
+        settings = shop.get_payment_settings(db)
+        manual = shop.get_setting(db, deposits.METHODS_KEY, [])
+        return deposits.deposit_methods(settings, manual, crypto_ready=app.config["SHOP_CRYPTO_DEPOSITS"]), deposits.deposit_minimum(settings)
+
+    @app.get("/deposit")
+    def deposit():
+        if not g.wallet:
+            return wallet_redirect()
+        methods, minimum = available_deposits()
+        return render_template("deposit.html", methods=methods.values(), minimum=minimum, form_id=secrets.token_hex(16))
+
+    @app.post("/deposit")
+    def open_deposit():
+        check_csrf()
+        if not g.wallet:
+            return wallet_redirect()
+        user_id = g.wallet["user_id"]
+        form_id = request.form.get("form_id", "")
+        if deposits.FORM_ID.fullmatch(form_id):
+            existing = deposits.find_deposit(db, "WEB-" + form_id.upper(), user_id)
+            if existing:
+                return redirect(url_for("deposit_detail", ref_id=existing["ref_id"]))
+        methods, minimum = available_deposits()
+        method = methods.get(request.form.get("method", ""))
+        if not method:
+            flash("Choose an available payment method.")
+            return redirect(url_for("deposit"))
+        if rate_limit(db, f"shop-deposit:{user_id}", 8):
+            flash("Please wait a minute before opening another deposit.")
+            return redirect(url_for("wallet"))
+        try:
+            timeout = max(1, shop.get_runtime_int(db, "payment_timeout_minutes", 30))
+            row = deposits.create_deposit(db, form_id=form_id, user_id=user_id, method=method,
+                                          amount_text=request.form.get("amount", "").strip(), minimum=minimum,
+                                          now=shop.utcnow(), timeout_minutes=timeout)
+        except deposits.DepositError as error:
+            flash(str(error))
+            return redirect(url_for("deposit"))
+        return redirect(url_for("deposit_detail", ref_id=row["ref_id"]))
+
+    def own_deposit(ref_id):
+        row = deposits.find_deposit(db, ref_id, g.wallet["user_id"])
+        if not row:
+            abort(404)
+        return row
+
+    @app.get("/deposit/<ref_id>")
+    def deposit_detail(ref_id):
+        if not g.wallet:
+            return wallet_redirect()
+        row = own_deposit(ref_id)
+        return render_template("deposit_detail.html", row=row, checkout_product=session.get("checkout_product"),
+                               expired=row["web_method"]["kind"] == "crypto" and row["web_pay_before"] <= shop.utcnow().timestamp())
+
+    @app.get("/deposit/<ref_id>/status")
+    def deposit_status(ref_id):
+        if not g.wallet:
+            abort(403)
+        return jsonify(status=own_deposit(ref_id)["status"])
+
+    @app.get("/deposit/<ref_id>/qr")
+    def deposit_qr(ref_id):
+        if not g.wallet:
+            abort(403)
+        method = own_deposit(ref_id)["web_method"]
+        if method["kind"] != "crypto":
+            abort(404)
+        buffer = BytesIO()
+        qrcode.make(method["destination"]).save(buffer, format="PNG")
+        buffer.seek(0)
+        return send_file(buffer, mimetype="image/png")
+
+    @app.post("/deposit/<ref_id>")
+    def check_deposit(ref_id):
+        check_csrf()
+        if not g.wallet:
+            return wallet_redirect()
+        row = own_deposit(ref_id)
+        detail_url = url_for("deposit_detail", ref_id=ref_id)
+        if rate_limit(db, f"shop-check-deposit:{g.wallet['user_id']}", 8):
+            flash("Please wait a minute before checking another transfer.")
+            return redirect(detail_url)
+        try:
+            with work_guard(db, wait=False):
+                if row["status"] == "web_payment_verified":
+                    if not deposits.settle_deposit(db, row, shop.utcnow()):
+                        flash("This deposit is confirmed and waiting to be added to your wallet.")
+                elif row["status"] == "web_payment_open":
+                    reference = request.form.get("reference", "").strip()
+                    if row["web_method"]["kind"] == "crypto":
+                        if not app.config["SHOP_CRYPTO_DEPOSITS"]:
+                            flash("Crypto verification is temporarily unavailable. Keep your transfer reference and try again later.")
+                        elif not deposits.verify_crypto(db, row, reference, find_used_hash=shop._find_used_usdt_tx_hash, now=shop.utcnow()):
+                            flash("This deposit is still processing. Check again in a moment.")
+                    else:
+                        deposits.submit_manual(db, row, reference, shop.utcnow())
+        except deposits.DepositError as error:
+            flash(str(error))
+        except RuntimeError:
+            flash("The shop is busy. You can check this same deposit again in a moment.")
+        return redirect(detail_url)
 
     @app.post("/wallet/link")
     def link_telegram():
@@ -295,22 +437,24 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             return redirect(url_for("wallet"))
         if linked.modified_count:
             flash("Your Telegram wallet is linked.")
-        return redirect(url_for("wallet"))
+        return resume_checkout()
 
     @app.get("/checkout/<product_id>")
     def checkout(product_id):
-        if not g.wallet:
-            return wallet_redirect()
-        if g.wallet.get("api_enabled") is False:
+        if g.wallet and g.wallet.get("api_enabled") is False:
             abort(403)
         found = next((row for row in current_products() if shop.public_api_product_id(row) == product_id), None)
         if found is None:
             abort(404)
-        product = normalize_product(found, shop.user_product_custom_price_map(db, g.wallet["user_id"]))
+        product = normalize_product(found, shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {})
         if product["price"] <= 0:
             abort(404)
-        ticket = quote.dumps({"user": g.wallet["user_id"], "product": product_id,
-                              "price": str(product["price"]), "id": "web-" + secrets.token_hex(16)})
+        ticket = None
+        if g.account:
+            session["checkout_product"] = product_id
+        if g.wallet:
+            ticket = quote.dumps({"user": g.wallet["user_id"], "product": product_id,
+                                  "price": str(product["price"]), "id": "web-" + secrets.token_hex(16)})
         return render_template("checkout.html", product=product, ticket=ticket,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
@@ -347,6 +491,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         result = response.get_json(silent=True) or {}
         order_id = result.get("orderCode")
         if order_id:
+            session.pop("checkout_product", None)
             return redirect(url_for("order_detail", order_id=order_id))
         flash(result.get("message") or "Purchase could not be confirmed. Check your orders before retrying.")
         return redirect(url_for("checkout", product_id=product_id) if response.status_code in {400, 404, 409} else url_for("orders"))

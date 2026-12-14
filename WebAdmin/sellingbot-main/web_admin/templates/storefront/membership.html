@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Telegram membership{% endblock %}
 {% block content %}
-<section class="wrap narrow"><article class="card">
+<section class="wrap narrow page-space"><article class="card">
   <h1>{{ 'Couldn’t check membership' if unavailable else 'Join on Telegram' }}</h1>
   {% if unavailable %}<p>Try again in a moment.</p>{% else %}
     <p>Join the shop’s required Telegram communities before paying.</p>

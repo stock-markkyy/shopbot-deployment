@@ -34,6 +34,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
+from web_admin import storefront_payments as website_deposits
 from utils.premium_emojis import DEFAULTS as EMOJI_DEFAULTS, EMOJI_CHOICES, mapping as premium_mapping, form_settings as premium_form_settings, transform_payload, emoji_rejected, plain_product_payload, multipart_data, file_positions, rewind_files
 from bson import ObjectId
 from dotenv import load_dotenv
@@ -2628,7 +2629,24 @@ def register_routes(app: Flask) -> None:
     @login_required
     def payment_settings_form():
         settings = get_payment_settings(app.db)
-        return render_template("payment_settings.html", settings=settings)
+        return render_template("payment_settings.html", settings=settings,
+                               website_methods=get_setting(app.db, website_deposits.METHODS_KEY, []))
+
+    @app.post("/payment-settings/website")
+    @login_required
+    @csrf_required
+    def website_payment_settings_submit():
+        try:
+            methods = website_deposits.parse_manual_methods(request.form)
+        except website_deposits.DepositError as error:
+            flash(str(error), "error")
+            fields = ("id", "label", "unit", "rate", "instructions")
+            rows = [dict(zip(fields, values)) for values in zip(*(request.form.getlist(f"web_method_{key}[]") for key in fields))]
+            return render_template("payment_settings.html", settings=get_payment_settings(app.db), website_methods=rows), 400
+        set_setting(app.db, website_deposits.METHODS_KEY, methods)
+        log_admin_action(app.db, "website_payment_methods_updated", f"{len(methods)} manual methods")
+        flash("Website payment methods saved.", "success")
+        return redirect(url_for("payment_settings_form", _anchor="website-payments"))
 
     @app.post("/payment-settings")
     @login_required
@@ -2698,7 +2716,8 @@ def register_routes(app: Flask) -> None:
         if errors:
             for error in errors:
                 flash(error, "error")
-            return render_template("payment_settings.html", settings=settings), 400
+            return render_template("payment_settings.html", settings=settings,
+                                   website_methods=get_setting(app.db, website_deposits.METHODS_KEY, [])), 400
         set_payment_settings(app.db, settings)
         flash("Payment settings saved. The bot will use these website settings for new payment instructions.", "success")
         return redirect(url_for("payment_settings_form"))
@@ -5730,7 +5749,8 @@ def register_routes(app: Flask) -> None:
         if status not in allowed_filters:
             status = "needs_review"
         if status == "needs_review":
-            query = {"status": {"$in": ["upi_submitted", "binance_submitted", "usdt_manual_submitted"]}}
+            query = {"status": {"$in": ["upi_submitted", "binance_submitted", "usdt_manual_submitted",
+                                         website_deposits.REVIEW, "web_payment_verified"]}}
         elif status == "approved":
             query = {
                 "status": {"$in": ["approved", "confirmed", "completed"]},
@@ -5913,6 +5933,22 @@ def register_routes(app: Flask) -> None:
             return redirect(url_for("payments"))
         if action not in {"approve", "reject"}:
             abort(404)
+        if pending.get("web_deposit"):
+            try:
+                reviewed = website_deposits.review_deposit(app.db, pending, approve=action == "approve",
+                                                           reviewer=current_admin_username(), now=utcnow())
+            except website_deposits.DepositError as error:
+                flash(str(error), "error")
+                return redirect(url_for("payments"))
+            except RuntimeError:
+                flash("The wallet is busy. Retry this deposit from Payment Reviews.", "error")
+                return redirect(url_for("payments"))
+            if reviewed:
+                log_admin_action(app.db, "website_deposit_" + action, ref_id)
+                flash(f"Website deposit {ref_id} {'credited' if action == 'approve' else 'rejected'}.", "success")
+            else:
+                flash("This deposit needs no review or its credit is still pending.", "info")
+            return redirect(url_for("payments"))
         current_status = pending.get("status")
         valid_statuses = {"upi_submitted", "binance_submitted", "usdt_manual_submitted"}
         if current_status not in valid_statuses:
@@ -9368,7 +9404,8 @@ def expire_single_pending_order(db, order_id: str, force: bool = False) -> tuple
 
 def count_pending_payment_reviews(db) -> int:
     return db.pending_payments.count_documents({
-        "status": {"$in": ["upi_submitted", "binance_submitted", "usdt_manual_submitted"]}
+        "status": {"$in": ["upi_submitted", "binance_submitted", "usdt_manual_submitted",
+                            website_deposits.REVIEW, "web_payment_verified"]}
     })
 
 
@@ -9400,6 +9437,7 @@ def manual_review_query() -> list[dict]:
         {"binance_screenshot_file_id": not_empty},
         {"usdt_txn_hash": not_empty},
         {"usdt_screenshot_file_id": not_empty},
+        {"web_deposit": True},
     ]
 
 

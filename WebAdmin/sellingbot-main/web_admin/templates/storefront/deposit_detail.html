@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Deposit {{ row.ref_id }}{% endblock %}
+{% block content %}
+<section class="wrap page-space">
+  <a class="back" href="{{ url_for('wallet') }}">← Wallet</a>
+  {% set method = row.web_method %}
+  {% set status = row.status %}
+  <div class="page-heading"><h1>{{ 'Deposit credited' if status == 'completed' else 'Your deposit' }}</h1><p>{{ row.ref_id }}</p></div>
+  <div class="split-view">
+    <article class="card payment-card">
+      {% if status == 'web_payment_open' %}
+        <div class="detail-heading"><h2>{{ method.label }}</h2><span class="status {{ 'rejected' if expired else status }}">{{ 'Payment window ended' if expired else 'Awaiting transfer' }}</span></div>
+        {% if method.kind == 'crypto' and expired %}
+          <p class="message">The payment window ended. If you sent the transfer before it ended, you can still check the transaction below.</p>
+        {% else %}
+          {% if method.kind == 'crypto' %}
+            <p>Send the exact amount in USDT on <strong>{{ method.network_label }}</strong>. The extra decimal digits identify this deposit.</p>
+          {% else %}
+            <p class="payment-instructions">{{ method.instructions }}</p>
+          {% endif %}
+          <div class="copy-value"><div><small>Send exactly</small><strong>{{ row.web_pay_amount }} {{ method.unit }}</strong></div><button type="button" class="button secondary" data-copy-value="{{ row.web_pay_amount }}">Copy amount</button></div>
+          {% if method.destination %}
+            <div class="copy-value"><div><small>{{ 'Receiving address' if method.kind == 'crypto' else 'Pay ID' }}</small><code>{{ method.destination }}</code></div><button type="button" class="button secondary" data-copy-value="{{ method.destination }}">Copy</button></div>
+          {% endif %}
+          {% if method.kind == 'crypto' %}
+            <div class="qr-area"><img src="{{ url_for('deposit_qr', ref_id=row.ref_id) }}" width="124" height="124" alt="QR code for the receiving address"><div><strong>Scan the receiving address</strong><p>Select {{ method.network_label }} and enter the amount shown above.</p><p data-expiry="{{ row.web_pay_before }}" aria-live="off"></p></div></div>
+          {% endif %}
+        {% endif %}
+        <form class="fields transfer-form" method="post" action="{{ url_for('check_deposit', ref_id=row.ref_id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <label for="reference">{{ 'Transaction hash' if method.kind == 'crypto' else 'Transaction reference' }}</label>
+          <input id="reference" name="reference" value="{{ row.web_last_hash|default('') }}" placeholder="{{ '0x…' if method.kind == 'crypto' else 'Reference from your payment receipt' }}" maxlength="128" autocomplete="off" spellcheck="false" required>
+          <button class="button primary" type="submit">{{ 'Check transfer' if method.kind == 'crypto' else 'Submit for review' }} <span aria-hidden="true" class="arrow"></span></button>
+        </form>
+      {% elif status == 'web_payment_submitted' %}
+        <div class="detail-heading"><h2>{{ method.label }}</h2><span class="status {{ status }}">In review</span></div>
+        <p>Your payment reference is with the shop for verification.</p>
+        <dl class="summary"><div><dt>Transaction reference</dt><dd>{{ row.web_reference }}</dd></div></dl>
+        <div data-deposit-watch="{{ url_for('deposit_status', ref_id=row.ref_id) }}" data-current-status="{{ status }}"></div>
+      {% elif status == 'web_payment_verified' %}
+        <h2>Transfer confirmed</h2><p>Your wallet credit is processing.</p>
+        <form class="fields" method="post" action="{{ url_for('check_deposit', ref_id=row.ref_id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="button primary" type="submit">Refresh balance</button>
+        </form>
+      {% elif status == 'completed' %}
+        <h2>Funds added to your wallet</h2><p>You can spend this balance on the website or in Telegram.</p>
+        <a class="button primary" href="{{ url_for('checkout', product_id=checkout_product) if checkout_product else url_for('index') + '#catalogue' }}">{{ 'Return to checkout' if checkout_product else 'Browse products' }} <span aria-hidden="true" class="arrow"></span></a>
+      {% else %}
+        <h2>Payment wasn’t approved</h2><p>Contact the shop with your deposit reference if you need help.</p>
+      {% endif %}
+    </article>
+    <aside class="card order-summary">
+      <h2>Deposit summary</h2>
+      <dl class="summary"><div><dt>Wallet credit</dt><dd>{{ money(row.load_amount) }} USDT</dd></div><div><dt>Payment method</dt><dd>{{ method.label }}</dd></div><div><dt>Amount to send</dt><dd>{{ row.web_pay_amount }} {{ method.unit }}</dd></div></dl>
+      {% if bot_url %}<a class="text-link topup-link" href="{{ bot_url }}" rel="noopener noreferrer">Get help in Telegram <span aria-hidden="true" class="arrow up"></span></a>{% endif %}
+    </aside>
+  </div>
+</section>
+{% endblock %}

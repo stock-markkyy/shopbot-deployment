@@ -21,8 +21,18 @@ For customer sign-ins, use [Resend’s domain setup](https://resend.com/docs/das
 
 If you already use SMTP on a supported plan, you can instead set `STOREFRONT_SMTP_HOST`, `STOREFRONT_SMTP_PORT` (`587` for STARTTLS or `465` for SMTP over TLS), `STOREFRONT_SMTP_USER`, `STOREFRONT_SMTP_PASSWORD`, and `STOREFRONT_FROM_EMAIL`. When a Resend key is configured, the storefront sends via Resend.
 
-After Railway redeploys, open the shop and request an email code. Link a Telegram wallet that already exists in the bot. Customers top up in Telegram and spend the same USDT balance on the website. Existing shop membership requirements apply at checkout. The catalogue uses enabled products with API access and USDT prices, including products linked to vendors.
+After Railway redeploys, open the shop and request an email code. Link a Telegram wallet that already exists in the bot. Customers can top up on the website or in Telegram and spend the same USDT balance. Existing shop membership requirements apply at checkout. The catalogue uses enabled products with API access and USDT prices, including products linked to vendors.
 
 Check a small test order after verifying the displayed balance and price. Delivered items appear in **Orders**. Keep Railway variables with passwords and login secrets private.
 
 If sign-in says it is unavailable, open the latest WebAdmin deployment's **Deploy Logs** and search for `Storefront email setup`. The line lists variable names and their status, with no secret values. For Resend, the secret key, Resend key, and sender should say `set`. The SMTP host can say `missing` when you use Resend.
+
+## Website deposits
+
+After applying the storefront update, use **WebAdmin → Payment Settings** to enable USDT (BEP20), USDT (Polygon), or Binance Pay. The website uses the saved receiving details for those methods. Customers open **Wallet → Add funds** after linking their wallet.
+
+- For on-chain USDT, the site shows the recipient address, a QR code for that address, and the exact amount to send. Customers paste the transaction hash. The site verifies the transfer on the selected network and credits the requested amount to the shared USDT wallet.
+- Binance Pay and additional website methods use manual review. Set up additional methods in **Payment Settings → Website payment methods**. Enter the customer-facing instructions and the number of units of that currency paid per USDT credited. Existing deposit references retain the instructions and rate they were created with.
+- For manual payments, verify the actual recipient, amount, and transaction reference against the provider account before approving the deposit in **Payment Reviews**.
+
+In a staging environment or with your own test account, check that Wallet shows the correct method and recipient, verify a small transfer on each network you plan to enable, and confirm the credit appears once in both the site and Telegram.

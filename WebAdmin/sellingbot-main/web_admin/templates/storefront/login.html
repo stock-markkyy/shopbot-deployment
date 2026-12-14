@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Email sign-in{% endblock %}
 {% block content %}
-<section class="wrap narrow">
-  <article class="card">
-    <span class="brand-icon large" aria-hidden="true">✦</span>
+<section class="wrap page-space">
+  <article class="card narrow sign-in">
+    <span class="brand-icon large" aria-hidden="true">S<span></span></span>
     <h1>Sign in</h1>
     {% if ready %}
       {% if has_challenge %}
@@ -12,7 +12,7 @@
           <input type="hidden" name="csrf" value="{{ csrf_token }}">
           <label for="code">Sign-in code</label>
           <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
-          <button class="button primary" type="submit">Verify code</button>
+          <button class="button primary wide" type="submit">Verify code</button>
         </form>
         <details><summary>Send a new code</summary>
       {% else %}
@@ -22,7 +22,7 @@
         <input type="hidden" name="csrf" value="{{ csrf_token }}">
         <label for="email">Email address</label>
         <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
-        <button class="button primary" type="submit">Email me a code</button>
+        <button class="button primary wide" type="submit">Email me a code</button>
       </form>
       {% if has_challenge %}</details>{% endif %}
     {% else %}

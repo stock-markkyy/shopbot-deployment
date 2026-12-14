@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Order {{ order.order_id }}{% endblock %}
 {% block content %}
-<section class="wrap narrow">
+<section class="wrap narrow page-space">
   <a class="back" href="{{ url_for('orders') }}">← Your orders</a>
   <article class="card">
-    <span class="status">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
+    <span class="status {{ order.status }}">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
     <h1>{{ order.product_name }}</h1>
     <dl class="summary">
       <div><dt>Order reference</dt><dd>{{ order.order_id }}</dd></div>

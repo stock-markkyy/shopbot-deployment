@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Add funds{% endblock %}
+{% block content %}
+<section class="wrap page-space">
+  <a class="back" href="{{ url_for('wallet') }}">← Wallet</a>
+  <div class="page-heading"><h1>Add funds</h1><p>Choose how to top up your shared USDT wallet.</p></div>
+  {% if methods %}
+  <form class="split-view deposit-form" method="post" action="{{ url_for('open_deposit') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="form_id" value="{{ form_id }}">
+    <fieldset class="card methods">
+      <legend class="sr-only">Payment method</legend>
+      <h2>Payment method</h2>
+      {% for method in methods %}
+        <label class="method-option">
+          <input type="radio" name="method" value="{{ method.id }}" {% if loop.first %}checked{% endif %} required>
+          <span class="method-mark" aria-hidden="true">{{ '₮' if method.kind == 'crypto' else method.label[:1]|upper }}</span>
+          <span><strong>{{ method.label }}</strong><small>{{ 'On-chain verification' if method.kind == 'crypto' else 'Manual verification · ' + method.unit }}</small></span>
+        </label>
+      {% endfor %}
+    </fieldset>
+    <div class="card order-summary">
+      <h2>Deposit amount</h2>
+      <div class="fields">
+        <label for="amount">Amount to add</label>
+        <div class="amount-field"><input id="amount" name="amount" type="number" inputmode="decimal" min="{{ minimum }}" step="0.01" placeholder="{{ minimum }}" required><span>USDT</span></div>
+        <p class="field-help">Minimum {{ minimum }} USDT</p>
+        <div class="quick-amounts" aria-label="Suggested amounts">
+          {% for value in [5, 10, 25, 50] if value >= minimum %}<button type="button" data-amount="{{ value }}">{{ value }} USDT</button>{% endfor %}
+        </div>
+        <button class="button primary wide" type="submit">Continue to payment <span aria-hidden="true" class="arrow"></span></button>
+      </div>
+    </div>
+  </form>
+  {% else %}
+  <article class="card empty-small"><h2>No website payment methods available</h2><p>Check back later for deposit options.</p>{% if bot_url %}<a class="button secondary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot <span aria-hidden="true" class="arrow up"></span></a>{% endif %}</article>
+  {% endif %}
+</section>
+{% endblock %}

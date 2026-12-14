@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Orders{% endblock %}
 {% block content %}
-<section class="wrap order-area">
-  <h1>Your orders</h1>
+<section class="wrap page-space order-area">
+  <div class="page-heading"><h1>Your orders</h1><p>Track purchases and open your delivered items.</p></div>
   {% if orders %}
   <ul class="order-list">
     {% for order in orders %}
     <li>
       <div><strong>{{ order.product_name }}</strong><small>#{{ order.order_id }} · {{ order.quantity }} item{% if order.quantity != 1 %}s{% endif %}</small></div>
-      <span class="status">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
+      <span class="status {{ order.status }}">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
       <a href="{{ url_for('order_detail', order_id=order.order_id) }}">View order ↗</a>
     </li>
     {% endfor %}
