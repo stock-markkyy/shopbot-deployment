@@ -23,7 +23,7 @@ TELEGRAM_ISSUER = "https://oauth.telegram.org"
 RESEND_EMAIL_API = "https://api.resend.com/emails"
 EMAIL_RE = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 CODE_RE = re.compile(r"[0-9]{6}")
-PASSWORD_MIN_LENGTH = 15
+PASSWORD_MIN_LENGTH = 6
 PASSWORD_MAX_LENGTH = 128
 PASSWORD_METHOD = "scrypt:32768:8:3"
 # Run the same check for unknown addresses or email-code-only accounts.
