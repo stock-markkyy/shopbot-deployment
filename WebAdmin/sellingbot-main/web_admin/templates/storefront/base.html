@@ -1,4 +1,8 @@
 {% import "elements.html" as ui with context %}
+{% set account_section = account and request.endpoint in [
+  'dashboard', 'wallet', 'deposit', 'deposit_detail', 'orders', 'order_detail', 'profile', 'help_center'
+] %}
+{% set payment_screen = request.endpoint in ['checkout', 'pay', 'deposit', 'deposit_detail', 'guest_order'] %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -7,15 +11,16 @@
   <meta name="theme-color" content="#ffffff">
   <title>{% block title %}Digital storefront{% endblock %} · {{ shop_name }}</title>
   <script src="{{ url_for('static', filename='theme.js', v='2') }}"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='13') }}">
-  <script src="{{ url_for('static', filename='shop.js', v='5') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='15') }}">
+  <script src="{{ url_for('static', filename='shop.js', v='7') }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site-header">
+<header class="site-header{% if account_section %} account-header{% endif %}">
   {% set guest_screen = request.endpoint in ['guest_order', 'guest_lookup'] %}
   <div class="wrap header-inner">
     <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
+    {% if not account_section %}
     <nav class="site-nav" aria-label="Main navigation">
       <a href="{{ url_for('catalogue') }}" {% if request.endpoint in ['index','catalogue','product_detail','checkout'] %}aria-current="page"{% endif %}>Shop</a>
       {% if not guest_screen %}<a href="{{ url_for('wallet') }}" {% if request.endpoint in ['wallet','deposit','deposit_detail'] %}aria-current="page"{% endif %}>Wallet</a>
@@ -23,8 +28,15 @@
       {% if guest_screen %}<a href="{{ url_for('guest_lookup') }}" aria-current="page">Find order</a>{% endif %}
       <a href="{{ url_for('help_center') }}" {% if request.endpoint == 'help_center' %}aria-current="page"{% endif %}>Help</a>
     </nav>
+    {% endif %}
     <div class="nav-actions">
       <a class="header-search" href="{{ url_for('catalogue', _anchor='catalogue-search') }}" aria-label="Search products"><span class="search-mark" aria-hidden="true"></span></a>
+      {% if not guest_screen %}
+        <a class="header-cart" href="{{ url_for('cart') }}" aria-label="Cart ({{ cart_count }} {{ 'product' if cart_count == 1 else 'products' }})"{% if request.endpoint == 'cart' %} aria-current="page"{% endif %}>
+          <span class="cart-symbol" aria-hidden="true"></span>
+          {% if cart_count %}<span class="cart-count" aria-hidden="true">{{ cart_count }}</span>{% endif %}
+        </a>
+      {% endif %}
       {% if not account or guest_screen %}
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false" hidden>
           <span class="theme-moon" aria-hidden="true"></span><span class="theme-sun" aria-hidden="true"></span>
@@ -41,12 +53,18 @@
     </div>
   </div>
 </header>
+{% if account_section %}
+<div class="account-layout" data-account-layout>
+  {% include "account_sidebar.html" %}
+{% endif %}
 <main id="main" class="{% block main_class %}{% endblock %}">
   {% with messages = get_flashed_messages() %}
     {% if messages %}<div class="wrap notices" role="status">{% for message in messages %}<p class="notice">{{ message }}</p>{% endfor %}</div>{% endif %}
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
+{% if account_section %}</div>{% endif %}
+{% if payment_screen %}{% include "support_button.html" %}{% endif %}
 <footer class="site-footer">
   <div class="wrap footer-main">
     <div>
@@ -57,11 +75,7 @@
     <nav aria-label="Support links"><h2>Support</h2><a href="{{ url_for('help_center') }}">Help centre</a>{% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Telegram bot {{ ui.arrow('up') }}</a>{% endif %}</nav>
   </div>
 </footer>
-{% if request.endpoint != 'help_center' %}
-<a class="button primary floating-support" href="{{ url_for('help_center', _anchor='support-contact') }}" target="_blank" rel="noopener noreferrer" aria-label="Support (opens in a new tab)">
-  <span class="support-bubble" aria-hidden="true"></span>Support
-</a>
-{% endif %}
+{% if not payment_screen and request.endpoint != 'help_center' %}{% include "support_button.html" %}{% endif %}
 <p class="sr-only" aria-live="polite" id="shop-feedback"></p>
 </body>
 </html>

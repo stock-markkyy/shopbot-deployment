@@ -1,0 +1,53 @@
+{% macro navigation() %}
+  {% set active = request.endpoint %}
+  {% set wallet_pages = ['wallet', 'deposit', 'deposit_detail'] %}
+  <nav class="account-side-links" aria-label="Account navigation">
+    <a class="account-side-link" href="{{ url_for('dashboard') }}"{% if active == 'dashboard' %} aria-current="page"{% endif %}>
+      {{ ui.glyph('productivity') }}<span>Overview</span>
+    </a>
+    <a class="account-side-link" href="{{ url_for('catalogue') }}">
+      {{ ui.glyph() }}<span>Browse products</span>
+    </a>
+    <details class="account-wallet-links" open>
+      <summary class="account-side-link{% if active in wallet_pages %} account-side-active{% endif %}">
+        {{ ui.glyph('wallet') }}<span>Wallet</span><span class="account-caret" aria-hidden="true"></span>
+      </summary>
+      <div class="account-side-children">
+        <a href="{{ url_for('wallet') }}"{% if active in ['wallet', 'deposit_detail'] %} aria-current="page"{% endif %}>Balance &amp; activity</a>
+        {% if wallet %}
+          <a href="{{ url_for('deposit') }}"{% if active == 'deposit' %} aria-current="page"{% endif %}>Add funds</a>
+          <a href="{{ url_for('wallet', _anchor='transactions') }}">Transactions</a>
+        {% endif %}
+      </div>
+    </details>
+    <a class="account-side-link" href="{{ url_for('orders') }}"{% if active in ['orders', 'order_detail'] %} aria-current="page"{% endif %}>
+      {{ ui.glyph('orders') }}<span>Orders</span>
+    </a>
+    <a class="account-side-link account-side-help" href="{{ url_for('help_center') }}"{% if active == 'help_center' %} aria-current="page"{% endif %}>
+      <span class="account-side-glyph" aria-hidden="true">?</span><span>Support</span>
+    </a>
+  </nav>
+{% endmacro %}
+
+<div class="account-mobile-bar">
+  <button class="button secondary account-drawer-trigger" type="button" data-account-drawer-open aria-haspopup="dialog"
+          aria-controls="account-drawer" aria-expanded="false" hidden>
+    <span class="account-drawer-icon" aria-hidden="true"></span> Account menu
+  </button>
+</div>
+
+<aside class="account-sidebar" aria-label="Account sidebar">
+  <div class="account-sidebar-inner">
+    {{ navigation() }}
+  </div>
+</aside>
+
+<dialog id="account-drawer" class="account-drawer" aria-labelledby="account-drawer-heading">
+  <div class="account-drawer-inner">
+    <div class="account-drawer-head">
+      <h2 id="account-drawer-heading">Account menu</h2>
+      <button class="button secondary" type="button" data-account-drawer-close autofocus>Close</button>
+    </div>
+    {{ navigation() }}
+  </div>
+</dialog>

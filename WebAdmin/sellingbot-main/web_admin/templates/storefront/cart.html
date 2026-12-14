@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Shopping cart{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <header class="overview-heading">
+    <div><h1>Shopping cart</h1>{% if cart_items %}<p>Review each product and check it out separately.</p>{% endif %}</div>
+    <a class="button secondary" href="{{ url_for('catalogue') }}">Continue shopping {{ ui.arrow() }}</a>
+  </header>
+  {% if maintenance %}<p class="notice">Checkout is temporarily paused.</p>{% endif %}
+  {% if cart_items %}
+    <div class="cart-list">
+      {% for item in cart_items %}
+        {% set product = item.product %}
+        <article class="card cart-row">
+          <div class="cart-item">
+            {% if product %}
+              {% if product.image_url %}
+                <img class="cart-image" src="{{ product.image_url }}" width="58" height="50" alt="" loading="lazy">
+              {% else %}{{ ui.glyph(product.kind) }}{% endif %}
+              <div>
+                <h2><a href="{{ url_for('product_detail', product_id=product.id) }}">{{ product.name }}</a></h2>
+                <p>{% if product.term %}{{ product.term }} · {% endif %}{{ money(product.price) }} USDT each</p>
+              </div>
+            {% else %}
+              {{ ui.glyph() }}
+              <div><h2>Unavailable product</h2><p>This listing is no longer available.</p></div>
+            {% endif %}
+          </div>
+          <form class="cart-item-form" method="post" action="{{ url_for('update_cart', product_id=item.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            {% if product and product.available %}
+              <label class="sr-only" for="cart-quantity-{{ loop.index }}">Quantity for {{ product.name }}</label>
+              <input id="cart-quantity-{{ loop.index }}" name="quantity" type="number" inputmode="numeric" min="{{ product.min }}" max="{{ [product.stock, product.max]|min }}" value="{{ item.quantity }}" required>
+              <button class="button secondary" name="action" value="update" type="submit">Update</button>
+            {% endif %}
+            <button class="text-link" name="action" value="remove" type="submit" formnovalidate>Remove</button>
+          </form>
+          <div class="cart-item-action">
+            {% if item.available %}
+              <strong>{{ money(product.price * item.quantity) }} <small>USDT</small></strong>
+              {% if not maintenance %}<a class="button primary" href="{{ url_for('checkout', product_id=item.id) }}">Checkout {{ ui.arrow() }}</a>{% endif %}
+            {% elif product and product.available %}
+              <span class="state attention">Update quantity</span>
+            {% else %}
+              <span class="state negative">Unavailable</span>
+            {% endif %}
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <section class="empty">
+      {{ ui.glyph('general', 'large') }}<h2>Your cart is empty</h2>
+      <p>Save a product here when you’re ready to review it.</p>
+      <a class="button primary" href="{{ url_for('catalogue') }}">Browse products {{ ui.arrow() }}</a>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

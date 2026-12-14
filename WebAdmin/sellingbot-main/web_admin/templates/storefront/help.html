@@ -5,7 +5,13 @@
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Home</a><span aria-current="page">Help Centre</span></nav>
   <header class="page-heading"{% if not support and not bot_url %} id="support-contact"{% endif %}><h1>Help Centre</h1><p>Find help signing in, topping up your wallet, or opening a delivery.</p></header>
   <div class="detail-grid">
-    <section class="faq-list">
+    <section class="faq-list" data-help-topics>
+      <div class="help-search-field" data-help-controls hidden>
+        <label for="help-search">Search help</label>
+        <input id="help-search" class="help-search" type="search" placeholder="Try payment, password, or delivery" data-help-search>
+      </div>
+      <p class="notice" data-help-empty hidden role="status">No matching answers. Try another word or contact support.</p>
+      <details class="card" id="checkout"><summary>What payment methods can I use at checkout?</summary><p>Choose wallet payment if your linked Telegram wallet has enough funds. Direct payment shows the payment methods configured for your order and sends a private order link to your email.</p><a class="text-link" href="{{ url_for('cart') }}">Open cart {{ ui.arrow() }}</a></details>
       <details class="card" id="signin"><summary>I didn’t receive a sign-in code</summary><p>Check your spam folder and confirm the email address. If the code expired, request another one from the email code page.</p><a class="text-link" href="{{ url_for('email_signin') }}">Sign in with a code {{ ui.arrow() }}</a></details>
       <details class="card" id="password"><summary>How do I set or reset my password?</summary><p>Enter your account email on the reset page. Verify the code from your inbox, then choose a password.</p><a class="text-link" href="{{ url_for('reset_password') }}">Reset password {{ ui.arrow() }}</a></details>
       <details class="card" id="wallet"><summary>How do I add funds?</summary><p>Link your existing Telegram shop wallet, then choose Wallet → Add funds. Available methods and their instructions appear before you transfer.</p><a class="text-link" href="{{ url_for('wallet') }}">Open Wallet {{ ui.arrow() }}</a></details>

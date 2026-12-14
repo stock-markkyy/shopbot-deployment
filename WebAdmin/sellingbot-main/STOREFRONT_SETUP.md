@@ -59,4 +59,10 @@ The floating **Support** button opens the Help Centre in a new tab. To show Tele
 
 ## Customer account overview
 
-After sign-in, customers open the account overview for their wallet balance, recent orders, deposits, and profile. The header’s **Account** menu provides the overview, profile, appearance settings, and sign-out. A sign-in started from a product checkout returns a customer with a linked wallet to that checkout.
+After sign-in, customers open the account overview for their wallet balance, recent orders, deposits, and profile. The customer sidebar links to the overview, wallet, orders, and support. On smaller screens, open it with **Account menu** below the header. Use the top-right **Account → Profile** link to view account details and change a password. A sign-in started from a product checkout returns a customer with a linked wallet to that checkout.
+
+## Shopping and account tools
+
+Add products from their listing pages and adjust quantities in the browser’s cart. Each product checks out separately using the existing wallet or direct payment flow. Checkout rechecks current stock and pricing. The cart carries through sign-in on the same browser.
+
+Search past orders by product or reference and filter by status under **Orders**. **Wallet → Transactions** shows recorded USDT credits and debits. **Account → Profile** lets customers update their display name. Customers can search the Help Centre for answers about checkout, wallet deposits, delivery, and account access.

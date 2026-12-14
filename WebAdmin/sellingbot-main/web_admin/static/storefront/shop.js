@@ -56,15 +56,71 @@ for (const checkout of document.querySelectorAll('[data-unit-price]')) {
     if (warning) warning.hidden = !short;
   }
 
+  function changeQuantity() {
+    updateQuantity();
+    if (!quantity.checkValidity()) return;
+    const payment = checkout.closest('[data-checkout-methods]');
+    if (!payment) return;
+    for (const form of payment.querySelectorAll('[data-unit-price]')) {
+      if (form === checkout) continue;
+      form.elements.quantity.value = quantity.value;
+      form.dispatchEvent(new Event('reprice'));
+    }
+  }
+
   for (const control of checkout.querySelectorAll('[data-step]')) {
     control.addEventListener('click', () => {
       if (control.dataset.step === '1') quantity.stepUp();
       else quantity.stepDown();
-      updateQuantity();
+      changeQuantity();
     });
   }
-  quantity.addEventListener('input', updateQuantity);
+  quantity.addEventListener('input', changeQuantity);
+  checkout.addEventListener('reprice', updateQuantity);
   updateQuantity();
+}
+
+const paymentOptions = document.querySelector('[data-checkout-methods]');
+if (paymentOptions) {
+  const choices = paymentOptions.querySelector('[data-checkout-choices]');
+  if (choices) {
+    const buttons = choices.querySelectorAll('[data-checkout-method]');
+    const panels = paymentOptions.querySelectorAll('[data-checkout-panel]');
+    function choosePayment(method) {
+      for (const button of buttons) {
+        button.setAttribute('aria-pressed', String(button.dataset.checkoutMethod === method));
+      }
+      for (const panel of panels) {
+        panel.hidden = panel.dataset.checkoutPanel !== method;
+      }
+    }
+    choices.hidden = false;
+    choosePayment(paymentOptions.dataset.initialMethod);
+    choices.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-checkout-method]');
+      if (button) choosePayment(button.dataset.checkoutMethod);
+    });
+  }
+}
+
+const helpTopics = document.querySelector('[data-help-topics]');
+if (helpTopics) {
+  const search = helpTopics.querySelector('[data-help-search]');
+  const requestedTopic = document.getElementById(window.location.hash.slice(1));
+  if (requestedTopic?.matches('details') && helpTopics.contains(requestedTopic)) requestedTopic.open = true;
+  helpTopics.querySelector('[data-help-controls]').hidden = false;
+  const topics = helpTopics.querySelectorAll('details');
+  const empty = helpTopics.querySelector('[data-help-empty]');
+  search.addEventListener('input', () => {
+    const words = search.value.toLowerCase().trim().split(/\s+/);
+    let found = false;
+    for (const topic of topics) {
+      const content = topic.textContent.toLowerCase();
+      topic.hidden = !words.every(word => content.includes(word));
+      if (!topic.hidden) found = true;
+    }
+    empty.hidden = found;
+  });
 }
 
 const catalogue = document.querySelector('[data-catalogue]');
@@ -207,3 +263,29 @@ window.addEventListener('pageshow', () => {
   }
   pendingForm = pendingButton = null;
 });
+
+const accountLayout = document.querySelector('[data-account-layout]');
+if (accountLayout) {
+  const drawer = accountLayout.querySelector('#account-drawer');
+  const openDrawer = accountLayout.querySelector('[data-account-drawer-open]');
+  const closeDrawer = accountLayout.querySelector('[data-account-drawer-close]');
+
+  if (typeof drawer.showModal === 'function') {
+    accountLayout.classList.add('drawer-ready');
+    openDrawer.hidden = false;
+    openDrawer.addEventListener('click', () => {
+      drawer.showModal();
+      openDrawer.setAttribute('aria-expanded', 'true');
+    });
+    closeDrawer.addEventListener('click', () => drawer.close());
+    drawer.addEventListener('click', (event) => {
+      if (event.target === drawer) drawer.close();
+    });
+    drawer.addEventListener('close', () => {
+      openDrawer.setAttribute('aria-expanded', 'false');
+    });
+    window.matchMedia('(max-width: 860px)').addEventListener('change', (event) => {
+      if (!event.matches && drawer.open) drawer.close();
+    });
+  }
+}

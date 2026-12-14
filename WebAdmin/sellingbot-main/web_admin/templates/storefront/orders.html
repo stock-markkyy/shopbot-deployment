@@ -2,10 +2,26 @@
 {% block title %}Orders{% endblock %}
 {% block content %}
 <div class="wrap page">
-  {{ ui.account_nav('orders') }}
   <header class="page-heading"><h1>Your orders</h1><p>Track your purchases and open your digital deliveries.</p></header>
+  <form class="order-filters" action="{{ url_for('orders') }}" method="get">
+    <div><label for="order-search">Search orders</label><input id="order-search" name="q" type="search" maxlength="100" value="{{ q }}" placeholder="Product or order reference"></div>
+    <div><label for="order-status">Status</label><select id="order-status" name="status">
+      {% for key, label in order_filters.items() %}<option value="{{ key }}"{% if status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+    <button type="submit" class="button primary">Filter</button>
+    {% if q or status %}<a class="button secondary" href="{{ url_for('orders') }}">Clear</a>{% endif %}
+  </form>
   {% if orders %}
     {{ ui.order_rows(orders) }}
+    {% if total_pages > 1 %}
+      <nav class="order-pagination" aria-label="Order pages">
+        {% if page > 1 %}<a class="button secondary" href="{{ url_for('orders', q=q, status=status, page=page-1) }}">Previous</a>{% endif %}
+        <span>Page {{ page }} of {{ total_pages }}</span>
+        {% if page < total_pages %}<a class="button secondary" href="{{ url_for('orders', q=q, status=status, page=page+1) }}">Next</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% elif q or status %}
+    <section class="empty"><h2>No matching orders</h2><p>Try a different product, reference, or status.</p><a class="button secondary" href="{{ url_for('orders') }}">Clear filters</a></section>
   {% else %}
     <section class="empty">{{ ui.glyph('orders', 'large') }}<h2>No orders yet</h2><p>Orders will appear here after you place them.</p><a class="button primary" href="{{ url_for('catalogue') }}">Browse products {{ ui.arrow() }}</a></section>
   {% endif %}

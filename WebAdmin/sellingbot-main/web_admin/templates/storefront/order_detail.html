@@ -25,7 +25,10 @@
     <aside class="card sticky-panel">
       <h2>Order summary</h2>
       <dl class="key-values"><div><dt>Order reference</dt><dd class="reference">{{ order.order_id }}</dd></div><div><dt>Placed</dt><dd>{{ display_date(order.created_at) }}</dd></div><div><dt>Quantity</dt><dd>{{ order.quantity }}</dd></div>{% if order.amount_usdt %}<div><dt>Total</dt><dd>{{ money(order.amount_usdt) }} USDT</dd></div>{% elif order.amount_inr %}<div><dt>Total</dt><dd>{{ money(order.amount_inr) }} INR</dd></div>{% endif %}</dl>
-      <a class="text-link" href="{{ url_for('help_center') }}">Get help with an order {{ ui.arrow('up') }}</a>
+      <div class="button-row">
+        <button class="button secondary" type="button" data-copy-value="{{ order.order_id }}">Copy order reference</button>
+        <a class="text-link" href="{{ url_for('help_center', _anchor='support-contact') }}">Contact support {{ ui.arrow('up') }}</a>
+      </div>
     </aside>
   </div>
 </div>

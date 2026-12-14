@@ -10,14 +10,6 @@
   {% set labels = {'web_payment_open':'Awaiting transfer', 'web_payment_submitted':'In review', 'web_payment_verified':'Credit pending', 'completed':'Credited', 'rejected':'Rejected'} %}
   <span class="state {{ 'positive' if status == 'completed' else 'negative' if expired or status == 'rejected' else 'attention' }}"><i></i>{{ 'Payment window ended' if expired and status == 'web_payment_open' else labels.get(status, (status or 'pending')|replace('_',' ')|capitalize) }}</span>
 {%- endmacro %}
-{% macro account_nav(active) -%}
-<nav class="account-nav" aria-label="Account navigation">
-  <a href="{{ url_for('dashboard') }}">Overview</a>
-  <a href="{{ url_for('wallet') }}" {% if active == 'wallet' %}aria-current="page"{% endif %}>Wallet</a>
-  <a href="{{ url_for('orders') }}" {% if active == 'orders' %}aria-current="page"{% endif %}>Orders</a>
-  <a href="{{ url_for('help_center') }}">Help</a>
-</nav>
-{%- endmacro %}
 {% macro product_card(product) -%}
 <article class="product-card {{ 'has-listing-image' if product.image_url else '' }}">
   {% if product.image_url %}
@@ -75,4 +67,14 @@
       </a>
     {% endfor %}
   </div>
+{%- endmacro %}
+
+{% macro checkout_quantity(identifier, product, quantity) -%}
+<label for="{{ identifier }}">Quantity</label>
+<div class="stepper">
+  <button type="button" data-step="-1" aria-label="Decrease quantity">−</button>
+  <input id="{{ identifier }}" name="quantity" type="number" inputmode="numeric" min="{{ product.min }}"
+         max="{{ [product.stock, product.max]|min }}" value="{{ quantity }}" required>
+  <button type="button" data-step="1" aria-label="Increase quantity">+</button>
+</div>
 {%- endmacro %}

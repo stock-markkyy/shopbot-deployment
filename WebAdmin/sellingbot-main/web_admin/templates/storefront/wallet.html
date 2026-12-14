@@ -2,7 +2,6 @@
 {% block title %}Wallet{% endblock %}
 {% block content %}
 <div class="wrap page">
-  {{ ui.account_nav('wallet') }}
   <header class="page-heading"><h1>Your wallet</h1><p>{{ account._id }}</p></header>
   {% if wallet %}
     <div class="wallet-grid">
@@ -27,6 +26,22 @@
       {{ ui.deposit_rows(activity, now_ts) }}
       {% else %}
       <div class="empty compact"><h3>No website deposits yet</h3><p>Deposits you start on the site will appear here.</p><a class="text-link" href="{{ url_for('deposit') }}">Add funds {{ ui.arrow() }}</a></div>
+      {% endif %}
+    </section>
+    <section class="store-section" id="transactions" aria-labelledby="transactions-title">
+      <div class="section-heading"><h2 id="transactions-title">USDT wallet transactions</h2></div>
+      {% if transactions %}
+        <div class="activity-list">
+          {% for transaction in transactions %}
+            <div class="history-row wallet-transaction">
+              <div class="history-title"><strong>{{ transaction.label }}</strong><small>{{ display_date(transaction.created_at) }}</small></div>
+              <strong class="history-amount{% if transaction.credit %} wallet-credit{% endif %}">{{ '+' if transaction.credit else '−' }}{{ money(transaction.amount) }} <small>USDT</small></strong>
+              {% if transaction.balance is not none %}<span class="transaction-balance">Balance {{ money(transaction.balance) }} USDT</span>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty compact"><p>Recorded wallet credits and debits will appear here.</p></div>
       {% endif %}
     </section>
   {% else %}

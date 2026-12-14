@@ -29,7 +29,14 @@
       {% if maintenance %}<p class="notice">Checkout is paused for maintenance.</p>
       {% elif not product.available %}<p class="notice">This plan is currently sold out.</p>
       {% else %}
-        <a class="button primary wide" href="{{ url_for('checkout', product_id=product.id) }}">Continue to checkout {{ ui.arrow() }}</a>
+        <form class="fields cart-add" method="post" action="{{ url_for('update_cart', product_id=product.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="add">
+          <label for="product-quantity">Quantity</label>
+          <input id="product-quantity" name="quantity" type="number" min="{{ product.min }}" max="{{ [product.stock, product.max]|min }}" value="{{ product.min }}" required>
+          <button type="submit" class="button primary wide">Add to cart {{ ui.arrow() }}</button>
+        </form>
+        <a class="button secondary wide" href="{{ url_for('checkout', product_id=product.id) }}">Continue to checkout {{ ui.arrow() }}</a>
       {% endif %}
       <a class="text-link" href="{{ url_for('help_center') }}">Need help? {{ ui.arrow('up') }}</a>
     </aside>

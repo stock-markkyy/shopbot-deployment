@@ -11,61 +11,50 @@
     <a class="button secondary" href="{{ url_for('catalogue') }}">Browse products {{ ui.arrow('up') }}</a>
   </header>
 
-  <div class="overview-grid">
-    {% if wallet %}
-      <section class="balance-card overview-balance" aria-labelledby="balance-title">
+  {% if wallet %}
+    <section class="balance-card overview-balance" aria-labelledby="balance-title">
+      <div class="overview-balance-copy">
         <div class="overview-balance-top">
-          <h2 id="balance-title">Available balance</h2>
           {{ ui.glyph('wallet') }}
+          <h2 id="balance-title">Available balance</h2>
         </div>
         <p class="balance"><strong>{{ money(wallet.wallet_usdt or 0) }}</strong><small>USDT</small></p>
         <p>Shared with your Telegram wallet</p>
-        <div class="button-row">
-          <a class="button light" href="{{ url_for('deposit') }}">Add funds {{ ui.arrow() }}</a>
-          {% if checkout_product %}
-            <a class="button outline-light" href="{{ url_for('checkout', product_id=checkout_product) }}">Return to checkout {{ ui.arrow() }}</a>
-          {% else %}
-            <a class="button outline-light" href="{{ url_for('wallet') }}">Open wallet {{ ui.arrow() }}</a>
-          {% endif %}
-        </div>
-      </section>
-    {% else %}
-      <section class="card overview-connect" aria-labelledby="wallet-title">
-        {{ ui.glyph('wallet') }}
-        {% if account.telegram_user_id %}
-          <h2 id="wallet-title">Wallet unavailable</h2>
-          <p>Open the Telegram shop to check your wallet.</p>
-          {% if bot_url %}<a class="button primary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot {{ ui.arrow('up') }}</a>
-          {% else %}<a class="button secondary" href="{{ url_for('help_center') }}">Get help {{ ui.arrow() }}</a>{% endif %}
-        {% elif ready %}
-          <h2 id="wallet-title">Connect your wallet</h2>
-          <p>Link Telegram to use your shop balance and see your order history here.</p>
-          <form method="post" action="{{ url_for('link_telegram') }}">
-            <input type="hidden" name="csrf" value="{{ csrf_token }}">
-            <button class="button primary" type="submit">Link Telegram wallet {{ ui.arrow() }}</button>
-          </form>
-        {% else %}
-          <h2 id="wallet-title">Wallet linking is unavailable</h2>
-          <p>You can still browse and check out as a guest.</p>
-          <a class="button secondary" href="{{ url_for('help_center') }}">Get help {{ ui.arrow() }}</a>
-        {% endif %}
-        {% if checkout_product %}
-          <a class="text-link overview-return" href="{{ url_for('checkout', product_id=checkout_product) }}">Return to checkout {{ ui.arrow() }}</a>
-        {% endif %}
-      </section>
-    {% endif %}
-
-    <section class="card overview-profile" id="account-profile" aria-labelledby="profile-title" tabindex="-1">
-      <div class="profile-heading">
-        <span class="account-avatar" aria-hidden="true">{{ (account.name or account._id)[0]|upper }}</span>
-        <div><h2 id="profile-title">Profile</h2><p>{{ account._id }}</p></div>
       </div>
-      <dl class="key-values">
-        <div><dt>Telegram wallet</dt><dd>{{ 'Connected' if wallet else 'Unavailable' if account.telegram_user_id else 'Unlinked' }}</dd></div>
-      </dl>
-      <a class="text-link" href="{{ url_for('reset_password') }}">Set or change password {{ ui.arrow() }}</a>
+      <div class="button-row">
+        <a class="button light" href="{{ url_for('deposit') }}">Add funds {{ ui.arrow() }}</a>
+        {% if checkout_product %}
+          <a class="button outline-light" href="{{ url_for('checkout', product_id=checkout_product) }}">Return to checkout {{ ui.arrow() }}</a>
+        {% else %}
+          <a class="button outline-light" href="{{ url_for('wallet') }}">Open wallet {{ ui.arrow() }}</a>
+        {% endif %}
+      </div>
     </section>
-  </div>
+  {% else %}
+    <section class="card overview-connect" aria-labelledby="wallet-title">
+      {{ ui.glyph('wallet') }}
+      {% if account.telegram_user_id %}
+        <h2 id="wallet-title">Wallet unavailable</h2>
+        <p>Open the Telegram shop to check your wallet.</p>
+        {% if bot_url %}<a class="button primary" href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot {{ ui.arrow('up') }}</a>
+        {% else %}<a class="button secondary" href="{{ url_for('help_center') }}">Get help {{ ui.arrow() }}</a>{% endif %}
+      {% elif ready %}
+        <h2 id="wallet-title">Connect your wallet</h2>
+        <p>Link Telegram to use your shop balance and see your order history here.</p>
+        <form method="post" action="{{ url_for('link_telegram') }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="button primary" type="submit">Link Telegram wallet {{ ui.arrow() }}</button>
+        </form>
+      {% else %}
+        <h2 id="wallet-title">Wallet linking is unavailable</h2>
+        <p>You can still browse and check out as a guest.</p>
+        <a class="button secondary" href="{{ url_for('help_center') }}">Get help {{ ui.arrow() }}</a>
+      {% endif %}
+      {% if checkout_product %}
+        <a class="text-link overview-return" href="{{ url_for('checkout', product_id=checkout_product) }}">Return to checkout {{ ui.arrow() }}</a>
+      {% endif %}
+    </section>
+  {% endif %}
 
   {% if wallet %}
     <section class="store-section" aria-labelledby="recent-orders-title">

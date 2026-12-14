@@ -38,6 +38,21 @@ from web_admin.storefront_auth import (
 )
 
 SHOP_PATH = "/shop"
+CART_LIMIT = 12
+ORDER_PAGE_SIZE = 20
+ORDER_FIELDS = {"order_id": 1, "product_name": 1, "created_at": 1, "quantity": 1,
+                "amount_usdt": 1, "status": 1, "delivery_revoked": 1}
+ORDER_FILTERS = {
+    "": "All orders",
+    "open": "In progress",
+    "delivered": "Delivered",
+    "closed": "Closed",
+}
+WALLET_ACTIVITY_LABELS = {
+    "api_purchase": "Purchase", "api_refund": "Purchase reversal",
+    "storefront_topup": "Website deposit", "topup": "Wallet deposit",
+    "wallet_purchase": "Purchase", "wallet_refund": "Refund", "admin_adjustment": "Balance adjustment",
+}
 PRODUCT_KINDS = (
     ("privacy", r"vpns?\b|\bprivacy\b|\bsecurity\b"),
     ("streaming", r"\b(?:streaming|video|music|entertainment|netflix|spotify|youtube|moviebox|prime video)\b"),
@@ -195,7 +210,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         return {"shop_name": presentation().get("name") or app.config["SHOP_NAME"], "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind,
-                "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH}
+                "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH,
+                "cart_count": len(session.get("cart", {}))}
 
     def presentation():
         if "storefront_presentation" not in g:
@@ -319,6 +335,69 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         return render_template("product.html", product=product, related=related[:4],
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
+    def save_cart(lines):
+        if lines:
+            session["cart"] = lines
+        else:
+            session.pop("cart", None)
+
+    def complete_cart_line(product_id, quantity, revision):
+        if not revision:
+            return
+        lines = dict(session.get("cart", {}))
+        line = lines.get(product_id)
+        if not line or line["revision"] != revision:
+            return
+        remaining = line["quantity"] - quantity
+        if remaining > 0:
+            lines[product_id] = {"quantity": remaining, "revision": secrets.token_hex(6)}
+        else:
+            lines.pop(product_id)
+        save_cart(lines)
+
+    @app.get("/cart")
+    def cart():
+        lines = session.get("cart", {})
+        products = {product["id"]: product for product in listed_products()} if lines else {}
+        cart_items = []
+        for product_id, line in lines.items():
+            product = products.get(product_id)
+            quantity = line["quantity"]
+            available = bool(product and product["min"] <= quantity <= min(product["stock"], product["max"]))
+            cart_items.append({"id": product_id, "product": product, "quantity": quantity, "available": available})
+        return render_template("cart.html", cart_items=cart_items,
+                               maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.post("/cart/<product_id>")
+    def update_cart(product_id):
+        check_csrf()
+        if not 1 <= len(product_id) <= 100:
+            abort(404)
+        lines = dict(session.get("cart", {}))
+        action = request.form.get("action")
+        if action == "remove":
+            lines.pop(product_id, None)
+            save_cart(lines)
+            return redirect(url_for("cart"))
+        if action not in {"add", "update"}:
+            abort(400)
+        product = next((item for item in listed_products() if item["id"] == product_id), None)
+        if not product:
+            abort(404)
+        value = request.form.get("quantity", "")
+        quantity = int(value) if re.fullmatch(r"[0-9]{1,5}", value) else 0
+        maximum = min(product["stock"], product["max"])
+        if maximum < product["min"]:
+            flash("This product is currently unavailable.")
+        elif not product["min"] <= quantity <= maximum:
+            flash(f"Choose a quantity between {product['min']} and {maximum}.")
+        elif product_id not in lines and len(lines) >= CART_LIMIT:
+            flash(f"Your cart can hold up to {CART_LIMIT} products.")
+        elif lines.get(product_id, {}).get("quantity") != quantity:
+            lines[product_id] = {"quantity": quantity, "revision": secrets.token_hex(6)}
+            save_cart(lines)
+        return redirect(url_for("cart"))
+
     @app.get("/images/<product_id>/<version>.webp")
     def product_image(product_id, version):
         if not re.fullmatch(r"[a-f0-9]{28}", version):
@@ -363,7 +442,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
                                has_challenge=has_challenge, checkout_product=session.get("checkout_product"))
 
     def renew_session():
-        preserved = {key: session[key] for key in ("checkout_product", "guest_browser", "verified_guest_orders") if key in session}
+        preserved = {key: session[key] for key in ("checkout_product", "guest_browser", "verified_guest_orders", "cart") if key in session}
         session.clear()
         session.update(preserved)
 
@@ -530,12 +609,36 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
              "status": 1, "web_pay_before": 1},
         ).sort("created_at", -1).limit(limit))
 
+    def own_orders():
+        return {"user_id": g.wallet["user_id"], "is_replacement": {"$ne": True}}
+
     def recent_orders(limit):
-        return list(db.orders.find(
-            {"user_id": g.wallet["user_id"], "is_replacement": {"$ne": True}},
-            {"order_id": 1, "product_name": 1, "created_at": 1, "quantity": 1,
-             "amount_usdt": 1, "status": 1, "delivery_revoked": 1},
-        ).sort("created_at", -1).limit(limit))
+        return list(db.orders.find(own_orders(), ORDER_FIELDS).sort([("created_at", -1), ("_id", -1)]).limit(limit))
+
+    def wallet_activity():
+        uid = g.wallet["user_id"]
+        events = {row["_id"]: row for row in db.wallet_ledger.find(
+            {"user_id": uid, "currency": "usdt"},
+            {"created_at": 1, "delta": 1, "after": 1, "source": 1},
+        ).sort([("created_at", -1), ("_id", -1)]).limit(30)}
+        for identifier, event in (g.wallet.get("wallet_outbox") or {}).items():
+            if event.get("currency") == "usdt" and event.get("user_id") == uid:
+                events.setdefault(identifier, event)
+
+        def event_time(event):
+            stamp = event.get("created_at")
+            return stamp.replace(tzinfo=stamp.tzinfo or timezone.utc).timestamp() if isinstance(stamp, datetime) else 0
+
+        latest = sorted(events.values(), key=event_time, reverse=True)[:30]
+        activity = []
+        for row in latest:
+            delta = row.get("delta")
+            if not isinstance(delta, (int, float)) or not Decimal(str(delta)).is_finite():
+                continue
+            label = WALLET_ACTIVITY_LABELS.get(row.get("source"), "Wallet credit" if delta >= 0 else "Wallet debit")
+            activity.append({"label": label, "created_at": row.get("created_at"),
+                             "amount": abs(delta), "credit": delta >= 0, "balance": row.get("after")})
+        return activity
 
     @app.get("/dashboard")
     def dashboard():
@@ -547,12 +650,33 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
                                now_ts=shop.utcnow().timestamp(), ready=telegram_ready(app.config),
                                checkout_product=session.get("checkout_product"))
 
+    @app.route("/profile", methods=["GET", "POST"])
+    def profile():
+        if not g.account:
+            return redirect(url_for("login"))
+        if request.method == "POST":
+            check_csrf()
+            name = " ".join(request.form.get("name", "").split())
+            if not 1 <= len(name) <= 80 or not name.isprintable():
+                flash("Enter a display name between 1 and 80 characters.")
+                return redirect(url_for("profile"))
+            updated = db.storefront_accounts.update_one(
+                {"_id": g.account["_id"], "auth_version": g.account.get("auth_version")},
+                {"$set": {"name": name}},
+            )
+            if not updated.matched_count:
+                return redirect(url_for("login"))
+            flash("Display name updated.")
+            return redirect(url_for("profile"))
+        return render_template("profile.html")
+
     @app.get("/wallet")
     def wallet():
         if not g.account:
             return redirect(url_for("login"))
         return render_template("wallet.html", ready=telegram_ready(app.config),
                                activity=recent_deposits(8) if g.wallet else [],
+                               transactions=wallet_activity() if g.wallet else [],
                                now_ts=shop.utcnow().timestamp(),
                                checkout_product=session.get("checkout_product"))
 
@@ -754,6 +878,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if existing:
             if not guest_owns(existing):
                 abort(403)
+            complete_cart_line(product_id, existing["guest_quantity"], fields.get("cart_revision"))
             return redirect(url_for("guest_order", ref_id=ref))
         email = normalize_email(request.form.get("guest_email", ""))
         quantity_raw = request.form.get("quantity", "")
@@ -814,6 +939,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             flash(str(error))
             return redirect(back)
         send_guest_receipt(row)
+        complete_cart_line(product_id, row["guest_quantity"], fields.get("cart_revision"))
         return redirect(url_for("guest_order", ref_id=ref))
 
     @app.route("/guest/orders", methods=["GET", "POST"])
@@ -948,11 +1074,16 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if product["price"] <= 0:
             abort(404)
         ticket = None
+        cart_line = session.get("cart", {}).get(product_id, {})
+        maximum = min(product["stock"], product["max"])
+        initial_quantity = max(product["min"], min(cart_line.get("quantity", product["min"]), maximum))
+        cart_revision = cart_line.get("revision")
         if g.account:
             session["checkout_product"] = product_id
         if g.wallet:
             ticket = quote.dumps({"user": g.wallet["user_id"], "product": product_id,
-                                  "price": str(product["price"]), "id": "web-" + secrets.token_hex(16)})
+                                  "price": str(product["price"]), "id": "web-" + secrets.token_hex(16),
+                                  "cart_revision": cart_revision})
         maintenance = shop.get_setting(db, "maintenance_mode", False)
         guest_ticket, methods = None, {}
         if guest_ready() and not maintenance and product["available"]:
@@ -960,10 +1091,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             if methods:
                 session.setdefault("guest_browser", secrets.token_urlsafe(24))
                 guest_ticket = guest_quote.dumps({"browser": guest_browser_digest(), "product": product_id,
-                                                  "price": str(found["price_usdt"]), "ref": "GS-" + secrets.token_hex(16).upper()})
+                                                  "price": str(found["price_usdt"]), "ref": "GS-" + secrets.token_hex(16).upper(),
+                                                  "cart_revision": cart_revision})
                 product["guest_price"] = found["price_usdt"]
         return render_template("checkout.html", product=product, ticket=ticket, guest_ticket=guest_ticket,
-                               guest_methods=methods.values(), maintenance=maintenance)
+                               guest_methods=methods.values(), maintenance=maintenance, initial_quantity=initial_quantity,
+                               cart_quantity=cart_line.get("quantity"))
 
     @app.post("/checkout/<product_id>")
     def pay(product_id):
@@ -983,6 +1116,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         product = listing_settings.lookup_product(db, shop, product_id)
         if product and db.storefront_listings.find_one({"_id": product["_id"], "hidden": True}, {"_id": 1}):
             abort(404)
+        quantity = request.form.get("quantity", "1")
         uid = g.wallet["user_id"]
         if rate_limit(db, f"shop-purchase:{uid}", 10):
             flash("Please wait a minute before trying another checkout.")
@@ -993,7 +1127,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         try:
             with work_guard(db, wait=False):
                 response = make_response(purchase_with_wallet(app, shop, g.wallet, {
-                    "client_order_id": fields["id"], "product_id": product_id, "quantity": request.form.get("quantity", "1"),
+                    "client_order_id": fields["id"], "product_id": product_id, "quantity": quantity,
                 }, expected_unit_price=Decimal(fields["price"])))
         except RuntimeError:
             flash("The shop is temporarily busy. Check your orders before retrying.")
@@ -1001,7 +1135,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         result = response.get_json(silent=True) or {}
         order_id = result.get("orderCode")
         if order_id:
-            session.pop("checkout_product", None)
+            if result.get("success") is True:
+                # Use the recorded quantity so a replay with edited form data cannot remove another item.
+                delivered = db.orders.find_one({"order_id": order_id, "user_id": uid}, {"quantity": 1})
+                if delivered and isinstance(delivered.get("quantity"), int):
+                    complete_cart_line(product_id, delivered["quantity"], fields.get("cart_revision"))
+                session.pop("checkout_product", None)
+            elif result.get("message"):
+                flash(result["message"])
             return redirect(url_for("order_detail", order_id=order_id))
         flash(result.get("message") or "Purchase could not be confirmed. Check your orders before retrying.")
         return redirect(url_for("checkout", product_id=product_id) if response.status_code in {400, 404, 409} else url_for("orders"))
@@ -1010,7 +1151,30 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     def orders():
         if not g.wallet:
             return wallet_redirect()
-        return render_template("orders.html", orders=recent_orders(40))
+        query = own_orders()
+        text = request.args.get("q", "").strip()[:100]
+        status = request.args.get("status", "")
+        if status not in ORDER_FILTERS:
+            status = ""
+        if text:
+            pattern = re.compile(re.escape(text.lstrip("#") if text.startswith("#") and len(text) > 1 else text), re.I)
+            query["$or"] = [{"order_id": pattern}, {"product_name": pattern}]
+        if status == "delivered":
+            query.update(status="delivered", delivery_revoked={"$ne": True})
+        elif status == "open":
+            query.update(status={"$in": ["pending", "pending_stock", "api_processing", "paid", "processing"]},
+                         delivery_revoked={"$ne": True})
+        elif status == "closed":
+            query["$and"] = [{"$or": [
+                {"status": {"$in": ["expired", "failed", "refunded", "cancelled", "rejected"]}},
+                {"delivery_revoked": True},
+            ]}]
+        count = db.orders.count_documents(query)
+        total_pages = max(1, (count + ORDER_PAGE_SIZE - 1) // ORDER_PAGE_SIZE)
+        page = min(shop.parse_positive_int(request.args.get("page"), 1, minimum=1), total_pages)
+        rows = db.orders.find(query, ORDER_FIELDS).sort([("created_at", -1), ("_id", -1)])
+        return render_template("orders.html", orders=list(rows.skip((page - 1) * ORDER_PAGE_SIZE).limit(ORDER_PAGE_SIZE)),
+                               q=text, status=status, order_filters=ORDER_FILTERS, page=page, total_pages=total_pages)
 
     @app.get("/orders/<order_id>")
     def order_detail(order_id):
