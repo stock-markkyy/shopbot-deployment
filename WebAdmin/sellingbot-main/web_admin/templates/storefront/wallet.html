@@ -17,6 +17,7 @@
         <h2>Account</h2>
         <a href="{{ url_for('orders') }}">View order history {{ ui.arrow() }}</a>
         {% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Open Telegram bot {{ ui.arrow('up') }}</a>{% else %}<a href="{{ url_for('help_center') }}">Wallet help {{ ui.arrow('up') }}</a>{% endif %}
+        <a href="{{ url_for('reset_password') }}">Set or change password {{ ui.arrow() }}</a>
         <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="text-link">Sign out</button></form>
       </aside>
     </div>
@@ -51,7 +52,7 @@
           <h2>Wallet linking is unavailable</h2><p>Try again later or visit the Help Centre.</p>
         {% endif %}
       </section>
-      <aside class="card account-card"><h2>Account</h2><a href="{{ url_for('help_center') }}">Wallet help {{ ui.arrow() }}</a><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="text-link">Sign out</button></form></aside>
+      <aside class="card account-card"><h2>Account</h2><a href="{{ url_for('help_center') }}">Wallet help {{ ui.arrow() }}</a><a href="{{ url_for('reset_password') }}">Set or change password {{ ui.arrow() }}</a><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="text-link">Sign out</button></form></aside>
     </div>
   {% endif %}
 </div>

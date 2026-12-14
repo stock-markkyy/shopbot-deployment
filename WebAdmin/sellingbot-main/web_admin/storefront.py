@@ -33,7 +33,8 @@ from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_auth import (
     TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
-    normalize_email, send_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email,
+    PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hash_password, new_password, normalize_email, password_matches,
+    send_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email, verify_email_record,
 )
 
 SHOP_PATH = "/shop"
@@ -165,7 +166,11 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if request.endpoint in {"static", "product_image"}:
             return
         email = session.get("email")
-        g.account = db.storefront_accounts.find_one({"_id": email}) if email else None
+        g.account = db.storefront_accounts.find_one({"_id": email}, {"password_hash": 0}) if email else None
+        if email and (not g.account or g.account.get("auth_version") != session.get("auth_version")):
+            g.account = None
+            for key in ("email", "auth_version", "telegram_link"):
+                session.pop(key, None)
         uid = (g.account or {}).get("telegram_user_id")
         g.wallet = db.users.find_one({"user_id": uid, "blocked": {"$ne": True}}) if uid else None
 
@@ -189,7 +194,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             session["csrf"] = secrets.token_urlsafe(24)
         return {"shop_name": presentation().get("name") or app.config["SHOP_NAME"], "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
-                "money": _money, "display_date": _display_date, "product_kind": _product_kind}
+                "money": _money, "display_date": _display_date, "product_kind": _product_kind,
+                "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH}
 
     def presentation():
         if "storefront_presentation" not in g:
@@ -335,20 +341,55 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         support = [name for raw in names if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name := raw.strip().lstrip("@"))]
         return render_template("help.html", support=support)
 
+    auth_endpoint = {"signup": "signup", "signin": "email_signin", "reset": "reset_password", "legacy": "login"}
+
+    @app.get("/password/reset", endpoint="reset_password")
+    @app.get("/login/code", endpoint="email_signin")
     @app.get("/signup", endpoint="signup")
     @app.get("/login")
     def login():
         product_id = request.args.get("product", "").strip()
         if product_id and len(product_id) <= 100:
             session["checkout_product"] = product_id
-        if g.account:
+        endpoint = request.endpoint
+        if g.account and endpoint != "reset_password":
             return resume_checkout() if g.wallet else wallet_redirect()
-        signup = request.endpoint == "signup"
         pending = session.get("account_challenge", {})
-        mode = "signup" if signup else "signin"
-        return render_template("login.html", signup=signup, ready=email_ready(app.config),
-                               has_challenge=bool(session.get("challenge")) and pending.get("mode") in {mode, "legacy", None},
-                               checkout_product=session.get("checkout_product"))
+        challenge_endpoint = auth_endpoint.get(pending.get("mode", "legacy"))
+        has_challenge = bool(session.get("challenge")) and challenge_endpoint == endpoint
+        return render_template("login.html", signup=endpoint == "signup", reset=endpoint == "reset_password",
+                               code_signin=endpoint == "email_signin" or (has_challenge and endpoint == "login"),
+                               ready=email_ready(app.config), password_ready=app.config["SHOP_SECRET_CONFIGURED"],
+                               has_challenge=has_challenge, checkout_product=session.get("checkout_product"))
+
+    def renew_session():
+        preserved = {key: session[key] for key in ("checkout_product", "guest_browser", "verified_guest_orders") if key in session}
+        session.clear()
+        session.update(preserved)
+
+    def sign_in(account):
+        renew_session()
+        session.update(email=account["_id"], auth_version=account.get("auth_version"))
+        session.permanent = True
+        if session.get("checkout_product") and account.get("telegram_user_id"):
+            return resume_checkout()
+        return redirect(url_for("wallet"))
+
+    @app.post("/login")
+    def password_signin():
+        check_csrf()
+        if not app.config["SHOP_SECRET_CONFIGURED"]:
+            abort(503)
+        email = normalize_email(request.form.get("email", ""))
+        if (rate_limit(db, f"shop-password-ip:{request.remote_addr or 'unknown'}", 120)
+                or rate_limit(db, f"shop-password-address:{email or 'invalid'}", 12)):
+            flash("Too many sign-in attempts. Wait a minute or use an email code.")
+            return redirect(url_for("login"))
+        account = db.storefront_accounts.find_one({"_id": email}) if email else None
+        if not password_matches((account or {}).get("password_hash"), request.form.get("password", "")):
+            flash("That email and password combination didn’t work. Try again or use an email code.")
+            return redirect(url_for("login"))
+        return sign_in(account)
 
     def email_throttled(email):
         requester = session.setdefault("email_requester", secrets.token_urlsafe(18))
@@ -362,21 +403,29 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if not email_ready(app.config):
             abort(503)
         mode = request.form.get("mode", "legacy")
-        if mode not in {"signin", "signup", "legacy"}:
+        if mode not in auth_endpoint:
             abort(400)
-        endpoint = "signup" if mode == "signup" else "login"
+        endpoint = auth_endpoint[mode]
         email = normalize_email(request.form.get("email", ""))
         name = " ".join(request.form.get("name", "").split())
         if email is None or (mode == "signup" and (not 1 <= len(name) <= 80 or not name.isprintable())):
             flash("Enter your name and a valid email address." if mode == "signup" else "Enter a valid email address.")
             return redirect(url_for(endpoint))
+        try:
+            password = new_password(request.form.get("password", ""), request.form.get("confirm_password", "")) if mode == "signup" else None
+        except ValueError as error:
+            flash(str(error))
+            return redirect(url_for(endpoint))
         if email_throttled(email):
             flash("Please wait a minute before requesting another code.")
             return redirect(url_for(endpoint))
         try:
-            session["challenge"] = begin_email(db, app.config, email=email, previous=session.pop("challenge", None), now=shop.utcnow())
+            session["challenge"] = begin_email(
+                db, app.config, email=email, previous=session.pop("challenge", None), now=shop.utcnow(),
+                password_hash=hash_password(password) if password else None, resetting_password=mode == "reset",
+            )
         except (OSError, ValueError, smtplib.SMTPException) as error:
-            app.logger.warning("Could not send storefront sign-in email (%s)", type(error).__name__)
+            app.logger.warning("Could not send storefront account email (%s)", type(error).__name__)
             flash("The email could not be sent. Try again in a moment.")
             return redirect(url_for(endpoint))
         session["account_challenge"] = {"mode": mode, "name": name}
@@ -389,32 +438,84 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         challenge = session.get("challenge")
         pending = session.get("account_challenge", {})
         mode = pending.get("mode", "legacy")
-        endpoint = "signup" if mode == "signup" else "login"
-        email = verify_email(db, app.config, challenge=challenge, code=request.form.get("code", "").strip(), now=shop.utcnow()) if challenge and email_ready(app.config) else None
-        if email is None:
+        endpoint = auth_endpoint[mode]
+        now = shop.utcnow()
+        record = verify_email_record(db, app.config, challenge=challenge, code=request.form.get("code", "").strip(),
+                                     now=now) if challenge and email_ready(app.config) else None
+        if not record:
             flash("That code couldn’t be verified. Check it or request a new one.")
             return redirect(url_for(endpoint))
         session.pop("challenge", None)
         session.pop("account_challenge", None)
-        if mode == "signin" and not db.storefront_accounts.find_one({"_id": email}, {"_id": 1}):
-            flash("This email is ready to use. Choose Create account to get started.")
+        email = record["email"]
+        account = db.storefront_accounts.find_one({"_id": email}, {"password_hash": 0})
+        if not account and mode in {"signin", "reset"}:
+            flash("There’s no account for this email yet. You can create one here.")
             return redirect(url_for("signup"))
-        if mode != "signin":
-            profile = {"created_at": shop.utcnow()}
+        if account and mode == "signup":
+            flash("You already have an account with this email. Sign in or reset your password.")
+            return redirect(url_for("login"))
+        if mode == "reset":
+            old_grant = session.pop("password_grant", None)
+            if old_grant:
+                db.storefront_email_challenges.delete_one({"_id": old_grant, "kind": "password_reset"})
+            grant = secrets.token_urlsafe(24)
+            db.storefront_email_challenges.insert_one({
+                "_id": grant, "kind": "password_reset", "email": email,
+                "auth_version": account.get("auth_version"), "expires_at": now + timedelta(minutes=10),
+            })
+            session["password_grant"] = grant
+            return redirect(url_for("set_password"))
+        if not account:
+            profile = {"created_at": now}
             if mode == "signup":
                 profile["name"] = pending["name"]
+                if record.get("password_hash"):
+                    profile["password_hash"] = record["password_hash"]
+                    profile["auth_version"] = secrets.token_urlsafe(18)
+            created = None
             try:
-                db.storefront_accounts.update_one({"_id": email}, {"$setOnInsert": profile}, upsert=True)
+                created = db.storefront_accounts.update_one({"_id": email}, {"$setOnInsert": profile}, upsert=True)
             except DuplicateKeyError:
+                # Another verified request created this email first.
                 if not db.storefront_accounts.find_one({"_id": email}, {"_id": 1}):
                     raise
-        preserved = {key: session[key] for key in ("checkout_product", "guest_browser", "verified_guest_orders") if key in session}
-        session.clear()
-        session.update(preserved, email=email)
-        session.permanent = True
-        if preserved.get("checkout_product") and db.storefront_accounts.find_one({"_id": email, "telegram_user_id": {"$exists": True}}):
-            return resume_checkout()
-        return redirect(url_for("wallet"))
+            if mode == "signup" and (created is None or created.upserted_id is None):
+                flash("You already have an account with this email. Sign in or reset your password.")
+                return redirect(url_for("login"))
+            account = db.storefront_accounts.find_one({"_id": email}, {"password_hash": 0})
+        return sign_in(account)
+
+    @app.route("/password/set", methods=["GET", "POST"])
+    def set_password():
+        if request.method == "POST":
+            check_csrf()
+        query = {"_id": session.get("password_grant"), "kind": "password_reset", "expires_at": {"$gt": shop.utcnow()}}
+        if not session.get("password_grant") or not db.storefront_email_challenges.find_one(query, {"_id": 1}):
+            flash("Request a fresh email code to set your password.")
+            return redirect(url_for("reset_password"))
+        if request.method == "GET":
+            return render_template("set_password.html")
+        try:
+            password = new_password(request.form.get("password", ""), request.form.get("confirm_password", ""))
+        except ValueError as error:
+            flash(str(error))
+            return redirect(url_for("set_password"))
+        query["expires_at"]["$gt"] = shop.utcnow()
+        grant = db.storefront_email_challenges.find_one_and_delete(query)
+        if not grant:
+            flash("Your email verification expired. Request another code.")
+            return redirect(url_for("reset_password"))
+        updated = db.storefront_accounts.update_one(
+            {"_id": grant["email"], "auth_version": grant["auth_version"]},
+            {"$set": {"password_hash": hash_password(password), "auth_version": secrets.token_urlsafe(18)}},
+        )
+        renew_session()
+        if not updated.matched_count:
+            flash("Request a fresh email code to set your password.")
+            return redirect(url_for("reset_password"))
+        flash("Password saved. Sign in with your email and new password.")
+        return redirect(url_for("login"))
 
     @app.post("/logout")
     def logout():

@@ -17,7 +17,9 @@ Open the public catalogue first. Set these variables on the **WebAdmin** Railway
 
 In [BotFather](https://t.me/BotFather), choose the existing shop bot and open **Login Widget**. Add the website origin and the exact callback URL under **Allowed URLs**. For the example above, register `https://your-domain.up.railway.app` and `https://your-domain.up.railway.app/shop/auth/telegram/callback`. Follow [Telegram’s Login Widget setup](https://core.telegram.org/bots/telegram-login).
 
-For customer sign-ins, use [Resend’s domain setup](https://resend.com/docs/dashboard/domains/introduction) to verify an email domain you own. Your website can continue using its Railway address. `onboarding@resend.dev` sends test emails only to the email address registered with Resend.
+To send customer emails, open [Resend → Domains](https://resend.com/domains) and choose **Add Domain**. Enter a domain or subdomain you control. Add the DNS records Resend gives you at your DNS provider, then click **Verify DNS Records** in Resend. Once the domain is verified, set `STOREFRONT_FROM_EMAIL` on Railway’s **WebAdmin** service to a sender on the verified domain, for example `orders@mail.yourdomain.com` if you verified `mail.yourdomain.com`. Review and deploy the Railway changes, then test with a customer email address that differs from your Resend login.
+
+Your store can stay on its Railway URL. If your sending key is scoped to a domain, make sure it covers the verified sender’s domain. `onboarding@resend.dev` is for sending test emails to your own Resend account address. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
 If you already use SMTP on a supported plan, you can instead set `STOREFRONT_SMTP_HOST`, `STOREFRONT_SMTP_PORT` (`587` for STARTTLS or `465` for SMTP over TLS), `STOREFRONT_SMTP_USER`, `STOREFRONT_SMTP_PASSWORD`, and `STOREFRONT_FROM_EMAIL`. When a Resend key is configured, the storefront sends via Resend.
 
@@ -45,7 +47,7 @@ Under **Products**, choose **Edit listing**, select a JPG, PNG, or WebP image up
 
 ## Customer accounts and guest checkout
 
-**Create account** collects a name and email, then verifies the email with a one-time code. Returning customers use **Sign in** to request a code. Customers can link their Telegram wallet from **Wallet** after signing in.
+**Create account** collects a name, email and password, then verifies the email with a one-time code. Returning customers can sign in with a password or choose **Use an email code**. Customers who joined before password sign-in can select **Forgot password?** or **Wallet → Set or change password**. They verify their email before choosing a password for their existing account.
 
 At checkout, guests enter their email address and choose a payment method. The storefront emails a private order link before showing payment instructions. Guests can pay and open their delivery on that page. On a different device, they can request an email code to reopen their order. No Telegram wallet or shop account is needed.
 

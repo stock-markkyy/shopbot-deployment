@@ -8,6 +8,7 @@ import re
 import secrets
 import smtplib
 import ssl
+import unicodedata
 from datetime import timedelta
 from email.message import EmailMessage
 from urllib.parse import urlencode
@@ -16,11 +17,43 @@ import jwt
 import requests
 from pymongo import ReturnDocument
 from flask import current_app
+from werkzeug.security import check_password_hash, generate_password_hash
 
 TELEGRAM_ISSUER = "https://oauth.telegram.org"
 RESEND_EMAIL_API = "https://api.resend.com/emails"
 EMAIL_RE = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 CODE_RE = re.compile(r"[0-9]{6}")
+PASSWORD_MIN_LENGTH = 15
+PASSWORD_MAX_LENGTH = 128
+PASSWORD_METHOD = "scrypt:32768:8:3"
+# Run the same check for unknown addresses or email-code-only accounts.
+DUMMY_PASSWORD_HASH = f"{PASSWORD_METHOD}$StorefrontNoAccount$" + "0" * 128
+
+
+def normalize_password(value: str) -> str:
+    return unicodedata.normalize("NFC", value)
+
+
+def new_password(value: str, confirmation: str) -> str:
+    password = normalize_password(value)
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH or not password.strip():
+        raise ValueError(f"Choose a password with {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters.")
+    if password != normalize_password(confirmation):
+        raise ValueError("The passwords do not match.")
+    return password
+
+
+def hash_password(password: str) -> str:
+    return generate_password_hash(password, method=PASSWORD_METHOD)
+
+
+def password_matches(stored_hash: str | None, candidate: str) -> bool:
+    password = normalize_password(candidate)
+    if not 1 <= len(password) <= PASSWORD_MAX_LENGTH:
+        return False
+    valid = check_password_hash(stored_hash or DUMMY_PASSWORD_HASH, password)
+    return bool(stored_hash and valid)
+
 
 
 def email_ready(config) -> bool:
@@ -78,21 +111,26 @@ def send_email(config, recipient: str, subject: str, body: str) -> None:
         smtp.send_message(message)
 
 
-def begin_email(db, config, *, email: str, previous: str | None, now, order_ref: str | None = None) -> str:
+def begin_email(db, config, *, email: str, previous: str | None, now, order_ref: str | None = None,
+                password_hash: str | None = None, resetting_password: bool = False) -> str:
     collection = db.storefront_email_challenges
     if previous:
         collection.delete_one({"_id": previous})
     challenge = secrets.token_urlsafe(24)
     code = f"{secrets.randbelow(1_000_000):06d}"
-    collection.insert_one({
-        "_id": challenge, "email": email, "attempts": 0,
-        "digest": _code_digest(config["SECRET_KEY"], challenge, code),
-        "expires_at": now + timedelta(minutes=10),
-    })
+    record = {"_id": challenge, "email": email, "attempts": 0,
+              "digest": _code_digest(config["SECRET_KEY"], challenge, code),
+              "expires_at": now + timedelta(minutes=10)}
+    if password_hash:
+        record["password_hash"] = password_hash
+    collection.insert_one(record)
     try:
         if order_ref:
             send_email(config, email, f'{config["SHOP_NAME"]} order access code',
                        f"Your access code for order {order_ref} is {code}. It expires in 10 minutes.")
+        elif resetting_password:
+            send_email(config, email, f'{config["SHOP_NAME"]} password reset code',
+                       f"Your password reset code is {code}. It expires in 10 minutes.")
         else:
             send_signin_code(config, email, code)
     except (OSError, ValueError, smtplib.SMTPException):
@@ -101,7 +139,7 @@ def begin_email(db, config, *, email: str, previous: str | None, now, order_ref:
     return challenge
 
 
-def verify_email(db, config, *, challenge: str, code: str, now) -> str | None:
+def verify_email_record(db, config, *, challenge: str, code: str, now) -> dict | None:
     if not CODE_RE.fullmatch(code):
         return None
     collection = db.storefront_email_challenges
@@ -115,7 +153,12 @@ def verify_email(db, config, *, challenge: str, code: str, now) -> str | None:
     consumed = collection.delete_one({"_id": challenge, "digest": digest, "expires_at": {"$gt": now}})
     if not consumed.deleted_count:
         return None
-    return record["email"]
+    return record
+
+
+def verify_email(db, config, *, challenge: str, code: str, now) -> str | None:
+    record = verify_email_record(db, config, challenge=challenge, code=code, now=now)
+    return record["email"] if record else None
 
 
 def telegram_ready(config) -> bool:
