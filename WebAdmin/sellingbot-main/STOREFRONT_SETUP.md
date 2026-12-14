@@ -56,3 +56,7 @@ Guest checkout uses the email settings and methods already configured for the st
 ## Storefront support
 
 The floating **Support** button opens the Help Centre in a new tab. To show Telegram contacts there, set the support usernames under **WebAdmin → Secret Settings**.
+
+## Customer account overview
+
+After sign-in, customers open the account overview for their wallet balance, recent orders, deposits, and profile. The header’s **Account** menu provides the overview, profile, appearance settings, and sign-out. A sign-in started from a product checkout returns a customer with a linked wallet to that checkout.

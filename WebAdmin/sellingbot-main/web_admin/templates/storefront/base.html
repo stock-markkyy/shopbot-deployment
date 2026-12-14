@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
   <title>{% block title %}Digital storefront{% endblock %} · {{ shop_name }}</title>
-  <script src="{{ url_for('static', filename='theme.js', v='1') }}"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='12') }}">
+  <script src="{{ url_for('static', filename='theme.js', v='2') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='13') }}">
   <script src="{{ url_for('static', filename='shop.js', v='5') }}" defer></script>
 </head>
 <body>
@@ -25,13 +25,16 @@
     </nav>
     <div class="nav-actions">
       <a class="header-search" href="{{ url_for('catalogue', _anchor='catalogue-search') }}" aria-label="Search products"><span class="search-mark" aria-hidden="true"></span></a>
-      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false" hidden>
-        <span class="theme-moon" aria-hidden="true"></span><span class="theme-sun" aria-hidden="true"></span>
-      </button>
-      {% if not guest_screen and wallet %}
-        <a class="account-pill" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><span class="balance-dot" aria-hidden="true"></span><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
-      {% elif not guest_screen and account %}
-        <a class="account-pill" href="{{ url_for('wallet') }}">Account {{ ui.arrow('up') }}</a>
+      {% if not account or guest_screen %}
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false" hidden>
+          <span class="theme-moon" aria-hidden="true"></span><span class="theme-sun" aria-hidden="true"></span>
+        </button>
+      {% endif %}
+      {% if not guest_screen and account %}
+        {% if wallet %}
+          <a class="account-pill header-wallet" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><span class="balance-dot" aria-hidden="true"></span><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
+        {% endif %}
+        {% include "account_menu.html" %}
       {% elif not guest_screen %}
         <a class="button primary header-signin" href="{{ url_for('login') }}">Sign in {{ ui.arrow('up') }}</a>
       {% endif %}

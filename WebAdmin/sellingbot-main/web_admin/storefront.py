@@ -216,7 +216,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         product_id = session.get("checkout_product")
         if product_id:
             return redirect(url_for("checkout", product_id=product_id))
-        return redirect(url_for("wallet"))
+        return redirect(url_for("dashboard"))
 
     def current_products():
         with stock_lock:
@@ -353,7 +353,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             session["checkout_product"] = product_id
         endpoint = request.endpoint
         if g.account and endpoint != "reset_password":
-            return resume_checkout() if g.wallet else wallet_redirect()
+            return resume_checkout() if g.wallet else redirect(url_for("dashboard"))
         pending = session.get("account_challenge", {})
         challenge_endpoint = auth_endpoint.get(pending.get("mode", "legacy"))
         has_challenge = bool(session.get("challenge")) and challenge_endpoint == endpoint
@@ -373,7 +373,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         session.permanent = True
         if session.get("checkout_product") and account.get("telegram_user_id"):
             return resume_checkout()
-        return redirect(url_for("wallet"))
+        return redirect(url_for("dashboard"))
 
     @app.post("/login")
     def password_signin():
@@ -523,14 +523,36 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         session.clear()
         return redirect(url_for("index"))
 
+    def recent_deposits(limit):
+        return list(db.pending_payments.find(
+            {"user_id": g.wallet["user_id"], "web_deposit": True},
+            {"ref_id": 1, "web_method.label": 1, "web_method.kind": 1, "created_at": 1, "load_amount": 1,
+             "status": 1, "web_pay_before": 1},
+        ).sort("created_at", -1).limit(limit))
+
+    def recent_orders(limit):
+        return list(db.orders.find(
+            {"user_id": g.wallet["user_id"], "is_replacement": {"$ne": True}},
+            {"order_id": 1, "product_name": 1, "created_at": 1, "quantity": 1,
+             "amount_usdt": 1, "status": 1, "delivery_revoked": 1},
+        ).sort("created_at", -1).limit(limit))
+
+    @app.get("/dashboard")
+    def dashboard():
+        if not g.account:
+            return redirect(url_for("login"))
+        orders = recent_orders(5) if g.wallet else []
+        deposits = recent_deposits(4) if g.wallet else []
+        return render_template("dashboard.html", recent_orders=orders, recent_deposits=deposits,
+                               now_ts=shop.utcnow().timestamp(), ready=telegram_ready(app.config),
+                               checkout_product=session.get("checkout_product"))
+
     @app.get("/wallet")
     def wallet():
         if not g.account:
             return redirect(url_for("login"))
-        activity = list(db.pending_payments.find(
-            {"user_id": g.wallet["user_id"], "web_deposit": True}
-        ).sort("created_at", -1).limit(8)) if g.wallet else []
-        return render_template("wallet.html", ready=telegram_ready(app.config), activity=activity,
+        return render_template("wallet.html", ready=telegram_ready(app.config),
+                               activity=recent_deposits(8) if g.wallet else [],
                                now_ts=shop.utcnow().timestamp(),
                                checkout_product=session.get("checkout_product"))
 
@@ -988,9 +1010,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     def orders():
         if not g.wallet:
             return wallet_redirect()
-        items = list(db.orders.find({"user_id": g.wallet["user_id"], "is_replacement": {"$ne": True}},
-                                    {"items": 0, "api_purchase_response": 0}).sort("created_at", -1).limit(40))
-        return render_template("orders.html", orders=items)
+        return render_template("orders.html", orders=recent_orders(40))
 
     @app.get("/orders/<order_id>")
     def order_detail(order_id):

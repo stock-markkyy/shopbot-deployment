@@ -5,16 +5,7 @@
   {{ ui.account_nav('orders') }}
   <header class="page-heading"><h1>Your orders</h1><p>Track your purchases and open your digital deliveries.</p></header>
   {% if orders %}
-    <div class="activity-list">
-      {% for order in orders %}
-      <a class="history-row" href="{{ url_for('order_detail', order_id=order.order_id) }}">
-        <div class="history-title"><strong>{{ order.product_name }}</strong><small>{{ display_date(order.created_at) }} · {{ order.quantity }} {{ 'item' if order.quantity == 1 else 'items' }} · <span class="reference">#{{ order.order_id }}</span></small></div>
-        <strong class="history-amount">{% if order.amount_usdt %}{{ money(order.amount_usdt) }} <small>USDT</small>{% endif %}</strong>
-        {{ ui.order_state(order.status, order.delivery_revoked) }}
-        <span class="history-arrow">{{ ui.arrow('up') }}</span>
-      </a>
-      {% endfor %}
-    </div>
+    {{ ui.order_rows(orders) }}
   {% else %}
     <section class="empty">{{ ui.glyph('orders', 'large') }}<h2>No orders yet</h2><p>Orders will appear here after you place them.</p><a class="button primary" href="{{ url_for('catalogue') }}">Browse products {{ ui.arrow() }}</a></section>
   {% endif %}

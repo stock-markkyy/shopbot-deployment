@@ -12,6 +12,7 @@
 {%- endmacro %}
 {% macro account_nav(active) -%}
 <nav class="account-nav" aria-label="Account navigation">
+  <a href="{{ url_for('dashboard') }}">Overview</a>
   <a href="{{ url_for('wallet') }}" {% if active == 'wallet' %}aria-current="page"{% endif %}>Wallet</a>
   <a href="{{ url_for('orders') }}" {% if active == 'orders' %}aria-current="page"{% endif %}>Orders</a>
   <a href="{{ url_for('help_center') }}">Help</a>
@@ -42,4 +43,36 @@
   <span><strong>{{ group }}</strong><small>{{ count }} {{ 'product' if count == 1 else 'products' }}</small></span>
   {{ arrow() }}
 </a>
+{%- endmacro %}
+
+{% macro order_rows(orders) -%}
+  <div class="activity-list">
+    {% for order in orders %}
+      <a class="history-row" href="{{ url_for('order_detail', order_id=order.order_id) }}">
+        <div class="history-title">
+          <strong>{{ order.product_name }}</strong>
+          <small>{{ display_date(order.created_at) }} · {{ order.quantity }} {{ 'item' if order.quantity == 1 else 'items' }} · <span class="reference">#{{ order.order_id }}</span></small>
+        </div>
+        <strong class="history-amount">{% if order.amount_usdt %}{{ money(order.amount_usdt) }} <small>USDT</small>{% endif %}</strong>
+        {{ order_state(order.status, order.delivery_revoked) }}
+        <span class="history-arrow">{{ arrow('up') }}</span>
+      </a>
+    {% endfor %}
+  </div>
+{%- endmacro %}
+
+{% macro deposit_rows(deposits, now_ts) -%}
+  <div class="activity-list">
+    {% for item in deposits %}
+      <a class="history-row" href="{{ url_for('deposit_detail', ref_id=item.ref_id) }}">
+        <div class="history-title">
+          <strong>{{ item.web_method.label }}</strong>
+          <small>{{ display_date(item.created_at) }} · <span class="reference">{{ item.ref_id }}</span></small>
+        </div>
+        <strong class="history-amount">{{ money(item.load_amount) }} <small>USDT</small></strong>
+        {{ deposit_state(item.status, item.web_method.kind == 'crypto' and now_ts >= item.web_pay_before) }}
+        <span class="history-arrow">{{ arrow('up') }}</span>
+      </a>
+    {% endfor %}
+  </div>
 {%- endmacro %}
