@@ -111,6 +111,27 @@ def _url_at_mount(value: str, mount: str) -> str:
     return ""
 
 
+def _storefront_redirects(destination):
+    redirects = Flask(__name__, static_folder=None)
+
+    @redirects.get("/", defaults={"path": ""})
+    @redirects.get("/<path:path>")
+    def moved(path):
+        if path == "auth/telegram/callback":
+            # An in-progress OAuth request is bound to the original host and session.
+            location = f"{destination}/wallet"
+        else:
+            location = f"{destination}/{url_quote(path, safe='/')}"
+            if request.query_string:
+                location += "?" + request.query_string.decode("latin-1")
+        response = redirect(location)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    return redirects
+
+
 def _money(value) -> str:
     try:
         price = Decimal(str(value if value is not None else 0))
@@ -1213,8 +1234,21 @@ def mount_storefront(admin, shop):
     if active_path(admin.db) == path:
         path = "/storefront"
     admin.config["STOREFRONT_MOUNT"] = path
+    external_url = os.getenv("STOREFRONT_EXTERNAL_URL", "").strip()
+    if external_url:
+        external_url = _url_at_mount(external_url, SHOP_PATH)
+        if not external_url:
+            raise ValueError("STOREFRONT_EXTERNAL_URL must be an HTTPS storefront URL ending in /shop.")
+        admin.config["STOREFRONT_EXTERNAL_URL"] = external_url
+        admin.wsgi_app = DispatcherMiddleware(admin.wsgi_app, {path: _storefront_redirects(external_url)})
+        return
+
     storefront = create_storefront_app(admin.db, shop, mount=path)
     admin.wsgi_app = DispatcherMiddleware(admin.wsgi_app, {path: storefront})
+    log_email_setup(storefront)
+
+
+def log_email_setup(storefront):
     config = storefront.config
     status = "ready" if email_ready(config) else "unavailable"
     secret_status = "set" if config["SHOP_SECRET_CONFIGURED"] else "missing or too short"

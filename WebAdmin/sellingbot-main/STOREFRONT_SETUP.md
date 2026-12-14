@@ -1,8 +1,12 @@
-# Storefront on Railway
+# Storefront configuration
+
+For a separate Website Railway service, start with [Website deployment](../../Website/RAILWAY_SETUP.md). Set the storefront URL, email, and Telegram login variables below on **Website** when using that service. WebAdmin continues to manage storefront settings and payment reviews.
+
+## Combined WebAdmin and storefront deployment
 
 Push the updated WebAdmin folder to the GitHub repository already connected to Railway. The storefront runs at `/shop/` on the same public domain as WebAdmin, with a separate customer session and the existing MongoDB catalogue and wallet. If the admin login already uses `/shop`, the storefront uses `/storefront/`.
 
-Open the public catalogue first. Set these variables on the **WebAdmin** Railway service to enable customer sign-in and wallet linking. Use Resend over HTTPS on Free, Trial, and Hobby plans. [Railway enables SMTP on Pro and above.](https://docs.railway.com/networking/outbound-networking#email-delivery)
+Open the public catalogue first. Set these variables on the service that runs the storefront to enable customer sign-in and wallet linking. Use Resend over HTTPS on Free, Trial, and Hobby plans. [Railway enables SMTP on Pro and above.](https://docs.railway.com/networking/outbound-networking#email-delivery)
 
 | Variable | Value |
 |---|---|
@@ -17,7 +21,7 @@ Open the public catalogue first. Set these variables on the **WebAdmin** Railway
 
 In [BotFather](https://t.me/BotFather), choose the existing shop bot and open **Login Widget**. Add the website origin and the exact callback URL under **Allowed URLs**. For the example above, register `https://your-domain.up.railway.app` and `https://your-domain.up.railway.app/shop/auth/telegram/callback`. Follow [Telegram’s Login Widget setup](https://core.telegram.org/bots/telegram-login).
 
-To send customer emails, open [Resend → Domains](https://resend.com/domains) and choose **Add Domain**. Enter a domain or subdomain you control. Add the DNS records Resend gives you at your DNS provider, then click **Verify DNS Records** in Resend. Once the domain is verified, set `STOREFRONT_FROM_EMAIL` on Railway’s **WebAdmin** service to a sender on the verified domain, for example `orders@mail.yourdomain.com` if you verified `mail.yourdomain.com`. Review and deploy the Railway changes, then test with a customer email address that differs from your Resend login.
+To send customer emails, open [Resend → Domains](https://resend.com/domains) and choose **Add Domain**. Enter a domain or subdomain you control. Add the DNS records Resend gives you at your DNS provider, then click **Verify DNS Records** in Resend. Once the domain is verified, set `STOREFRONT_FROM_EMAIL` on the storefront's Railway service to a sender on the verified domain, for example `orders@mail.yourdomain.com` if you verified `mail.yourdomain.com`. Review and deploy the Railway changes, then test with a customer email address that differs from your Resend login.
 
 Your store can stay on its Railway URL. If your sending key is scoped to a domain, make sure it covers the verified sender’s domain. `onboarding@resend.dev` is for sending test emails to your own Resend account address. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
 
@@ -27,7 +31,7 @@ After Railway redeploys, open the shop and request an email code. Link a Telegra
 
 Check a small test order after verifying the displayed balance and price. Delivered items appear in **Orders**. Keep Railway variables with passwords and login secrets private.
 
-If sign-in says it is unavailable, open the latest WebAdmin deployment's **Deploy Logs** and search for `Storefront email setup`. The line lists variable names and their status, with no secret values. For Resend, the secret key, Resend key, and sender should say `set`. The SMTP host can say `missing` when you use Resend.
+If sign-in says it is unavailable, open the storefront service's latest **Deploy Logs** and search for `Storefront email setup`. The line lists variable names and their status, with no secret values. For Resend, the secret key, Resend key, and sender should say `set`. The SMTP host can say `missing` when you use Resend.
 
 ## Website deposits
 

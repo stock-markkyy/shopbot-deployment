@@ -15,6 +15,9 @@ from web_admin.storefront_listings import (
 def register_website_routes(app, shop, login_required, owner_required, csrf_required, log_admin_action):
     db = app.db
 
+    def public_storefront_url():
+        return app.config.get("STOREFRONT_EXTERNAL_URL") or app.config["STOREFRONT_MOUNT"]
+
     def product_record(product_id):
         product = lookup_product(db, shop, product_id)
         if product is None:
@@ -24,7 +27,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     def listing_editor(product, product_id, status=200, submitted=None):
         listing = db.storefront_listings.find_one({"_id": product["_id"]}, LISTING_FIELDS) or {}
         published = not unpublished_reason(product, listing)
-        storefront_url = app.config.get("STOREFRONT_MOUNT", "/shop")
+        storefront_url = public_storefront_url()
         saved = submitted if submitted is not None else listing
         return render_template("website_product.html", product=product, product_id=product_id, listing=listing,
                                fields=saved, reason=unpublished_reason(product, listing),
@@ -60,7 +63,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                                support_email=get_support_email(db, shop),
                                choices=[row for row in rows if not row["reason"]],
                                products=page_rows, page=page, total_pages=pages, q=q, total=len(matching),
-                               public_url=app.config.get("STOREFRONT_MOUNT", "/shop") + "/")
+                               public_url=public_storefront_url() + "/")
 
     @app.post("/website")
     @login_required

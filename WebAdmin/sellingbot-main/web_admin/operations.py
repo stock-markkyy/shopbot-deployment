@@ -306,7 +306,8 @@ def service_tick(app, shop):
                 sweep_reservations(db)
             process_alerts(app, shop, settings)
             process_subscriptions(app, shop, settings)
-            retry_pending_orders(db, shop)
+            if not app.config.get("STOREFRONT_EXTERNAL_URL"):
+                retry_pending_orders(db, shop)
         state = control.find_one({"_id": "backup"}) or {}
         fingerprint = hashlib.sha256(json.dumps({key: settings[key] for key in ("backup_enabled", "backup_schedule", "backup_time", "backup_timezone", "backup_interval_hours")}, sort_keys=True).encode()).hexdigest()
         if state.get("schedule_fingerprint") != fingerprint:
