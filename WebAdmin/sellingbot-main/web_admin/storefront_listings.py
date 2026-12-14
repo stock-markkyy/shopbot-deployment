@@ -1,6 +1,5 @@
 """Website settings, listings, and small, versioned product images."""
 
-import re
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import BytesIO
@@ -21,19 +20,11 @@ LISTING_FIELDS = {"hidden": 1, "image_version": 1, "image_width": 1, "image_heig
 PRODUCT_FIELDS = {"name": 1, "shop_group": 1, "enabled": 1, "api_enabled": 1, "api_product_id": 1, "price_usdt": 1}
 
 
-def normalize_whatsapp_number(value):
-    digits = re.sub(r"[ ()-]", "", value.strip()).removeprefix("+")
-    return digits if re.fullmatch(r"[1-9][0-9]{6,14}", digits) else ""
-
-
-def get_support_settings(db, shop):
+def get_support_email(db, shop):
     settings = shop.get_setting(db, SUPPORT_SETTINGS_KEY, {})
     if not isinstance(settings, dict):
         settings = {}
-    return {
-        "email": normalize_email(str(settings.get("email", DEFAULT_SUPPORT_EMAIL) or "")) or "",
-        "whatsapp": normalize_whatsapp_number(str(settings.get("whatsapp") or "")),
-    }
+    return normalize_email(str(settings.get("email", DEFAULT_SUPPORT_EMAIL) or "")) or ""
 
 
 class ListingError(ValueError):

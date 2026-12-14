@@ -7,8 +7,8 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from web_admin.storefront_auth import normalize_email
 from web_admin.storefront_listings import (
-    LISTING_FIELDS, PRODUCT_FIELDS, SETTINGS_KEY, SUPPORT_SETTINGS_KEY, ListingError, get_support_settings,
-    image_response, listings_by_product, lookup_product, normalize_whatsapp_number, prepare_image, unpublished_reason,
+    LISTING_FIELDS, PRODUCT_FIELDS, SETTINGS_KEY, SUPPORT_SETTINGS_KEY, ListingError, get_support_email,
+    image_response, listings_by_product, lookup_product, prepare_image, unpublished_reason,
 )
 
 
@@ -57,7 +57,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         if not isinstance(configuration, dict):
             configuration = {}
         return render_template("website_settings.html", configuration=configuration,
-                               support=get_support_settings(db, shop),
+                               support_email=get_support_email(db, shop),
                                choices=[row for row in rows if not row["reason"]],
                                products=page_rows, page=page, total_pages=pages, q=q, total=len(matching),
                                public_url=app.config.get("STOREFRONT_MOUNT", "/shop") + "/")
@@ -96,15 +96,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @csrf_required
     def website_support_save():
         raw_email = request.form.get("email", "").strip()
-        raw_number = request.form.get("whatsapp", "").strip()
         email = normalize_email(raw_email)
-        number = normalize_whatsapp_number(raw_number)
         if raw_email and not email:
             flash("Enter a valid support email address.", "error")
-        elif raw_number and not number:
-            flash("Enter a WhatsApp number with its country code.", "error")
         else:
-            shop.set_setting(db, SUPPORT_SETTINGS_KEY, {"email": email or "", "whatsapp": number})
+            settings = shop.get_setting(db, SUPPORT_SETTINGS_KEY, {})
+            if not isinstance(settings, dict):
+                settings = {}
+            shop.set_setting(db, SUPPORT_SETTINGS_KEY, {**settings, "email": email or ""})
             log_admin_action(db, "website_support_updated", "Saved website support contacts")
             flash("Website support settings saved.", "success")
         return redirect(url_for("website_settings", _anchor="website-support"))

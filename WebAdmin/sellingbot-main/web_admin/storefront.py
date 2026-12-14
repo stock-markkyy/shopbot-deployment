@@ -421,12 +421,15 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
 
     @app.get("/help")
     def help_center():
-        settings = shop.get_secret_settings(db)
-        names = str(settings.get("support_usernames") or "").split(",")
-        support = [name for raw in names if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name := raw.strip().lstrip("@"))]
-        contacts = listing_settings.get_support_settings(db, shop)
-        return render_template("help.html", support=support, contacts=contacts,
-                               support_email_path=url_quote(contacts["email"], safe="@"))
+        telegram_url = app.config["SHOP_BOT_URL"]
+        for username in shop.get_support_usernames(db):
+            name = username.lstrip("@")
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name):
+                telegram_url = f"https://t.me/{name}"
+                break
+        email = listing_settings.get_support_email(db, shop)
+        email_url = f"mailto:{url_quote(email, safe='@')}" if email else ""
+        return render_template("help.html", telegram_url=telegram_url, email_url=email_url)
 
     auth_endpoint = {"signup": "signup", "signin": "email_signin", "reset": "reset_password", "legacy": "login"}
 

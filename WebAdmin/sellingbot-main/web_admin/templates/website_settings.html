@@ -26,9 +26,8 @@
       <h2>Support options</h2>
       <form class="stacked-form" method="post" action="{{ url_for('website_support_save') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Support email<input name="email" type="email" maxlength="254" value="{{ support.email }}" placeholder="support@yourdomain.com"></label>
-        <label>WhatsApp number<input name="whatsapp" type="tel" maxlength="32" value="{{ '+' + support.whatsapp if support.whatsapp else '' }}" placeholder="Include country code"></label>
-        <small class="muted">Leave a field blank to hide that contact option. Manage Telegram contacts in <a href="{{ url_for('secret_settings_form') }}">Secret Settings</a>.</small>
+        <label>Support email<input name="email" type="email" maxlength="254" value="{{ support_email }}" placeholder="support@yourdomain.com"></label>
+        <small class="muted">Leave the address blank to hide the Email button. Set the Telegram contact in <a href="{{ url_for('secret_settings_form') }}">Secret Settings</a>.</small>
         <div><button class="primary" type="submit">Save support options</button></div>
       </form>
     </section>
