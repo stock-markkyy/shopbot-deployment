@@ -1,75 +1,49 @@
 {% extends "base.html" %}
-{% block title %}Digital shop{% endblock %}
+{% block title %}Digital subscriptions and products{% endblock %}
 {% block content %}
-{% if featured %}
-<section class="wrap hero" aria-labelledby="hero-title">
-  <div class="hero-panel {{ 'hero-vpn' if nord_feature else 'hero-type' }}">
-    {% if nord_feature %}
-      <picture class="hero-media"><img src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" fetchpriority="high" alt=""></picture>
-    {% else %}
-      <div class="hero-product-art" aria-hidden="true"><div class="hero-product-cover"><span class="cover-initials">{{ featured.name[:2]|upper }}</span><span>{{ featured.group }}</span></div></div>
-    {% endif %}
-    <div class="hero-copy">
-      <span class="hero-category">{{ featured.group }}</span>
-      <h1 id="hero-title">{{ featured.name }}</h1>
-      <div class="hero-price"><strong>{{ money(featured.price) }}</strong> USDT <span aria-hidden="true">·</span> {{ 'In stock' if featured.stock >= featured.min and featured.max >= featured.min else 'Sold out' }}</div>
-      <a class="button light" href="{{ url_for('checkout', product_id=featured.id) }}">View product <span aria-hidden="true" class="arrow up"></span></a>
+<section class="home-intro">
+  <div class="wrap home-grid">
+    <div class="home-copy">
+      <h1>Digital subscriptions<br class="desktop-break"> and products<span class="title-dot">.</span></h1>
+      <p>Find a product, see the price upfront, and get your delivery in Orders.</p>
+      <form class="search home-search" action="{{ url_for('catalogue') }}" method="get" role="search">
+        <span class="search-mark" aria-hidden="true"></span>
+        <label class="sr-only" for="home-search">Search products</label>
+        <input id="home-search" type="search" maxlength="100" name="q" placeholder="Search products">
+        <button type="submit" class="button primary">Search</button>
+      </form>
+      <a class="text-link" href="{{ url_for('catalogue') }}">Browse all products {{ ui.arrow() }}</a>
     </div>
+    {% if featured %}
+    <a class="featured-card" href="{{ url_for('product_detail', product_id=featured.id) }}">
+      <div class="featured-art {{ 'with-photo' if featured.nord_art else 'art-' + featured.kind }}">
+        {% if featured.nord_art %}
+          <img src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" alt="Nord VPN 3M on a laptop screen" fetchpriority="high">
+        {% else %}
+          <div class="feature-symbol">{{ ui.glyph(featured.kind) }}</div>
+          <div class="feature-art-title">{{ featured.name }}</div>
+        {% endif %}
+      </div>
+      <div class="featured-details"><div><strong>{{ featured.name }}</strong><small>{{ money(featured.price) }} USDT{% if featured.term %}<span aria-hidden="true"> · </span>{{ featured.term }}{% endif %}</small></div>{% if not featured.available %}{{ ui.inventory(false) }}{% endif %}<span class="circle-link">{{ ui.arrow('up') }}</span></div>
+    </a>
+    {% endif %}
   </div>
 </section>
-{% endif %}
-<section class="wrap catalogue" id="catalogue" data-catalogue>
+<div class="wrap home-body">
+  {% if maintenance %}<p class="notice">Checkout is temporarily paused. You can still browse.</p>{% endif %}
   {% if groups|length > 1 %}
-  <div class="category-section">
-    <h2>Shop by category</h2>
-    <nav class="groups" aria-label="Filter by category">
-      <a class="group category-all" data-category="" href="{{ url_for('index', q=query, sort=sort, stock='1' if in_stock else '') }}#catalogue" {% if not selected %}aria-current="true"{% endif %}><span class="category-icon" aria-hidden="true"><i class="grid-icon"></i></span><span>All products</span></a>
-      {% for group in groups %}<a class="group tone-{{ loop.index0 % 5 }}" data-category="{{ group }}" href="{{ url_for('index', q=query, group=group, sort=sort, stock='1' if in_stock else '') }}#catalogue" {% if selected == group %}aria-current="true"{% endif %}><span class="category-icon" aria-hidden="true">{{ group[:2]|upper }}</span><span>{{ group }}</span></a>{% endfor %}
-    </nav>
-  </div>
+  <section class="store-section" aria-labelledby="home-categories">
+    <div class="section-heading"><h2 id="home-categories">Shop by category</h2></div>
+    <div class="category-grid">{% for category, total in groups.items() %}{{ ui.category_link(category, total) }}{% endfor %}</div>
+  </section>
   {% endif %}
-  <div class="section-head">
-    {% if featured %}<h2>Browse products</h2>{% else %}<h1>Browse products</h1>{% endif %}
-    <div class="catalogue-options">
-      <a class="stock-filter" data-stock-picker href="{{ url_for('index', q=query, group=selected, sort=sort, stock='' if in_stock else '1') }}#catalogue" {% if in_stock %}aria-current="true"{% endif %}><i></i>In stock only</a>
-      <label class="sort-field"><span>Sort by</span>
-        <select data-sort-picker aria-label="Sort products">
-          {% for key, label in [('', 'Featured'), ('price-asc', 'Price: low to high'), ('price-desc', 'Price: high to low'), ('name', 'Name: A to Z')] %}
-            <option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-      </label>
-    </div>
-  </div>
-  <div data-results aria-busy="false">
-    <p class="results-count" aria-live="polite">{{ products|length }} product{{ '' if products|length == 1 else 's' }}</p>
-    {% if maintenance %}<p class="message">Checkout is temporarily paused. You can still browse the shop.</p>{% endif %}
+  <section class="store-section" id="catalogue" aria-labelledby="home-products">
+    <div class="section-heading"><h2 id="home-products">Browse products</h2><a class="text-link" href="{{ url_for('catalogue') }}">View all {{ ui.arrow() }}</a></div>
     {% if products %}
-      <div class="products">
-        {% for product in products %}
-          {% set available = product.stock >= product.min and product.max >= product.min %}
-          <article class="product tone-{{ groups.index(product.group) % 5 }}">
-            <div class="product-top">
-              <span class="stock {{ 'available' if available else 'unavailable' }}">{{ 'In stock' if available else 'Sold out' }}</span>
-              <span aria-hidden="true" class="monogram">{{ product.name[:2]|upper }}</span>
-            </div>
-            <div class="product-copy">
-              <span class="product-group">{{ product.group }}</span>
-              <h3><a href="{{ url_for('checkout', product_id=product.id) }}">{{ product.name }}</a></h3>
-              {% if product.description %}<p>{{ product.description|striptags|truncate(105, true) }}</p>{% endif %}
-            </div>
-            <div class="product-foot">
-              <strong>{{ money(product.price) }} <small>USDT</small></strong>
-              <a class="product-link" href="{{ url_for('checkout', product_id=product.id) }}" aria-label="View {{ product.name }}">View <span aria-hidden="true" class="arrow up"></span></a>
-            </div>
-          </article>
-        {% endfor %}
-      </div>
+      <div class="product-grid">{% for product in products %}{{ ui.product_card(product) }}{% endfor %}</div>
     {% else %}
-      <div class="empty"><h3>{{ 'No matching products' if filtered else 'No products listed yet' }}</h3>
-        {% if filtered %}<p>Try a different search or clear your filters.</p><a class="button secondary" data-clear-filters href="{{ url_for('index') }}#catalogue">Clear filters</a>{% endif %}
-      </div>
+      <div class="empty"><h3>No products listed yet</h3><p>New listings will appear here when the shop adds them.</p></div>
     {% endif %}
-  </div>
-</section>
+  </section>
+</div>
 {% endblock %}

@@ -1,26 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Order {{ order.order_id }}{% endblock %}
 {% block content %}
-<section class="wrap narrow page-space">
-  <a class="back" href="{{ url_for('orders') }}">← Your orders</a>
-  <article class="card">
-    <span class="status {{ order.status }}">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
-    <h1>{{ order.product_name }}</h1>
-    <dl class="summary">
-      <div><dt>Order reference</dt><dd>{{ order.order_id }}</dd></div>
-      <div><dt>Quantity</dt><dd>{{ order.quantity }}</dd></div>
-      {% if order.amount_usdt %}<div><dt>Total</dt><dd>{{ money(order.amount_usdt) }} USDT</dd></div>{% endif %}
-    </dl>
-    {% if items %}
-      <h2>Delivered items</h2>
-      {% for item in items %}
-      <div class="delivery"><pre>{{ item }}</pre><button type="button" class="button secondary copy" data-copy-item>Copy</button></div>
-      {% endfor %}
-    {% elif order.api_error_response and order.api_error_response.message %}
-      <p>{{ order.api_error_response.message }}</p>
-    {% elif order.status in ('api_processing', 'pending_stock', 'paid') %}
-      <p>Your order is still processing. Check this page for delivery updates.</p>
-    {% endif %}
-  </article>
-</section>
+<div class="wrap page">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('orders') }}">Orders</a><span aria-current="page">Order {{ order.order_id }}</span></nav>
+  <header class="page-heading"><h1>{{ order.product_name }}</h1><p>{{ ui.order_state(order.status, order.delivery_revoked) }}</p></header>
+  <div class="detail-grid">
+    <section class="card">
+      <h2>Delivery</h2>
+      {% if items %}
+        <p>Open or copy the details below.</p>
+        {% for item in items %}
+        <div class="delivery"><pre>{{ item }}</pre><button type="button" class="button secondary" data-copy-item>Copy</button></div>
+        {% endfor %}
+      {% elif order.delivery_revoked %}
+        <p class="notice">Delivery access for this order has been revoked.</p>
+      {% elif order.api_error_response and order.api_error_response.message %}
+        <p class="notice">{{ order.api_error_response.message }}</p>
+      {% elif order.status in ('api_processing','pending_stock','paid','processing') %}
+        <p>Your order is processing. Check back here for delivery updates.</p>
+      {% else %}
+        <p>There are no delivery details for this order yet.</p>
+      {% endif %}
+    </section>
+    <aside class="card sticky-panel">
+      <h2>Order summary</h2>
+      <dl class="key-values"><div><dt>Order reference</dt><dd class="reference">{{ order.order_id }}</dd></div><div><dt>Placed</dt><dd>{{ display_date(order.created_at) }}</dd></div><div><dt>Quantity</dt><dd>{{ order.quantity }}</dd></div>{% if order.amount_usdt %}<div><dt>Total</dt><dd>{{ money(order.amount_usdt) }} USDT</dd></div>{% elif order.amount_inr %}<div><dt>Total</dt><dd>{{ money(order.amount_inr) }} INR</dd></div>{% endif %}</dl>
+      <a class="text-link" href="{{ url_for('help_center') }}">Get help with an order {{ ui.arrow('up') }}</a>
+    </aside>
+  </div>
+</div>
 {% endblock %}

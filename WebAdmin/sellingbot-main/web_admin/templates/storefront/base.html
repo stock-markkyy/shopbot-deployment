@@ -1,54 +1,53 @@
+{% import "elements.html" as ui with context %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f4f7ff">
-  <title>{% block title %}Shop{% endblock %} · {{ shop_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='3') }}">
-  <script src="{{ url_for('static', filename='shop.js', v='3') }}" defer></script>
+  <meta name="theme-color" content="#ffffff">
+  <title>{% block title %}Digital storefront{% endblock %} · {{ shop_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='4') }}">
+  <script src="{{ url_for('static', filename='shop.js', v='4') }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
-  <div class="wrap top-inner">
-    <a class="brand" href="{{ url_for('index') }}"><span class="brand-icon" aria-hidden="true">S<span></span></span>{{ shop_name }}</a>
-    <form class="search" method="get" action="{{ url_for('index') }}#catalogue" role="search" {% if request.endpoint == 'index' %}data-catalogue-form{% endif %}>
-      <input type="hidden" name="group" value="{{ selected|default('') }}">
-      <input type="hidden" name="sort" value="{{ sort|default('') }}">
-      <input type="hidden" name="stock" value="{{ '1' if in_stock else '' }}">
-      <label class="sr-only" for="query">Search products</label>
-      <i class="search-icon" aria-hidden="true"></i>
-      <input type="search" id="query" name="q" value="{{ query|default('') }}" placeholder="Search products" maxlength="100">
-      <button type="submit" class="search-submit">Search</button>
-    </form>
-    <div class="top-actions">
-      <nav class="main-nav" aria-label="Main navigation">
-        {% if not wallet %}<a href="{{ url_for('wallet') }}" {% if request.endpoint in ('wallet', 'deposit', 'deposit_detail') %}aria-current="page"{% endif %}>Wallet</a>{% endif %}
-        <a href="{{ url_for('orders') }}" {% if request.endpoint in ('orders', 'order_detail') %}aria-current="page"{% endif %}>Orders</a>
-      </nav>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="{{ url_for('catalogue') }}" {% if request.endpoint in ['index','catalogue','product_detail','checkout'] %}aria-current="page"{% endif %}>Shop</a>
+      <a href="{{ url_for('wallet') }}" {% if request.endpoint in ['wallet','deposit','deposit_detail'] %}aria-current="page"{% endif %}>Wallet</a>
+      <a href="{{ url_for('orders') }}" {% if request.endpoint in ['orders','order_detail'] %}aria-current="page"{% endif %}>Orders</a>
+      <a href="{{ url_for('help_center') }}" {% if request.endpoint == 'help_center' %}aria-current="page"{% endif %}>Help</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="header-search" href="{{ url_for('catalogue', _anchor='catalogue-search') }}" aria-label="Search products"><span class="search-mark" aria-hidden="true"></span></a>
       {% if wallet %}
-        <a class="account-pill" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><i></i><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
-      {% elif not account %}
-        <a class="account-pill" href="{{ url_for('login') }}">Sign in <span class="arrow up" aria-hidden="true"></span></a>
+        <a class="account-pill" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><span class="balance-dot" aria-hidden="true"></span><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
+      {% elif account %}
+        <a class="account-pill" href="{{ url_for('wallet') }}">Account {{ ui.arrow('up') }}</a>
+      {% else %}
+        <a class="button primary header-signin" href="{{ url_for('login') }}">Sign in {{ ui.arrow('up') }}</a>
       {% endif %}
     </div>
   </div>
 </header>
-<main id="main">
+<main id="main" class="{% block main_class %}{% endblock %}">
   {% with messages = get_flashed_messages() %}
-    {% if messages %}<div class="wrap notices" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% if messages %}<div class="wrap notices" role="status">{% for message in messages %}<p class="notice">{{ message }}</p>{% endfor %}</div>{% endif %}
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
-<footer class="footer"><div class="wrap foot-inner">
-  <a class="brand" href="{{ url_for('index') }}"><span class="brand-icon" aria-hidden="true">S<span></span></span>{{ shop_name }}</a>
-  <nav aria-label="Footer navigation">
-    <a href="{{ url_for('index') }}#catalogue">Catalogue</a>
-    <a href="{{ url_for('wallet') }}">Wallet</a>
-    {% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Telegram <span aria-hidden="true" class="arrow up"></span></a>{% endif %}
-  </nav>
-</div></footer>
+<footer class="site-footer">
+  <div class="wrap footer-main">
+    <div>
+      <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
+      <p>Digital subscriptions and products.</p>
+    </div>
+    <nav aria-label="Shop links"><h2>Shop</h2><a href="{{ url_for('catalogue') }}">Browse products</a><a href="{{ url_for('wallet') }}">My wallet</a><a href="{{ url_for('orders') }}">Order history</a></nav>
+    <nav aria-label="Support links"><h2>Support</h2><a href="{{ url_for('help_center') }}">Help centre</a>{% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Telegram bot {{ ui.arrow('up') }}</a>{% endif %}</nav>
+  </div>
+</footer>
 <p class="sr-only" aria-live="polite" id="shop-feedback"></p>
 </body>
 </html>

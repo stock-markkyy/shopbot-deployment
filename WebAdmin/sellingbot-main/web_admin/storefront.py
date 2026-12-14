@@ -7,7 +7,7 @@ import secrets
 import smtplib
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from types import SimpleNamespace
@@ -34,6 +34,42 @@ from web_admin.storefront_auth import (
 )
 
 SHOP_PATH = "/shop"
+PRODUCT_KINDS = (
+    ("privacy", r"vpns?\b|\bprivacy\b|\bsecurity\b"),
+    ("streaming", r"\b(?:streaming|video|music|entertainment|netflix|spotify|youtube|moviebox|prime video)\b"),
+    ("creative", r"\b(?:canva|capcut|adobe|design|creativity|creative|editing)\b"),
+    ("ai", r"\b(?:ai|chatgpt|claude|gemini|perplexity)\b"),
+    ("productivity", r"\b(?:workspace|productivity|office|microsoft|telegram|social|software)\b"),
+    ("gaming", r"\b(?:game|gaming|steam|xbox|playstation)\b"),
+)
+PLAN_TERM = re.compile(r"\b(\d{1,3}|one|three|six|twelve)[\s–—-]*(months?|mos?|m|weeks?|wks?|yrs?|years?|days?|[dwy])\b", re.I)
+
+
+def _product_kind(value):
+    return next((kind for kind, pattern in PRODUCT_KINDS if re.search(pattern, value, re.I)), "general")
+
+
+def _plan_term(value):
+    result = PLAN_TERM.search(value)
+    if result:
+        number = result[1].lower()
+        quantity = int(number) if number.isdecimal() else {"one": 1, "three": 3, "six": 6, "twelve": 12}[number]
+        unit = {"m": "month", "w": "week", "y": "year", "d": "day"}[result[2][0].lower()]
+        return f"{quantity} {unit}{'s' if quantity != 1 else ''}"
+    return ""
+
+
+def _display_date(value):
+    try:
+        if isinstance(value, (int, float)):
+            value = datetime.fromtimestamp(value, timezone.utc)
+        elif isinstance(value, str):
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if isinstance(value, datetime):
+            return value.strftime("%d %b %Y")
+    except (OverflowError, OSError, ValueError):
+        pass
+    return ""
 
 
 def _url_at_mount(value: str, mount: str) -> str:
@@ -147,7 +183,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
         return {"shop_name": app.config["SHOP_NAME"], "bot_url": app.config["SHOP_BOT_URL"],
-                "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"], "money": _money}
+                "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
+                "money": _money, "display_date": _display_date, "product_kind": _product_kind}
 
     def check_csrf():
         expected = session.get("csrf")
@@ -177,55 +214,87 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         override = (prices or {}).get(shop.product_name_key(row["name"]))
         product = shop.product_effective_price(row, wallet, override) if wallet else row
         product_id = shop.public_api_product_id(row)
-        return {"id": product_id, "name": row["name"], "group": str(row.get("shop_group") or "Products"),
+        name = row["name"]
+        group = str(row.get("shop_group") or "Products")
+        stock = max(0, int(row.get("available_stock") or 0))
+        minimum = shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1)
+        maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
+        term = _plan_term(name)
+        return {"id": product_id, "name": name, "group": group, "term": term, "kind": _product_kind(f"{name} {group}"),
+                "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
                 "description": row.get("description_en") or row.get("description") or "",
-                "stock": max(0, int(row.get("available_stock") or 0)), "price": product.get("price_usdt", 0),
-                "min": shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1),
-                "max": shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)}
+                "stock": stock, "price": product.get("price_usdt", 0), "min": minimum, "max": maximum,
+                "available": min(stock, maximum) >= minimum}
+
+    def listed_products():
+        prices = shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}
+        products = (normalize_product(row, prices) for row in current_products())
+        return [product for product in products if product["price"] > 0]
+
+    def product_groups(products):
+        counts = {}
+        for product in products:
+            group = product["group"]
+            counts[group] = counts.get(group, 0) + 1
+        return dict(sorted(counts.items(), key=lambda item: item[0].casefold()))
 
     @app.get("/")
     def index():
+        if any(request.args.get(key) for key in ("q", "group", "stock", "sort")):
+            return catalogue()
+        products = listed_products()
+        available = [item for item in products if item["available"]]
+        ordered = available + [item for item in products if not item["available"]]
+        featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
+        return render_template("index.html", products=ordered[:6], featured=featured,
+                               groups=product_groups(products), count=len(products),
+                               maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/catalogue")
+    def catalogue():
         query = request.args.get("q", "").strip()[:100]
         selected = request.args.get("group", "").strip()[:100]
         in_stock = request.args.get("stock") == "1"
         sort = request.args.get("sort", "")
         if sort not in {"price-asc", "price-desc", "name"}:
             sort = ""
-        wallet = g.wallet
-        prices = shop.user_product_custom_price_map(db, wallet["user_id"]) if wallet else {}
-        products = []
-        groups = set()
-        for row in current_products():
-            product = normalize_product(row, prices)
-            if product["price"] <= 0:
-                continue
-            groups.add(product["group"])
-            if selected and product["group"] != selected:
-                continue
-            if query.casefold() not in f"{product['name']} {product['group']}".casefold():
-                continue
-            if in_stock and product["stock"] < product["min"]:
-                continue
-            products.append(product)
+        all_products = listed_products()
+        groups = product_groups(all_products)
+        products = [item for item in all_products
+                    if (not selected or item["group"] == selected)
+                    and query.casefold() in f"{item['name']} {item['group']}".casefold()
+                    and (not in_stock or item["available"])]
         if sort.startswith("price"):
             products.sort(key=lambda product: product["price"], reverse=sort == "price-desc")
         elif sort == "name":
             products.sort(key=lambda product: product["name"].casefold())
         else:
-            products.sort(key=lambda product: product["stock"] < product["min"])
-        featured = None
-        nord_feature = False
-        if products and not (query or selected or in_stock or sort):
-            available = [item for item in products if item["stock"] >= item["min"] and item["max"] >= item["min"]]
-            nord = next((item for item in products
-                         if re.search(r"\bnord[\s-]*vpn\b", item["name"], re.IGNORECASE)
-                         and re.search(r"\b(?:3|three)[\s–—-]*m(?:os?|onths?)?\b", item["name"], re.IGNORECASE)), None)
-            featured = nord or (available or products)[0]
-            nord_feature = nord is not None
-        return render_template("index.html", products=products, groups=sorted(groups, key=str.casefold), query=query,
+            products.sort(key=lambda item: not item["available"])
+        sections = {}
+        if not (query or selected or sort) and len(groups) > 1:
+            for item in products:
+                sections.setdefault(item["group"], []).append(item)
+        return render_template("catalogue.html", products=products, groups=groups, query=query, count=len(all_products),
                                selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
-                               featured=featured, nord_feature=nord_feature,
+                               sections=sections,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/product/<product_id>")
+    def product_detail(product_id):
+        products = listed_products()
+        product = next((item for item in products if item["id"] == product_id), None)
+        if product is None:
+            abort(404)
+        related = [item for item in products if item["group"] == product["group"] and item["id"] != product_id]
+        return render_template("product.html", product=product, related=related[:4],
+                               maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/help")
+    def help_center():
+        settings = shop.get_secret_settings(db)
+        names = str(settings.get("support_usernames") or "").split(",")
+        support = [name for raw in names if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name := raw.strip().lstrip("@"))]
+        return render_template("help.html", support=support)
 
     @app.get("/login")
     def login():
@@ -353,8 +422,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if not g.wallet:
             return wallet_redirect()
         row = own_deposit(ref_id)
+        seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
         return render_template("deposit_detail.html", row=row, checkout_product=session.get("checkout_product"),
-                               expired=row["web_method"]["kind"] == "crypto" and row["web_pay_before"] <= shop.utcnow().timestamp())
+                               seconds_left=seconds_left, expired=row["web_method"]["kind"] == "crypto" and seconds_left == 0)
 
     @app.get("/deposit/<ref_id>/status")
     def deposit_status(ref_id):
@@ -527,10 +597,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
 
     @app.errorhandler(403)
     @app.errorhandler(404)
+    @app.errorhandler(405)
     @app.errorhandler(503)
     def error_page(error):
-        titles = {403: "Access unavailable", 404: "Page not found", 503: "Shop temporarily unavailable"}
-        return render_template("error.html", title=titles[error.code]), error.code
+        return render_template("error.html", code=error.code), error.code
 
     return app
 

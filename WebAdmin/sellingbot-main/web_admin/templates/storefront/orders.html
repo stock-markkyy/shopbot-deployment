@@ -1,20 +1,22 @@
 {% extends "base.html" %}
 {% block title %}Orders{% endblock %}
 {% block content %}
-<section class="wrap page-space order-area">
-  <div class="page-heading"><h1>Your orders</h1><p>Track purchases and open your delivered items.</p></div>
+<div class="wrap page">
+  {{ ui.account_nav('orders') }}
+  <header class="page-heading"><h1>Your orders</h1><p>Track your purchases and open your digital deliveries.</p></header>
   {% if orders %}
-  <ul class="order-list">
-    {% for order in orders %}
-    <li>
-      <div><strong>{{ order.product_name }}</strong><small>#{{ order.order_id }} · {{ order.quantity }} item{% if order.quantity != 1 %}s{% endif %}</small></div>
-      <span class="status {{ order.status }}">{{ (order.status or 'pending')|replace('_', ' ') }}</span>
-      <a href="{{ url_for('order_detail', order_id=order.order_id) }}">View order ↗</a>
-    </li>
-    {% endfor %}
-  </ul>
+    <div class="activity-list">
+      {% for order in orders %}
+      <a class="history-row" href="{{ url_for('order_detail', order_id=order.order_id) }}">
+        <div class="history-title"><strong>{{ order.product_name }}</strong><small>{{ display_date(order.created_at) }} · {{ order.quantity }} {{ 'item' if order.quantity == 1 else 'items' }} · <span class="reference">#{{ order.order_id }}</span></small></div>
+        <strong class="history-amount">{% if order.amount_usdt %}{{ money(order.amount_usdt) }} <small>USDT</small>{% endif %}</strong>
+        {{ ui.order_state(order.status, order.delivery_revoked) }}
+        <span class="history-arrow">{{ ui.arrow('up') }}</span>
+      </a>
+      {% endfor %}
+    </div>
   {% else %}
-  <article class="card"><h2>No orders yet</h2><a class="button primary" href="{{ url_for('index') }}#catalogue">Browse products</a></article>
+    <section class="empty">{{ ui.glyph('orders', 'large') }}<h2>No orders yet</h2><p>Orders will appear here after you place them.</p><a class="button primary" href="{{ url_for('catalogue') }}">Browse products {{ ui.arrow() }}</a></section>
   {% endif %}
-</section>
+</div>
 {% endblock %}

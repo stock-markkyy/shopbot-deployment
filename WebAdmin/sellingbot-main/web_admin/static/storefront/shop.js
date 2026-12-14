@@ -70,7 +70,7 @@ if (checkout) {
 
 const catalogue = document.querySelector('[data-catalogue]');
 if (catalogue) {
-  const form = document.querySelector('[data-catalogue-form]');
+  const form = catalogue.querySelector('[data-catalogue-form]');
   const query = form.elements.q;
   const sort = catalogue.querySelector('[data-sort-picker]');
   const stock = catalogue.querySelector('[data-stock-picker]');
@@ -101,6 +101,7 @@ if (catalogue) {
       if (!next) throw new Error('Catalogue results unavailable');
       if (request.signal.aborted) return;
       results.replaceWith(next);
+      feedback.textContent = next.querySelector('[data-result-count]')?.textContent ?? '';
       for (const category of catalogue.querySelectorAll('[data-category]')) {
         const state = new FormData(form);
         state.set('group', category.dataset.category);
@@ -108,11 +109,6 @@ if (catalogue) {
         if (category.dataset.category === form.elements.group.value) category.setAttribute('aria-current', 'true');
         else category.removeAttribute('aria-current');
       }
-      const stockState = new FormData(form);
-      stockState.set('stock', form.elements.stock.value ? '' : '1');
-      stock.href = catalogueUrl(stockState);
-      if (form.elements.stock.value) stock.setAttribute('aria-current', 'true');
-      else stock.removeAttribute('aria-current');
       history.replaceState(null, '', target);
     } catch (error) {
       if (error.name !== 'AbortError') window.location.assign(target);
@@ -124,7 +120,6 @@ if (catalogue) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     void refreshCatalogue();
-    catalogue.scrollIntoView({ block: 'start' });
   });
   query.addEventListener('input', () => {
     controller?.abort();
@@ -132,34 +127,39 @@ if (catalogue) {
     timer = setTimeout(refreshCatalogue, 250);
   });
   sort.addEventListener('change', () => {
-    form.elements.sort.value = sort.value;
     void refreshCatalogue();
   });
+  stock.addEventListener('change', () => void refreshCatalogue());
   catalogue.addEventListener('click', (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.target.closest('[data-category], [data-stock-picker], [data-clear-filters]');
+    const link = event.target.closest('[data-category], [data-clear-filters]');
     if (!link) return;
     event.preventDefault();
     if (link.hasAttribute('data-category')) form.elements.group.value = link.dataset.category;
-    if (link.hasAttribute('data-stock-picker')) form.elements.stock.value = form.elements.stock.value ? '' : '1';
     if (link.hasAttribute('data-clear-filters')) {
       query.value = '';
       form.elements.group.value = '';
-      form.elements.stock.value = '';
-      form.elements.sort.value = '';
+      stock.checked = false;
       sort.value = '';
       query.focus();
     }
     void refreshCatalogue();
   });
+  const focusSearch = () => {
+    if (location.hash === '#catalogue-search') query.focus({ preventScroll: true });
+  };
+  window.addEventListener('hashchange', focusSearch);
+  focusSearch();
 }
 
-const expiry = document.querySelector('[data-expiry]');
+const expiry = document.querySelector('[data-seconds-left]');
 if (expiry) {
+  const startedAt = performance.now();
   function showTime() {
-    const seconds = Math.max(0, Math.ceil(Number(expiry.dataset.expiry) - Date.now() / 1000));
+    const seconds = Math.max(0, Math.ceil(Number(expiry.dataset.secondsLeft) - (performance.now() - startedAt) / 1000));
     if (seconds === 0) {
-      expiry.textContent = 'Payment window ended. If you already paid, check the transfer below.';
+      document.querySelector('[data-payment-instructions]').hidden = true;
+      document.querySelector('[data-expired-message]').hidden = false;
       return;
     }
     expiry.textContent = 'Send within ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');

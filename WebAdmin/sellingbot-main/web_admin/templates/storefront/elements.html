@@ -1,0 +1,42 @@
+{% macro glyph(kind='general', size='') -%}<span aria-hidden="true" class="glyph glyph-{{ kind }} {{ size }}"><i></i></span>{%- endmacro %}
+{% macro arrow(direction='right') -%}<span class="arrow arrow-{{ direction }}" aria-hidden="true"></span>{%- endmacro %}
+{% macro inventory(available) -%}<span class="stock {{ 'in-stock' if available else 'sold-out' }}"><i></i>{{ 'In stock' if available else 'Sold out' }}</span>{%- endmacro %}
+{% macro order_state(status, revoked=false) -%}
+  {% set state = 'revoked' if revoked else status %}
+  {% set labels = {'delivered':'Delivered', 'pending':'Awaiting payment', 'paid':'Paid', 'pending_stock':'Awaiting stock', 'api_processing':'Processing', 'processing':'Processing', 'completed':'Completed', 'failed':'Failed', 'expired':'Expired', 'refunded':'Refunded', 'cancelled':'Cancelled', 'rejected':'Rejected', 'revoked':'Delivery revoked'} %}
+  <span class="state {{ 'positive' if state in ['delivered','completed'] else 'negative' if state in ['failed','rejected','expired','cancelled','revoked'] else 'attention' }}"><i></i>{{ labels.get(state, (state or 'pending')|replace('_', ' ')|capitalize) }}</span>
+{%- endmacro %}
+{% macro deposit_state(status, expired=false) -%}
+  {% set labels = {'web_payment_open':'Awaiting transfer', 'web_payment_submitted':'In review', 'web_payment_verified':'Credit pending', 'completed':'Credited', 'rejected':'Rejected'} %}
+  <span class="state {{ 'positive' if status == 'completed' else 'negative' if expired or status == 'rejected' else 'attention' }}"><i></i>{{ 'Payment window ended' if expired and status == 'web_payment_open' else labels.get(status, (status or 'pending')|replace('_',' ')|capitalize) }}</span>
+{%- endmacro %}
+{% macro account_nav(active) -%}
+<nav class="account-nav" aria-label="Account navigation">
+  <a href="{{ url_for('wallet') }}" {% if active == 'wallet' %}aria-current="page"{% endif %}>Wallet</a>
+  <a href="{{ url_for('orders') }}" {% if active == 'orders' %}aria-current="page"{% endif %}>Orders</a>
+  <a href="{{ url_for('help_center') }}">Help</a>
+</nav>
+{%- endmacro %}
+{% macro product_card(product) -%}
+<article class="product-card">
+  <div class="product-card-top">
+    {{ glyph(product.kind) }}
+    {{ inventory(product.available) }}
+  </div>
+  <div class="product-card-body">
+    <h3>{{ product.name }}</h3>
+    <p>{{ product.group }}{% if product.term %}<span aria-hidden="true">·</span>{{ product.term }}{% endif %}</p>
+  </div>
+  <div class="product-card-foot">
+    <div class="product-price"><strong>{{ money(product.price) }}</strong><small>USDT</small></div>
+    <a class="product-open" href="{{ url_for('product_detail', product_id=product.id) }}" aria-label="View {{ product.name }}">View<span class="sr-only"> {{ product.name }}</span> {{ arrow('up') }}</a>
+  </div>
+</article>
+{%- endmacro %}
+{% macro category_link(group, count) -%}
+<a class="category-tile" href="{{ url_for('catalogue', group=group) }}">
+  {{ glyph(product_kind(group)) }}
+  <span><strong>{{ group }}</strong><small>{{ count }} {{ 'product' if count == 1 else 'products' }}</small></span>
+  {{ arrow() }}
+</a>
+{%- endmacro %}

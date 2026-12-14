@@ -1,8 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ title }}{% endblock %}
+{% set errors = {403: ('Access unavailable', 'Sign in with the account that owns this order or wallet.'), 404: ('Page not found', 'The product or page you’re looking for may have moved.'), 405: ('This action is unavailable', 'Open the original page and try again.'), 503: ('Temporarily unavailable', 'The shop couldn’t complete this request right now. Please try again shortly.')} %}
+{% set error = errors[code] %}
+{% block title %}{{ error[0] }}{% endblock %}
 {% block content %}
-<section class="wrap narrow page-space"><article class="card">
-  <h1>{{ title }}</h1>
-  <a class="button secondary" href="{{ url_for('index') }}">Back to shop</a>
-</article></section>
+<div class="wrap page compact-page">
+  <section class="card recovery-card">{{ ui.glyph('general', 'large') }}
+    <h1>{{ error[0] }}</h1><p>{{ error[1] }}</p>
+    <div class="button-row"><a class="button primary" href="{{ url_for('catalogue') }}">Browse the shop {{ ui.arrow() }}</a><a class="button secondary" href="{{ url_for('help_center') }}">Help Centre</a></div>
+  </section>
+</div>
 {% endblock %}

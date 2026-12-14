@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Shop{% endblock %}
+{% block content %}
+<div class="wrap page" data-catalogue>
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('index') }}">Home</a><span aria-current="page">Shop</span></nav>
+  <header class="page-heading"><h1>Shop products</h1><p>Prices are shown in USDT. Open a product to see its plan and details.</p></header>
+  <div class="filter-panel">
+    {% if groups|length > 1 %}
+      <nav class="category-filters" aria-label="Filter by category">
+        <a class="filter-tab" data-category="" href="{{ url_for('catalogue', q=query, sort=sort, stock='1' if in_stock else '') }}" {% if not selected %}aria-current="true"{% endif %}>All <small>{{ count }}</small></a>
+        {% for group, size in groups.items() %}
+          <a class="filter-tab" data-category="{{ group }}" href="{{ url_for('catalogue', q=query, group=group, sort=sort, stock='1' if in_stock else '') }}" {% if group == selected %}aria-current="true"{% endif %}>{{ group }} <small>{{ size }}</small></a>
+        {% endfor %}
+      </nav>
+    {% endif %}
+    <form class="catalogue-form" method="get" action="{{ url_for('catalogue') }}" role="search" data-catalogue-form>
+      <input type="hidden" name="group" value="{{ selected }}">
+      <div class="search">
+        <span class="search-mark" aria-hidden="true"></span>
+        <label class="sr-only" for="catalogue-search">Search products</label>
+        <input id="catalogue-search" name="q" type="search" value="{{ query }}" placeholder="Search products" maxlength="100">
+        <button type="submit" class="button secondary">Search</button>
+      </div>
+      <div class="filter-tools">
+        <label class="check-filter"><input type="checkbox" name="stock" value="1" data-stock-picker {% if in_stock %}checked{% endif %}> In stock only</label>
+        <label class="sort-field">Sort by
+          <select name="sort" data-sort-picker aria-label="Sort products">
+            {% for key, label in [('', 'Featured'), ('price-asc', 'Price: low to high'), ('price-desc', 'Price: high to low'), ('name', 'Name: A to Z')] %}
+              <option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+    </form>
+  </div>
+  <div data-results aria-busy="false">
+    <div class="result-line"><p data-result-count>{{ products|length }} {{ 'product' if products|length == 1 else 'products' }}{% if selected %} in {{ selected }}{% endif %}</p>{% if filtered or sort %}<a class="text-link" data-clear-filters href="{{ url_for('catalogue') }}">Clear filters</a>{% endif %}</div>
+    {% if maintenance %}<p class="notice">Checkout is temporarily paused. You can still browse.</p>{% endif %}
+    {% if sections %}
+      {% for group, items in sections.items() %}
+        <section class="catalogue-section">
+          <div class="section-heading"><h2>{{ ui.glyph(product_kind(group), 'small') }}{{ group }}</h2></div>
+          <div class="product-grid">{% for product in items %}{{ ui.product_card(product) }}{% endfor %}</div>
+        </section>
+      {% endfor %}
+    {% elif products %}
+      <div class="product-grid">{% for product in products %}{{ ui.product_card(product) }}{% endfor %}</div>
+    {% else %}
+      <div class="empty">{{ ui.glyph('general') }}<h2>{{ 'Nothing matches your filters' if filtered else 'No products listed yet' }}</h2>{% if filtered %}<p>Try a different product name or browse all categories.</p><a href="{{ url_for('catalogue') }}" data-clear-filters class="button secondary">Show all products</a>{% endif %}</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

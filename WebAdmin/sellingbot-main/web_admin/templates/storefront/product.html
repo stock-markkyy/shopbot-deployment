@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+<div class="wrap page">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('catalogue') }}">Shop</a><a href="{{ url_for('catalogue', group=product.group) }}">{{ product.group }}</a><span aria-current="page">{{ product.name }}</span></nav>
+  <header class="product-heading">
+    {{ ui.glyph(product.kind, 'large') }}
+    <div><h1>{{ product.name }}</h1><p>{{ product.group }}{% if product.term %}<span aria-hidden="true"> · </span>{{ product.term }}{% endif %}</p></div>
+  </header>
+  <div class="detail-grid">
+    <section class="card product-info" aria-labelledby="product-details">
+      {% if product.nord_art %}<img class="product-visual" src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" alt="Nord VPN 3M shown on a laptop screen">{% endif %}
+      <h2 id="product-details">Product details</h2>
+      {% if product.description %}<p class="multiline">{{ product.description|striptags }}</p>{% endif %}
+      <dl class="key-values">
+        {% if product.term %}<div><dt>Duration</dt><dd>{{ product.term }}</dd></div>{% endif %}
+        <div><dt>Availability</dt><dd>{{ ui.inventory(product.available) }}</dd></div>
+        {% if product.available %}<div><dt>Minimum quantity</dt><dd>{{ product.min }}</dd></div>{% endif %}
+        <div><dt>Delivery</dt><dd>Digital delivery in Orders</dd></div>
+      </dl>
+    </section>
+    <aside class="card sticky-panel">
+      <h2>Plan price</h2>
+      <p class="large-price"><strong>{{ money(product.price) }}</strong><small>USDT</small></p>
+      {% if maintenance %}<p class="notice">Checkout is paused for maintenance.</p>
+      {% elif not product.available %}<p class="notice">This plan is currently sold out.</p>
+      {% else %}
+        <a class="button primary wide" href="{{ url_for('checkout', product_id=product.id) }}">Continue to checkout {{ ui.arrow() }}</a>
+      {% endif %}
+      <p class="subtext">Pay with your shop wallet.</p>
+      <a class="text-link" href="{{ url_for('help_center') }}">Need help? {{ ui.arrow('up') }}</a>
+    </aside>
+  </div>
+  {% if related %}<section class="store-section"><div class="section-heading"><h2>More in {{ product.group }}</h2><a class="text-link" href="{{ url_for('catalogue', group=product.group) }}">View category {{ ui.arrow() }}</a></div><div class="product-grid">{% for item in related %}{{ ui.product_card(item) }}{% endfor %}</div></section>{% endif %}
+</div>
+{% endblock %}

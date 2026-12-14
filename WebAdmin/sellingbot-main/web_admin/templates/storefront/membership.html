@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Telegram membership{% endblock %}
 {% block content %}
-<section class="wrap narrow page-space"><article class="card">
-  <h1>{{ 'Couldn’t check membership' if unavailable else 'Join on Telegram' }}</h1>
-  {% if unavailable %}<p>Try again in a moment.</p>{% else %}
-    <p>Join the shop’s required Telegram communities before paying.</p>
-    {% for label, link in missing %}<p><a class="button secondary" href="{{ link }}" rel="noopener noreferrer">Join {{ label }} ↗</a></p>{% endfor %}
-  {% endif %}
-  <a class="button primary" href="{{ url_for('checkout', product_id=product_id) }}">Return to checkout</a>
-</article></section>
+<div class="wrap page compact-page">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('checkout', product_id=product_id) }}">Checkout</a><span aria-current="page">Telegram membership</span></nav>
+  <section class="card recovery-card">{{ ui.glyph('privacy', 'large') }}
+    <h1>{{ 'We couldn’t check your membership' if unavailable else 'Join the shop on Telegram' }}</h1>
+    {% if unavailable %}<p>Return to checkout and try again in a moment.</p>
+    {% else %}
+      <p>Join the required shop communities from the Telegram account linked to your wallet, then return to checkout.</p>
+      <div class="button-row">{% for label, link in missing %}<a class="button secondary" href="{{ link }}" rel="noopener noreferrer">Join {{ label }} {{ ui.arrow('up') }}</a>{% endfor %}</div>
+    {% endif %}
+    <a class="button primary" href="{{ url_for('checkout', product_id=product_id) }}">Return to checkout {{ ui.arrow() }}</a>
+  </section>
+</div>
 {% endblock %}
