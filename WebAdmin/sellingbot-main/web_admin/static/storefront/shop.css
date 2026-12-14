@@ -66,15 +66,15 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 }
 .brand-mark{
   display:inline-block;flex:none;width:44px;height:44px;
-  background:url(stock-markkyy-logo.webp) 40% 49%/222% auto no-repeat
+  background:url(stock-markkyy-cart-transparent.webp) 41% 49%/230% auto no-repeat
 }
 .brand-wordmark{
   display:block;width:145px;min-width:0;aspect-ratio:7.6;
-  background:url(stock-markkyy-wordmark.webp) 50% 46%/115% auto no-repeat
+  background:url(stock-markkyy-wordmark-transparent.webp) 50% 48%/105% auto no-repeat
 }
-.brand-mark,.brand-wordmark{filter:contrast(1.13);mix-blend-mode:multiply}
-:root[data-theme="dark"] :is(.brand-mark,.brand-wordmark),.login-context .brand-mark{
-  filter:contrast(1.13) invert(1) hue-rotate(180deg);mix-blend-mode:screen
+:root[data-theme="dark"] .brand-wordmark{filter:invert(1)}
+:root[data-theme="dark"] .brand-mark,.login-context .brand-mark{
+  filter:invert(1) hue-rotate(180deg)
 }
 .site-nav,.nav-actions{display:flex;align-items:center;gap:7px}
 .site-nav a{min-height:41px;display:grid;place-items:center;padding:7px 13px;border-radius:9px;color:var(--muted);font-size:.92rem;font-weight:700;white-space:nowrap}
