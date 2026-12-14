@@ -6,6 +6,7 @@
   <div>
     <h1>Manage product</h1>
     <p><a href="{{ url_for('products') }}">← Back to products</a></p>
+    {% if can_access('website_product_form') %}<p><a href="{{ url_for('website_product_form', product_id=product.api_public_product_id) }}">Manage website listing and image ↗</a></p>{% endif %}
   </div>
   {% if can_access('resend_fresh_stock_notification') %}
   <form method="post" action="{{ url_for('resend_fresh_stock_notification', name=product.name) }}" class="manual-stock-notify-form page-stock-notify-form" data-product-danger-confirm data-confirm-title="Resend fresh stock notification?" data-confirm-action="Send notification" data-confirm-message="This will send the fresh stock notification again for this product to users. Current available stock: {{ product.available_stock or 0 }}." data-confirm-button="Send notification" data-confirm-tone="primary">

@@ -18,7 +18,10 @@
 </nav>
 {%- endmacro %}
 {% macro product_card(product) -%}
-<article class="product-card">
+<article class="product-card {{ 'has-listing-image' if product.image_url else '' }}">
+  {% if product.image_url %}
+    <img class="listing-background" src="{{ product.image_url }}" width="{{ product.image_width }}" height="{{ product.image_height }}" alt="" loading="lazy" decoding="async">
+  {% endif %}
   <div class="product-card-top">
     {{ glyph(product.kind) }}
     {{ inventory(product.available) }}

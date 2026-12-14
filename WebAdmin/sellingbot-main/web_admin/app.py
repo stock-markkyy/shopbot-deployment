@@ -35,6 +35,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 import requests
 from web_admin import storefront_payments as website_deposits
+from web_admin.storefront_admin import register_website_routes
+from web_admin.storefront_listings import StorefrontAdminRequest
 from utils.premium_emojis import DEFAULTS as EMOJI_DEFAULTS, EMOJI_CHOICES, mapping as premium_mapping, form_settings as premium_form_settings, transform_payload, emoji_rejected, plain_product_payload, multipart_data, file_positions, rewind_files
 from bson import ObjectId
 from dotenv import load_dotenv
@@ -162,6 +164,7 @@ READ_ONLY_ADMIN_PAGES = {
     "help_page", "live_state", "login_form", "orders", "payment_settings_form", "payments",
     "pending_orders", "product_requests", "products", "ranking", "replacements",
     "secret_settings_form", "supplier_apis", "users", "wallet_reconciliation",
+    "website_settings", "website_product_form", "website_image_preview",
 }
 # Backwards-compatible default keeps existing Railway/Atlas deployments working.
 # Set MONGO_TLS_ALLOW_INVALID_CERTIFICATES=0 after your MongoDB TLS chain is valid.
@@ -806,6 +809,7 @@ def stock_manager_payout_paid_by_label(db, record: dict | None) -> str:
 
 def create_app() -> Flask:
     app = Flask(__name__)
+    app.request_class = StorefrontAdminRequest
     app.db = GuardedDatabase(_connect_db())  # type: ignore[attr-defined]
     app.db.wallet_ledger.create_index([("user_id", 1), ("currency", 1)])
     ensure_api_indexes(app.db)
@@ -1010,6 +1014,7 @@ def create_app() -> Flask:
     register_delivery_routes(app, sys.modules[__name__])
     register_operations_routes(app, sys.modules[__name__])
     register_vendor_catalog_routes(app, sys.modules[__name__])
+    register_website_routes(app, sys.modules[__name__], login_required, owner_required, csrf_required, log_admin_action)
     from web_admin.storefront import mount_storefront
     mount_storefront(app, sys.modules[__name__])
     if background_worker:
@@ -1437,18 +1442,18 @@ def public_api_product_id(product: dict | None) -> str:
     return saved or str(product.get("_id") or "")
 
 
-def find_product_by_public_api_id(db, product_id: str) -> dict | None:
+def find_product_by_public_api_id(db, product_id: str, projection=None) -> dict | None:
     raw = str(product_id or "").strip()
     clean = normalize_api_product_id(raw)
     if clean:
-        product = db.products.find_one({"api_product_id": clean})
+        product = db.products.find_one({"api_product_id": clean}, projection)
         if product:
             return product
     if ObjectId.is_valid(raw):
-        product = db.products.find_one({"_id": ObjectId(raw)})
+        product = db.products.find_one({"_id": ObjectId(raw)}, projection)
         if product:
             return product
-    return db.products.find_one({"name": name_regex(raw)})
+    return db.products.find_one({"name": name_regex(raw)}, projection)
 
 
 def ensure_user_api_key_sync(db, user_id: int, username: str = "") -> str:

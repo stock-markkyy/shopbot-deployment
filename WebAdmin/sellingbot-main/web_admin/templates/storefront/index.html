@@ -4,8 +4,8 @@
 <section class="home-intro">
   <div class="wrap home-grid">
     <div class="home-copy">
-      <h1>Digital subscriptions<br class="desktop-break"> and products<span class="title-dot">.</span></h1>
-      <p>Find a product, see the price upfront, and get your delivery in Orders.</p>
+      {% if homepage.headline %}<h1>{{ homepage.headline }}</h1>{% else %}<h1>Digital subscriptions<br class="desktop-break"> and products<span class="title-dot">.</span></h1>{% endif %}
+      <p>{{ homepage.intro or 'Find a product, see the price upfront, and get your delivery in Orders.' }}</p>
       <form class="search home-search" action="{{ url_for('catalogue') }}" method="get" role="search">
         <span class="search-mark" aria-hidden="true"></span>
         <label class="sr-only" for="home-search">Search products</label>
@@ -16,8 +16,10 @@
     </div>
     {% if featured %}
     <a class="featured-card" href="{{ url_for('product_detail', product_id=featured.id) }}">
-      <div class="featured-art {{ 'with-photo' if featured.nord_art else 'art-' + featured.kind }}">
-        {% if featured.nord_art %}
+      <div class="featured-art {{ 'with-photo' if featured.image_url or featured.nord_art else 'art-' + featured.kind }}">
+        {% if featured.image_url %}
+          <img class="featured-upload" src="{{ featured.image_url }}" width="{{ featured.image_width }}" height="{{ featured.image_height }}" alt="{{ featured.image_alt }}" fetchpriority="high">
+        {% elif featured.nord_art %}
           <img src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" alt="Nord VPN 3M on a laptop screen" fetchpriority="high">
         {% else %}
           <div class="feature-symbol">{{ ui.glyph(featured.kind) }}</div>

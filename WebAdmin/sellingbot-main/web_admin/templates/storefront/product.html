@@ -9,7 +9,11 @@
   </header>
   <div class="detail-grid">
     <section class="card product-info" aria-labelledby="product-details">
-      {% if product.nord_art %}<img class="product-visual" src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" alt="Nord VPN 3M shown on a laptop screen">{% endif %}
+      {% if product.image_url %}
+        <img class="product-visual listing-upload" src="{{ product.image_url }}" width="{{ product.image_width }}" height="{{ product.image_height }}" alt="{{ product.image_alt }}">
+      {% elif product.nord_art %}
+        <img class="product-visual" src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" alt="Nord VPN 3M shown on a laptop screen">
+      {% endif %}
       <h2 id="product-details">Product details</h2>
       {% if product.description %}<p class="multiline">{{ product.description|striptags }}</p>{% endif %}
       <dl class="key-values">

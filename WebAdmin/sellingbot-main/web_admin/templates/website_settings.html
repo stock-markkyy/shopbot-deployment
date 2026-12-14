@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Website Storefront{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=1">{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div><h1>Website Storefront</h1><p>Manage the homepage, website listings, and product images.</p></div>
+  <a class="website-action" href="{{ public_url }}" target="_blank" rel="noopener noreferrer">Open storefront ↗</a>
+</header>
+<div class="website-settings-grid">
+  <section class="panel">
+    <h2>Homepage</h2>
+    <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Store name<input name="name" maxlength="48" value="{{ configuration.name|default('') }}" placeholder="Use the current store name"></label>
+      <label>Homepage heading<input name="headline" maxlength="72" value="{{ configuration.headline|default('') }}" placeholder="Digital subscriptions and products."></label>
+      <label>Homepage description<textarea name="intro" maxlength="170" rows="2" placeholder="Find a product, see the price upfront, and get your delivery in Orders.">{{ configuration.intro|default('') }}</textarea></label>
+      <label>Featured product<select name="featured_product_id">
+        <option value="">Choose automatically</option>
+        {% for product in choices %}<option value="{{ product.id }}" {% if configuration.featured_product_key == product.key %}selected{% endif %}>{{ product.name }}</option>{% endfor %}
+      </select></label>
+      <div><button class="primary" type="submit">Save homepage</button></div>
+    </form>
+  </section>
+  <aside class="panel website-quick-links">
+    <h2>Website payments</h2>
+    <a href="{{ url_for('payment_settings_form', _anchor='website-payments') }}"><strong>Payment Settings</strong><small>Set up deposit methods.</small><span aria-hidden="true">↗</span></a>
+    <a href="{{ url_for('payments') }}"><strong>Payment Reviews</strong><small>Review submitted transfers.</small><span aria-hidden="true">↗</span></a>
+  </aside>
+</div>
+<section class="panel" aria-labelledby="website-products">
+  <div class="website-list-heading">
+    <div><h2 id="website-products">Products</h2><p>Upload an image or change a product’s website visibility.</p></div>
+    <form class="search-form" method="get" action="{{ url_for('website_settings') }}#website-products" role="search">
+      <label class="sr-only" for="website-search">Search products</label>
+      <input id="website-search" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Search products">
+      <button type="submit">Search</button>
+    </form>
+  </div>
+  {% if products %}
+    <ul class="website-list">
+      {% for product in products %}
+        <li class="website-row">
+          {% if product.image_version %}
+            <img class="website-list-image" src="{{ url_for('website_image_preview', product_id=product.id, version=product.image_version) }}" alt="" width="64" height="44" loading="lazy">
+          {% else %}
+            <span class="website-list-image website-no-image" aria-hidden="true">—</span>
+          {% endif %}
+          <div class="website-product-name"><strong>{{ product.name }}</strong><small>{{ product.group or 'Products' }} · {{ 'Image uploaded' if product.image_version else 'No image' }}</small></div>
+          <span class="badge {{ 'success-badge' if not product.reason else '' }}">{{ product.reason or 'Visible online' }}</span>
+          <a class="website-action" href="{{ url_for('website_product_form', product_id=product.id) }}">Edit listing</a>
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "pagination.html" %}
+  {% else %}
+    <p>{{ 'No matching products.' if q else 'Add a product in Products & Stock to manage its website listing here.' }}</p>
+  {% endif %}
+</section>
+{% endblock %}

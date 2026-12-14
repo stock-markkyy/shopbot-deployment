@@ -28,6 +28,7 @@ from web_admin.admin_security import active_path
 from web_admin.api_security import rate_limit
 from web_admin.buyer_api import purchase_with_wallet
 from web_admin import storefront_payments as deposits
+from web_admin import storefront_listings as listing_settings
 from web_admin.storefront_auth import (
     TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     normalize_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email,
@@ -158,7 +159,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
 
     @app.before_request
     def session_account():
-        if request.endpoint == "static":
+        if request.endpoint in {"static", "product_image"}:
             return
         email = session.get("email")
         g.account = db.storefront_accounts.find_one({"_id": email}) if email else None
@@ -167,7 +168,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
 
     @app.after_request
     def security_headers(response):
-        if request.endpoint != "static":
+        image_response = request.endpoint == "product_image" and response.status_code in {200, 206, 304}
+        if request.endpoint != "static" and not image_response:
             response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -182,9 +184,15 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     def common_context():
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
-        return {"shop_name": app.config["SHOP_NAME"], "bot_url": app.config["SHOP_BOT_URL"],
+        return {"shop_name": presentation().get("name") or app.config["SHOP_NAME"], "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind}
+
+    def presentation():
+        if "storefront_presentation" not in g:
+            settings = shop.get_setting(db, listing_settings.SETTINGS_KEY, {})
+            g.storefront_presentation = settings if isinstance(settings, dict) else {}
+        return g.storefront_presentation
 
     def check_csrf():
         expected = session.get("csrf")
@@ -209,7 +217,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
                 stock_cache.update(timestamp=now, products=[row for row in products if row.get("api_enabled") is not False])
             return stock_cache["products"]
 
-    def normalize_product(row, prices=None):
+    def normalize_product(row, prices=None, listing=None):
         wallet = g.wallet
         override = (prices or {}).get(shop.product_name_key(row["name"]))
         product = shop.product_effective_price(row, wallet, override) if wallet else row
@@ -220,7 +228,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         minimum = shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1)
         maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
         term = _plan_term(name)
+        media = listing or {}
+        version = media.get("image_version")
+        url = url_for("product_image", product_id=product_id, version=version) if version else ""
         return {"id": product_id, "name": name, "group": group, "term": term, "kind": _product_kind(f"{name} {group}"),
+                "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
+                "image_width": media.get("image_width"), "image_height": media.get("image_height"),
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
                 "description": row.get("description_en") or row.get("description") or "",
                 "stock": stock, "price": product.get("price_usdt", 0), "min": minimum, "max": maximum,
@@ -228,7 +241,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
 
     def listed_products():
         prices = shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}
-        products = (normalize_product(row, prices) for row in current_products())
+        rows = current_products()
+        settings = listing_settings.listings_by_product(db, rows)
+        products = (normalize_product(row, prices, settings.get(row["_id"])) for row in rows
+                    if not settings.get(row["_id"], {}).get("hidden"))
         return [product for product in products if product["price"] > 0]
 
     def product_groups(products):
@@ -245,9 +261,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         products = listed_products()
         available = [item for item in products if item["available"]]
         ordered = available + [item for item in products if not item["available"]]
-        featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
+        homepage = presentation()
+        pinned = homepage.get("featured_product_key")
+        featured = next((item for item in products if item["key"] == pinned), None)
+        if not featured:
+            featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
         return render_template("index.html", products=ordered[:6], featured=featured,
                                groups=product_groups(products), count=len(products),
+                               homepage=homepage,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/catalogue")
@@ -288,6 +309,21 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         related = [item for item in products if item["group"] == product["group"] and item["id"] != product_id]
         return render_template("product.html", product=product, related=related[:4],
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/images/<product_id>/<version>.webp")
+    def product_image(product_id, version):
+        if not re.fullmatch(r"[a-f0-9]{28}", version):
+            abort(404)
+        product = listing_settings.lookup_product(db, shop, product_id)
+        if not product or product.get("enabled") is False or product.get("api_enabled") is False:
+            abort(404)
+        row = db.storefront_listings.find_one(
+            {"_id": product["_id"], "hidden": {"$ne": True}, "image_version": version},
+            {"image_version": 1, "image_data": 1},
+        )
+        if not row or not row.get("image_data"):
+            abort(404)
+        return listing_settings.image_response(row, public=True)
 
     @app.get("/help")
     def help_center():
@@ -526,7 +562,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         found = next((row for row in current_products() if shop.public_api_product_id(row) == product_id), None)
         if found is None:
             abort(404)
-        product = normalize_product(found, shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {})
+        listing = db.storefront_listings.find_one({"_id": found["_id"]}, listing_settings.LISTING_FIELDS) or {}
+        if listing.get("hidden"):
+            abort(404)
+        product = normalize_product(found, shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}, listing)
         if product["price"] <= 0:
             abort(404)
         ticket = None
@@ -553,6 +592,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             return redirect(url_for("checkout", product_id=product_id))
         if fields["user"] != g.wallet["user_id"] or fields["product"] != product_id:
             abort(403)
+        product = listing_settings.lookup_product(db, shop, product_id)
+        if product and db.storefront_listings.find_one({"_id": product["_id"], "hidden": True}, {"_id": 1}):
+            abort(404)
         uid = g.wallet["user_id"]
         if rate_limit(db, f"shop-purchase:{uid}", 10):
             flash("Please wait a minute before trying another checkout.")

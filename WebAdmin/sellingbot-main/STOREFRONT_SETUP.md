@@ -36,3 +36,9 @@ After applying the storefront update, use **WebAdmin → Payment Settings** to e
 - For manual payments, verify the actual recipient, amount, and transaction reference against the provider account before approving the deposit in **Payment Reviews**.
 
 In a staging environment or with your own test account, check that Wallet shows the correct method and recipient, verify a small transfer on each network you plan to enable, and confirm the credit appears once in both the site and Telegram.
+
+## Manage the storefront
+
+Open **Website Storefront** from the owner account’s WebAdmin sidebar. Edit the homepage text and choose a featured product there.
+
+Under **Products**, choose **Edit listing**, select a JPG, PNG, or WebP image up to 5 MB, and click **Save listing**. The image appears behind the product card text and on the product page. Uncheck **Show this product on the website** to hide a listing from website buyers. Product images and website settings are stored in the same MongoDB database as the shop.
