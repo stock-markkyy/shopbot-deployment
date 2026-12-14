@@ -146,6 +146,14 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .home-copy h1{font-size:clamp(2.65rem,5.6vw,5rem);line-height:1.01;letter-spacing:-.068em}
 .title-dot{color:var(--blue)}
 .home-copy p{font-size:clamp(.98rem,1.7vw,1.1rem);margin:17px 0 22px;max-width:390px}
+
+.home-copy .home-motto {
+  margin: clamp(11px, 2vw, 17px) 0 0;
+  color: var(--blue);
+  font-size: clamp(.9rem, 1.5vw, 1rem);
+  font-weight: 700;
+}
+.home-copy .home-motto + p {margin-top: 7px}
 .home-copy .text-link{margin-top:14px}
 .search{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:11px;border:1px solid var(--field-border);background:var(--surface);border-radius:12px;padding:4px 4px 4px 13px;min-width:0}
 .search:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-halo)}

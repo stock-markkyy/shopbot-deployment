@@ -5,6 +5,7 @@
   <div class="wrap home-grid">
     <div class="home-copy">
       {% if homepage.headline %}<h1>{{ homepage.headline }}</h1>{% else %}<h1>Digital subscriptions<br class="desktop-break"> and products<span class="title-dot">.</span></h1>{% endif %}
+      <p class="home-motto">Reliable • Fast • Safe</p>
       <p>{{ homepage.intro or 'Find a product, see the price upfront, and get your delivery in Orders.' }}</p>
       <form class="search home-search" action="{{ url_for('catalogue') }}" method="get" role="search">
         <span class="search-mark" aria-hidden="true"></span>
