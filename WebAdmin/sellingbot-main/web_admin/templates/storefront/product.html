@@ -20,7 +20,7 @@
         {% if product.term %}<div><dt>Duration</dt><dd>{{ product.term }}</dd></div>{% endif %}
         <div><dt>Availability</dt><dd>{{ ui.inventory(product.available) }}</dd></div>
         {% if product.available %}<div><dt>Minimum quantity</dt><dd>{{ product.min }}</dd></div>{% endif %}
-        <div><dt>Delivery</dt><dd>Digital delivery in Orders</dd></div>
+        <div><dt>Delivery</dt><dd>Digital delivery on your order page</dd></div>
       </dl>
     </section>
     <aside class="card sticky-panel">
@@ -31,7 +31,6 @@
       {% else %}
         <a class="button primary wide" href="{{ url_for('checkout', product_id=product.id) }}">Continue to checkout {{ ui.arrow() }}</a>
       {% endif %}
-      <p class="subtext">Pay with your shop wallet.</p>
       <a class="text-link" href="{{ url_for('help_center') }}">Need help? {{ ui.arrow('up') }}</a>
     </aside>
   </div>

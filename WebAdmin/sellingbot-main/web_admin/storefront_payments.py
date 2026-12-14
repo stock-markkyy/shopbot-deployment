@@ -95,7 +95,7 @@ def deposit_minimum(settings):
 
 
 def find_deposit(db, ref_id, user_id):
-    return db.pending_payments.find_one({"_id": ref_id, "user_id": user_id, "web_deposit": True})
+    return db.pending_payments.find_one({"_id": ref_id, "user_id": user_id, "web_deposit": True, "pay_type": "wallet"})
 
 
 def create_deposit(db, *, form_id, user_id, method, amount_text, minimum, now, timeout_minutes):
@@ -110,6 +110,13 @@ def create_deposit(db, *, form_id, user_id, method, amount_text, minimum, now, t
     amount = Decimal(amount_text).quantize(MINOR)
     if amount < minimum:
         raise DepositError(f"The minimum deposit is {minimum:.2f} USDT.")
+    row = {"_id": ref_id, "ref_id": ref_id, "user_id": user_id, "pay_type": "wallet",
+           "load_amount": float(amount)}
+    return create_payment_quote(db, row, method, amount, now, timeout_minutes,
+                                owner={"user_id": user_id, "pay_type": "wallet"})
+
+
+def create_payment_quote(db, row, method, amount, now, timeout_minutes, *, owner):
     start = int(now.timestamp())
     # Expired quotes no longer occupy an amount. The old invoice can still be checked
     # using the transaction timestamp and its original payment window.
@@ -119,16 +126,15 @@ def create_deposit(db, *, form_id, user_id, method, amount_text, minimum, now, t
             {"web_pay_before": {"$lte": start}, "web_open_amount": {"$exists": True}},
             {"$unset": {"web_open_amount": ""}},
         )
-    row = {"_id": ref_id, "ref_id": ref_id, "web_deposit": True, "user_id": user_id, "pay_type": "wallet",
-           "method": method["id"], "web_method": method, "status": "web_payment_open",
-           "currency": "usdt", "load_amount": float(amount), "expected_usdt": float(amount),
-           "created_at": start, "web_pay_before": start + timeout_minutes * 60}
+    row.update(web_deposit=True, method=method["id"], web_method=method, status="web_payment_open",
+               currency="usdt", expected_usdt=float(amount), created_at=start,
+               web_pay_before=start + timeout_minutes * 60)
     for _ in range(12 if crypto else 1):
         if crypto:
             # Leave the bot's 3-decimal transfer amounts in their own range.
             millistep, microstep = divmod(secrets.randbelow(10 * 999), 999)
             suffix = millistep * 1000 + microstep + 1
-            total = amount + suffix * MICRO
+            total = amount.quantize(MINOR, rounding=ROUND_UP) + suffix * MICRO
             row.update(web_open_amount=f"{method['network']}:{total:.6f}",
                        web_pay_amount=f"{total:.6f}", usdt_network=method["network"])
         else:
@@ -138,13 +144,15 @@ def create_deposit(db, *, form_id, user_id, method, amount_text, minimum, now, t
             db.pending_payments.insert_one(row)
             return row
         except DuplicateKeyError:
-            existing = find_deposit(db, ref_id, user_id)
+            existing = db.pending_payments.find_one({"_id": row["_id"], "web_deposit": True, **owner})
             if existing:
                 return existing
     raise DepositError("A payment reference couldn’t be reserved. Reload and try again.")
 
 
 def settle_deposit(db, row, now):
+    if not row or row.get("pay_type") != "wallet":
+        return False
     if row["status"] == "completed":
         return True
     if row["status"] != "web_payment_verified":
@@ -175,9 +183,9 @@ def submit_manual(db, row, reference, now):
         raise DepositError("That payment reference has already been submitted.") from error
 
 
-def review_deposit(db, row, *, approve, reviewer, now):
+def review_deposit(db, row, *, approve, reviewer, now, settle=settle_deposit):
     if approve and row["status"] in {"web_payment_verified", "completed"}:
-        return settle_deposit(db, row, now)
+        return settle(db, row, now)
     fields = {"status": "web_payment_verified" if approve else "rejected",
               "reviewed_at": now, "reviewed_by": reviewer}
     update = {"$set": fields}
@@ -197,7 +205,7 @@ def review_deposit(db, row, *, approve, reviewer, now):
         raise DepositError("That transaction is already assigned to another payment.") from error
     if not reviewed:
         return False
-    return settle_deposit(db, reviewed, now) if approve else True
+    return settle(db, reviewed, now) if approve else True
 
 
 def verify_transfer(row, txn_hash):
@@ -217,9 +225,9 @@ def verify_transfer(row, txn_hash):
         raise DepositError("The network check took too long. Try checking this transfer again in a moment.") from error
 
 
-def verify_crypto(db, row, txn_hash, *, find_used_hash, now):
+def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_deposit):
     if row["status"] in {"web_payment_verified", "completed"}:
-        return settle_deposit(db, row, now)
+        return settle(db, row, now)
     if row["status"] != "web_payment_open":
         return False
     txn_hash = txn_hash.lower()
@@ -240,7 +248,7 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now):
     except (InvalidOperation, TypeError, ValueError):
         match = False
     if not match:
-        raise DepositError("The transfer amount or time doesn’t match this deposit. Contact support with your deposit reference.")
+        raise DepositError("The transfer amount or time doesn’t match this payment. Contact support with your payment reference.")
     try:
         verified = db.pending_payments.find_one_and_update(
             {"_id": row["_id"], "status": "web_payment_open"},
@@ -252,4 +260,4 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now):
         )
     except DuplicateKeyError as error:
         raise DepositError("That transfer has already been used.") from error
-    return settle_deposit(db, verified or find_deposit(db, row["ref_id"], row["user_id"]), now)
+    return settle(db, verified or db.pending_payments.find_one({"_id": row["_id"]}), now)

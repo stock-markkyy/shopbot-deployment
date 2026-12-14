@@ -8,31 +8,10 @@
   <div class="detail-grid">
     <section class="card payment-card">
       {% if state == 'web_payment_open' %}
-        {% if method.kind == 'crypto' and expired %}
-          <h2>Verify an earlier transfer</h2><p class="notice">If you sent the transfer before the payment window ended, check it below.</p>
-        {% else %}
-          <div data-payment-instructions>
-            <h2>{{ 'Make your transfer' if method.kind == 'crypto' else 'Complete your payment' }}</h2>
-            {% if method.kind == 'crypto' %}
-              <p>Send USDT on <strong>{{ method.network_label }}</strong> using the exact amount below. The extra digits identify this deposit.</p>
-            {% else %}<p class="multiline">{{ method.instructions }}</p>{% endif %}
-            <div class="copy-value"><div><span>Amount to send</span><strong>{{ row.web_pay_amount }} {{ method.unit }}</strong></div><button class="button secondary" type="button" data-copy-value="{{ row.web_pay_amount }}">Copy amount</button></div>
-            {% if method.destination %}<div class="copy-value"><div><span>{{ 'Receiving address' if method.kind == 'crypto' else 'Pay ID' }}</span><code>{{ method.destination }}</code></div><button class="button secondary" type="button" data-copy-value="{{ method.destination }}">Copy</button></div>{% endif %}
-            {% if method.kind == 'crypto' %}
-              <div class="qr-panel"><img src="{{ url_for('deposit_qr', ref_id=row.ref_id) }}" width="118" height="118" alt="QR code for the receiving address"><div><strong>Scan the address</strong><p>Use the network and amount shown above.</p><p class="countdown" data-seconds-left="{{ seconds_left }}" aria-live="off"></p></div></div>
-            {% endif %}
-          </div>
-          <p class="notice" data-expired-message hidden>The payment window ended. You can still check an earlier transfer below.</p>
-        {% endif %}
-        <div class="verify-section">
-          <h2>{{ 'Verify your transfer' if method.kind == 'crypto' else 'Submit payment reference' }}</h2>
-          <form class="fields" method="post" action="{{ url_for('check_deposit', ref_id=row.ref_id) }}">
-            <input type="hidden" name="csrf" value="{{ csrf_token }}">
-            <label for="reference">{{ 'Transaction hash' if method.kind == 'crypto' else 'Transaction reference' }}</label>
-            <input id="reference" name="reference" value="{{ row.web_last_hash|default('') }}" placeholder="{{ '0x…' if method.kind == 'crypto' else 'Reference from your payment receipt' }}" maxlength="128" autocomplete="off" spellcheck="false" required>
-            <button type="submit" class="button primary">{{ 'Check transfer' if method.kind == 'crypto' else 'Submit for review' }} {{ ui.arrow() }}</button>
-          </form>
-        </div>
+        {% set payment_name = 'deposit' %}
+        {% set payment_qr_url = url_for('deposit_qr', ref_id=row.ref_id) %}
+        {% set payment_check_url = url_for('check_deposit', ref_id=row.ref_id) %}
+        {% include "payment_instructions.html" %}
       {% elif state == 'web_payment_submitted' %}
         <h2>Payment submitted</h2><p>The shop will review your payment reference before crediting your wallet.</p>
         <dl class="key-values"><div><dt>Transaction reference</dt><dd class="reference">{{ row.web_reference }}</dd></div></dl>

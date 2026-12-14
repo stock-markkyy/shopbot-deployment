@@ -27,6 +27,7 @@ from utils.stock_subscriptions import DEFAULTS as STOCK_NOTICE_DEFAULTS
 from utils.buyer_api_settings import DEFAULTS as BUYER_API_DEFAULTS, normalize_endpoint_url
 from web_admin.stock_notifications import process_subscriptions
 from web_admin.group_announcements import enqueue_purchases
+from web_admin.storefront_guest import retry_pending_orders
 
 DEFAULTS = {
     "stock_reservations_enabled": "1",
@@ -305,6 +306,7 @@ def service_tick(app, shop):
                 sweep_reservations(db)
             process_alerts(app, shop, settings)
             process_subscriptions(app, shop, settings)
+            retry_pending_orders(db, shop)
         state = control.find_one({"_id": "backup"}) or {}
         fingerprint = hashlib.sha256(json.dumps({key: settings[key] for key in ("backup_enabled", "backup_schedule", "backup_time", "backup_timezone", "backup_interval_hours")}, sort_keys=True).encode()).hexdigest()
         if state.get("schedule_fingerprint") != fingerprint:

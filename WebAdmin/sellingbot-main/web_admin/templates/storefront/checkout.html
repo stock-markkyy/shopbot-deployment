@@ -3,7 +3,7 @@
 {% block content %}
 <div class="wrap page">
   <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('catalogue') }}">Shop</a><a href="{{ url_for('product_detail', product_id=product.id) }}">{{ product.name }}</a><span aria-current="page">Checkout</span></nav>
-  <header class="page-heading"><h1>Checkout</h1><p>Review the product and total before paying from your wallet.</p></header>
+  <header class="page-heading"><h1>Checkout</h1><p>Review your item and choose how you’d like to pay.</p></header>
   <div class="detail-grid">
     <section class="card">
       <h2>Your item</h2>
@@ -12,17 +12,38 @@
         <div><strong>{{ product.name }}</strong><small>{{ product.group }}{% if product.term %} · {{ product.term }}{% endif %}</small></div>
         {{ ui.inventory(product.available) }}
       </div>
+      {% if guest_ticket %}
+      <div class="guest-checkout">
+        <h2>Guest checkout</h2>
+        <p>We’ll email you a private link to follow your order and open your delivery.</p>
+        <form class="fields" data-unit-price="{{ product.guest_price }}" action="{{ url_for('open_guest_checkout', product_id=product.id) }}" method="post">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="guest_ticket" value="{{ guest_ticket }}">
+          <label for="guest-email">Email for your order</label>
+          <input id="guest-email" name="guest_email" type="email" autocomplete="email" maxlength="254" value="{{ account._id if account else '' }}" placeholder="you@example.com" required>
+          <label for="guest-quantity">Quantity</label>
+          <div class="stepper"><button type="button" data-step="-1" aria-label="Decrease quantity">−</button><input id="guest-quantity" name="quantity" type="number" inputmode="numeric" min="{{ product.min }}" max="{{ [product.stock, product.max]|min }}" value="{{ product.min }}" required><button type="button" data-step="1" aria-label="Increase quantity">+</button></div>
+          <label for="guest-method">Payment method</label>
+          <select id="guest-method" name="method" required>
+            {% for method in guest_methods %}<option value="{{ method.id }}">{{ method.label }}</option>{% endfor %}
+          </select>
+          <div class="total"><span>Order total</span><strong><output data-order-total>{{ money(product.guest_price * product.min) }}</output> <small>USDT</small></strong></div>
+          <button class="button primary wide" type="submit" data-order-pay>Continue to payment {{ ui.arrow() }}</button>
+        </form>
+      </div>
+      {% elif wallet %}
       <p class="line-note">You can open your delivery from <a href="{{ url_for('orders') }}">Orders</a> once it’s ready.</p>
+      {% endif %}
     </section>
     <aside class="card sticky-panel">
-      <h2>Order summary</h2>
+      <h2>{{ 'Pay with your wallet' if guest_ticket else 'Order summary' }}</h2>
       <dl class="key-values"><div><dt>Price per item</dt><dd>{{ money(product.price) }} USDT</dd></div>{% if wallet %}<div><dt>Available balance</dt><dd>{{ money(wallet.wallet_usdt) }} USDT</dd></div>{% endif %}</dl>
       {% if maintenance or not product.available %}
         <p class="notice">{{ 'Checkout is temporarily paused.' if maintenance else 'This product is currently sold out.' }}</p>
       {% elif not ticket %}
-        <p class="subtext">Use your shop wallet to complete this order.</p>
+        <p class="subtext">Have funds in your shop wallet? Use them here.</p>
         {% if account %}<a class="button primary wide" href="{{ url_for('wallet') }}">Link your wallet {{ ui.arrow() }}</a>
-        {% else %}<a class="button primary wide" href="{{ url_for('login', product=product.id) }}">Sign in to buy {{ ui.arrow() }}</a>{% endif %}
+        {% else %}<a class="button {{ 'secondary' if guest_ticket else 'primary' }} wide" href="{{ url_for('login', product=product.id) }}">{{ 'Sign in to use wallet' if guest_ticket else 'Sign in to buy' }} {{ ui.arrow() }}</a>{% endif %}
       {% else %}
         <form class="fields" data-unit-price="{{ product.price }}" data-balance="{{ wallet.wallet_usdt or 0 }}" action="{{ url_for('pay', product_id=product.id) }}" method="post">
           <input type="hidden" name="csrf" value="{{ csrf_token }}">

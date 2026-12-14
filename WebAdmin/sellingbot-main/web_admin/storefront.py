@@ -1,5 +1,6 @@
 """Public storefront with email sign-in and the linked Telegram shop wallet."""
 
+import hashlib
 import hmac
 import os
 import re
@@ -29,9 +30,10 @@ from web_admin.api_security import rate_limit
 from web_admin.buyer_api import purchase_with_wallet
 from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
+from web_admin import storefront_guest as guest
 from web_admin.storefront_auth import (
     TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
-    normalize_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email,
+    normalize_email, send_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email,
 )
 
 SHOP_PATH = "/shop"
@@ -154,6 +156,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
     db.storefront_accounts.create_index("telegram_user_id", unique=True, sparse=True)
     db.storefront_email_challenges.create_index("expires_at", expireAfterSeconds=0)
     quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-wallet-checkout")
+    guest_quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-guest-checkout")
     stock_cache = {"timestamp": 0.0, "products": []}
     stock_lock = threading.Lock()
 
@@ -332,6 +335,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         support = [name for raw in names if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name := raw.strip().lstrip("@"))]
         return render_template("help.html", support=support)
 
+    @app.get("/signup", endpoint="signup")
     @app.get("/login")
     def login():
         product_id = request.args.get("product", "").strip()
@@ -339,54 +343,77 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             session["checkout_product"] = product_id
         if g.account:
             return resume_checkout() if g.wallet else wallet_redirect()
-        return render_template("login.html", ready=email_ready(app.config), has_challenge=bool(session.get("challenge")))
+        signup = request.endpoint == "signup"
+        pending = session.get("account_challenge", {})
+        mode = "signup" if signup else "signin"
+        return render_template("login.html", signup=signup, ready=email_ready(app.config),
+                               has_challenge=bool(session.get("challenge")) and pending.get("mode") in {mode, "legacy", None},
+                               checkout_product=session.get("checkout_product"))
+
+    def email_throttled(email):
+        requester = session.setdefault("email_requester", secrets.token_urlsafe(18))
+        return (rate_limit(db, f"shop-email-ip:{request.remote_addr or 'unknown'}", 60)
+                or rate_limit(db, f"shop-email-browser:{requester}", 4)
+                or rate_limit(db, f"shop-email-address:{email}", 2))
 
     @app.post("/login/send")
     def send_code():
         check_csrf()
         if not email_ready(app.config):
             abort(503)
+        mode = request.form.get("mode", "legacy")
+        if mode not in {"signin", "signup", "legacy"}:
+            abort(400)
+        endpoint = "signup" if mode == "signup" else "login"
         email = normalize_email(request.form.get("email", ""))
-        if email is None:
-            flash("Enter a valid email address.")
-            return redirect(url_for("login"))
-        requester = session.setdefault("email_requester", secrets.token_urlsafe(18))
-        if (rate_limit(db, f"shop-email-ip:{request.remote_addr or 'unknown'}", 60)
-                or rate_limit(db, f"shop-email-browser:{requester}", 4)
-                or rate_limit(db, f"shop-email-address:{email}", 2)):
+        name = " ".join(request.form.get("name", "").split())
+        if email is None or (mode == "signup" and (not 1 <= len(name) <= 80 or not name.isprintable())):
+            flash("Enter your name and a valid email address." if mode == "signup" else "Enter a valid email address.")
+            return redirect(url_for(endpoint))
+        if email_throttled(email):
             flash("Please wait a minute before requesting another code.")
-            return redirect(url_for("login"))
+            return redirect(url_for(endpoint))
         try:
-            session["challenge"] = begin_email(db, app.config, email=email, previous=session.get("challenge"), now=shop.utcnow())
+            session["challenge"] = begin_email(db, app.config, email=email, previous=session.pop("challenge", None), now=shop.utcnow())
         except (OSError, ValueError, smtplib.SMTPException) as error:
             app.logger.warning("Could not send storefront sign-in email (%s)", type(error).__name__)
-            flash("The sign-in email could not be sent. Try again in a moment.")
-            return redirect(url_for("login"))
-        flash("Check your inbox for your six-digit sign-in code.")
-        return redirect(url_for("login"))
+            flash("The email could not be sent. Try again in a moment.")
+            return redirect(url_for(endpoint))
+        session["account_challenge"] = {"mode": mode, "name": name}
+        flash("Check your inbox for your six-digit code.")
+        return redirect(url_for(endpoint))
 
     @app.post("/login/verify")
     def confirm_code():
         check_csrf()
         challenge = session.get("challenge")
+        pending = session.get("account_challenge", {})
+        mode = pending.get("mode", "legacy")
+        endpoint = "signup" if mode == "signup" else "login"
         email = verify_email(db, app.config, challenge=challenge, code=request.form.get("code", "").strip(), now=shop.utcnow()) if challenge and email_ready(app.config) else None
         if email is None:
             flash("That code couldn’t be verified. Check it or request a new one.")
-            return redirect(url_for("login"))
-        try:
-            db.storefront_accounts.update_one({"_id": email}, {"$setOnInsert": {"created_at": shop.utcnow()}}, upsert=True)
-        except DuplicateKeyError:
-            # A second independently verified browser can create the account first.
-            if not db.storefront_accounts.find_one({"_id": email}, {"_id": 1}):
-                raise
-        product_id = session.get("checkout_product")
+            return redirect(url_for(endpoint))
+        session.pop("challenge", None)
+        session.pop("account_challenge", None)
+        if mode == "signin" and not db.storefront_accounts.find_one({"_id": email}, {"_id": 1}):
+            flash("This email is ready to use. Choose Create account to get started.")
+            return redirect(url_for("signup"))
+        if mode != "signin":
+            profile = {"created_at": shop.utcnow()}
+            if mode == "signup":
+                profile["name"] = pending["name"]
+            try:
+                db.storefront_accounts.update_one({"_id": email}, {"$setOnInsert": profile}, upsert=True)
+            except DuplicateKeyError:
+                if not db.storefront_accounts.find_one({"_id": email}, {"_id": 1}):
+                    raise
+        preserved = {key: session[key] for key in ("checkout_product", "guest_browser", "verified_guest_orders") if key in session}
         session.clear()
-        session["email"] = email
+        session.update(preserved, email=email)
         session.permanent = True
-        if product_id:
-            session["checkout_product"] = product_id
-            if db.storefront_accounts.find_one({"_id": email, "telegram_user_id": {"$exists": True}}):
-                return resume_checkout()
+        if preserved.get("checkout_product") and db.storefront_accounts.find_one({"_id": email, "telegram_user_id": {"$exists": True}}):
+            return resume_checkout()
         return redirect(url_for("wallet"))
 
     @app.post("/logout")
@@ -555,6 +582,235 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             flash("Your Telegram wallet is linked.")
         return resume_checkout()
 
+    def guest_ready():
+        return email_ready(app.config) and bool(app.config["SHOP_URL"])
+
+    def guest_browser_digest():
+        return hashlib.sha256(session["guest_browser"].encode()).hexdigest() if session.get("guest_browser") else None
+
+    def guest_owns(row):
+        if not row:
+            return False
+        return (row["ref_id"] in session.get("verified_guest_orders", [])
+                or row["guest_browser"] == guest_browser_digest())
+
+    def send_guest_receipt(row):
+        if row.get("guest_receipt_sent_at"):
+            return
+        email, ref = row["guest_email"], row["ref_id"]
+        if not guest_ready() or email_throttled(email):
+            flash("Please wait a minute before requesting the order email again.")
+            return
+        url = f'{app.config["SHOP_URL"]}/guest/orders/{ref}'
+        try:
+            send_email(app.config, email, f'{app.config["SHOP_NAME"]} order {ref}',
+                       f"Your order reference is {ref}. Open this page to view payment and delivery:\n{url}\n"
+                       "On a new device, use a one-time code sent to the email address you entered at checkout.")
+        except (OSError, ValueError, smtplib.SMTPException) as error:
+            app.logger.warning("Could not send guest order email (%s)", type(error).__name__)
+            flash("The order email could not be sent. Check the email address and try again.")
+            return
+        db.pending_payments.update_one({"_id": ref}, {"$set": {"guest_receipt_sent_at": shop.utcnow()}})
+
+    @app.post("/checkout/<product_id>/guest")
+    def open_guest_checkout(product_id):
+        check_csrf()
+        if not guest_ready():
+            abort(503)
+        back = url_for("checkout", product_id=product_id)
+        try:
+            fields = guest_quote.loads(request.form.get("guest_ticket", ""), max_age=900)
+        except BadData:
+            flash("This checkout expired. Review the current price and try again.")
+            return redirect(back)
+        digest = guest_browser_digest()
+        if not digest or fields["browser"] != digest or fields["product"] != product_id:
+            abort(403)
+        ref = fields["ref"]
+        existing = guest.find_payment(db, ref)
+        if existing:
+            if not guest_owns(existing):
+                abort(403)
+            return redirect(url_for("guest_order", ref_id=ref))
+        email = normalize_email(request.form.get("guest_email", ""))
+        quantity_raw = request.form.get("quantity", "")
+        if not email or not re.fullmatch(r"[0-9]{1,5}", quantity_raw):
+            flash("Enter a valid email address and quantity.")
+            return redirect(back)
+        quantity = int(quantity_raw)
+        methods, _ = available_deposits()
+        method = methods.get(request.form.get("method", ""))
+        if not method:
+            flash("Choose an available payment method.")
+            return redirect(back)
+        if (rate_limit(db, f"guest-checkout-browser:{digest}", 6)
+                or rate_limit(db, f"guest-checkout-ip:{request.remote_addr or 'unknown'}", 60)):
+            flash("Please wait a minute before opening another order.")
+            return redirect(back)
+        if shop.get_setting(db, "maintenance_mode", False):
+            flash("Checkout is temporarily paused.")
+            return redirect(back)
+        listing = listing_settings.lookup_product(db, shop, product_id)
+        if not listing or db.storefront_listings.find_one({"_id": listing["_id"], "hidden": True}, {"_id": 1}):
+            abort(404)
+        product = db.products.find_one({"_id": listing["_id"], "enabled": {"$ne": False}, "api_enabled": {"$ne": False}},
+                                       {"name": 1, "price_usdt": 1, "min_order_quantity": 1, "max_order_quantity": 1})
+        if not product:
+            abort(404)
+        try:
+            price = Decimal(str(product["price_usdt"]))
+            amount = price * quantity
+            if not price.is_finite() or not 0 < amount <= Decimal("99999999") or price != Decimal(fields["price"]):
+                raise InvalidOperation
+        except (InvalidOperation, KeyError, TypeError, ValueError):
+            flash("The price changed. Review the current price before continuing.")
+            return redirect(back)
+        minimum = shop.parse_positive_int(product.get("min_order_quantity"), 1, minimum=1)
+        maximum = shop.parse_positive_int(product.get("max_order_quantity"), 100, minimum=1)
+        if not minimum <= quantity <= maximum:
+            flash(f"Choose a quantity between {minimum} and {maximum}.")
+            return redirect(back)
+        name = product["name"]
+        local_stock = shop.get_stock_count(db, name)
+        reserved_for_earlier = shop.get_pending_stock_quantity(db, name)
+        available = max(0, local_stock - reserved_for_earlier)
+        if available < quantity:
+            available = max(0, local_stock + shop.get_external_supplier_available_stock(db, name) - reserved_for_earlier)
+        if quantity > available:
+            flash("There isn’t enough stock for this order. Try a smaller quantity.")
+            return redirect(back)
+        try:
+            row = deposits.create_payment_quote(
+                db, {"_id": ref, "ref_id": ref, "pay_type": guest.PAY_TYPE, "user_id": 0,
+                     "guest_browser": digest, "guest_email": email, "guest_product_id": product_id,
+                     "guest_product_key": product["_id"], "guest_product_name": name, "guest_quantity": quantity},
+                method, amount, shop.utcnow(), max(1, shop.get_runtime_int(db, "payment_timeout_minutes", 30)),
+                owner={"guest_browser": digest, "pay_type": guest.PAY_TYPE},
+            )
+        except deposits.DepositError as error:
+            flash(str(error))
+            return redirect(back)
+        send_guest_receipt(row)
+        return redirect(url_for("guest_order", ref_id=ref))
+
+    @app.route("/guest/orders", methods=["GET", "POST"])
+    def guest_lookup():
+        if request.method == "POST":
+            check_csrf()
+            ref_id = request.form.get("ref_id", "").strip().upper()
+            if guest.REF.fullmatch(ref_id):
+                return redirect(url_for("guest_order", ref_id=ref_id))
+            flash("Enter the order reference from your email.")
+        return render_template("guest_access.html", ref_id=None, has_challenge=False)
+
+    @app.get("/guest/orders/<ref_id>")
+    def guest_order(ref_id):
+        if not guest.REF.fullmatch(ref_id):
+            abort(404)
+        row = guest.find_payment(db, ref_id)
+        if not guest_owns(row):
+            challenge = session.get("guest_challenge", {})
+            return render_template("guest_access.html", ref_id=ref_id, has_challenge=challenge.get("ref") == ref_id)
+        order = db.orders.find_one({"_id": ref_id, "guest_order": True}) if row["status"] == "completed" else None
+        items = (order.get("items") or []) if order and order.get("status") == "delivered" and not order.get("delivery_revoked") else []
+        seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
+        return render_template("guest_order.html", row=row, order=order, items=items, seconds_left=seconds_left)
+
+    @app.post("/guest/orders/<ref_id>/access")
+    def guest_access(ref_id):
+        check_csrf()
+        if not guest.REF.fullmatch(ref_id):
+            abort(404)
+        target = url_for("guest_order", ref_id=ref_id)
+        if not email_ready(app.config):
+            abort(503)
+        row = guest.find_payment(db, ref_id)
+        if guest_owns(row):
+            return redirect(target)
+        if "code" in request.form:
+            challenge = session.get("guest_challenge", {})
+            verified = verify_email(db, app.config, challenge=challenge["id"], code=request.form.get("code", "").strip(),
+                                    now=shop.utcnow()) if row and challenge.get("ref") == ref_id and challenge.get("id") else None
+            if verified and verified == row["guest_email"]:
+                session.pop("guest_challenge", None)
+                session["verified_guest_orders"] = (session.get("verified_guest_orders", []) + [ref_id])[-12:]
+                return redirect(target)
+            flash("That code couldn’t be verified. Check it or request a new one.")
+            return redirect(target)
+
+        email = normalize_email(request.form.get("email", ""))
+        if not email:
+            flash("Enter the email address used at checkout.")
+            return redirect(target)
+        if email_throttled(email):
+            flash("Please wait a minute before requesting another code.")
+            return redirect(target)
+        previous = session.pop("guest_challenge", {}).get("id")
+        challenge_id = None
+        if row and email == row["guest_email"]:
+            try:
+                challenge_id = begin_email(db, app.config, email=email, previous=previous, now=shop.utcnow(), order_ref=ref_id)
+            except (OSError, ValueError, smtplib.SMTPException) as error:
+                app.logger.warning("Could not send guest order access code (%s)", type(error).__name__)
+        session["guest_challenge"] = {"ref": ref_id, "id": challenge_id}
+        flash("If the details match, you’ll receive an email with an access code.")
+        return redirect(target)
+
+    @app.get("/guest/orders/<ref_id>/qr")
+    def guest_qr(ref_id):
+        row = guest.find_payment(db, ref_id)
+        if not guest_owns(row) or not row.get("guest_receipt_sent_at") or row["web_method"]["kind"] != "crypto":
+            abort(404)
+        buffer = BytesIO()
+        qrcode.make(row["web_method"]["destination"]).save(buffer, format="PNG")
+        buffer.seek(0)
+        return send_file(buffer, mimetype="image/png")
+
+    @app.get("/guest/orders/<ref_id>/status")
+    def guest_status(ref_id):
+        row = guest.find_payment(db, ref_id)
+        if not guest_owns(row):
+            abort(404)
+        return jsonify(status=row["status"])
+
+    @app.post("/guest/orders/<ref_id>")
+    def check_guest_order(ref_id):
+        check_csrf()
+        row = guest.find_payment(db, ref_id)
+        if not guest_owns(row):
+            abort(404)
+        back = url_for("guest_order", ref_id=ref_id)
+        if rate_limit(db, f"guest-payment-check:{ref_id}", 8):
+            flash("Please wait a minute before checking this payment again.")
+            return redirect(back)
+        if not row.get("guest_receipt_sent_at"):
+            send_guest_receipt(row)
+            return redirect(back)
+
+        def settle(db, row, now):
+            return guest.settle_payment(db, row, now, shop=shop)
+
+        try:
+            with work_guard(db, wait=False):
+                now = shop.utcnow()
+                if row["status"] in {"web_payment_verified", "completed"}:
+                    settle(db, row, now)
+                elif row["status"] == "web_payment_open":
+                    reference = request.form.get("reference", "").strip()
+                    if row["web_method"]["kind"] == "crypto":
+                        if not app.config["SHOP_CRYPTO_DEPOSITS"]:
+                            flash("Crypto verification is temporarily unavailable. Keep your transfer reference and try again later.")
+                        else:
+                            deposits.verify_crypto(db, row, reference, find_used_hash=shop._find_used_usdt_tx_hash,
+                                                   now=now, settle=settle)
+                    else:
+                        deposits.submit_manual(db, row, reference, now)
+        except deposits.DepositError as error:
+            flash(str(error))
+        except RuntimeError:
+            flash("The shop is busy. Check this same order again in a moment.")
+        return redirect(back)
+
     @app.get("/checkout/<product_id>")
     def checkout(product_id):
         if g.wallet and g.wallet.get("api_enabled") is False:
@@ -574,8 +830,17 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         if g.wallet:
             ticket = quote.dumps({"user": g.wallet["user_id"], "product": product_id,
                                   "price": str(product["price"]), "id": "web-" + secrets.token_hex(16)})
-        return render_template("checkout.html", product=product, ticket=ticket,
-                               maintenance=shop.get_setting(db, "maintenance_mode", False))
+        maintenance = shop.get_setting(db, "maintenance_mode", False)
+        guest_ticket, methods = None, {}
+        if guest_ready() and not maintenance and product["available"]:
+            methods, _ = available_deposits()
+            if methods:
+                session.setdefault("guest_browser", secrets.token_urlsafe(24))
+                guest_ticket = guest_quote.dumps({"browser": guest_browser_digest(), "product": product_id,
+                                                  "price": str(found["price_usdt"]), "ref": "GS-" + secrets.token_hex(16).upper()})
+                product["guest_price"] = found["price_usdt"]
+        return render_template("checkout.html", product=product, ticket=ticket, guest_ticket=guest_ticket,
+                               guest_methods=methods.values(), maintenance=maintenance)
 
     @app.post("/checkout/<product_id>")
     def pay(product_id):

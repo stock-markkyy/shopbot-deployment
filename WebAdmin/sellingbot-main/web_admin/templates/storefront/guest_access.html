@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Find your order{% endblock %}
+{% block main_class %}soft-page{% endblock %}
+{% block content %}
+<div class="wrap login-area">
+  <div class="login-grid">
+    <aside class="login-context">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <h2>Pick up where you left off.</h2>
+      <p>Find your guest receipt, check your payment, or open your delivery.</p>
+    </aside>
+    <section class="card signin">
+      <h1>{{ 'Check your inbox' if has_challenge else 'Find your order' }}</h1>
+      {% if has_challenge %}
+      <p>Enter the six-digit code sent to the email address you used at checkout.</p>
+      <form class="fields" method="post" action="{{ url_for('guest_access', ref_id=ref_id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <label for="order-code">Access code</label>
+        <input class="otp" id="order-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+        <button class="button primary wide" type="submit">Open order {{ ui.arrow() }}</button>
+      </form>
+      <details class="resend"><summary>Send a new code</summary>
+      {% endif %}
+      {% if ref_id %}
+      {% if not has_challenge %}<p>Enter the email address you used at checkout. We’ll send a code to open your order.</p>{% endif %}
+      <form class="fields" method="post" action="{{ url_for('guest_access', ref_id=ref_id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <label for="order-email">Email address</label>
+        <input id="order-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        <button class="button {{ 'secondary' if has_challenge else 'primary' }} wide" type="submit">Email me a code {{ ui.arrow() }}</button>
+      </form>
+      {% else %}
+      <p>Enter the order reference from your checkout email.</p>
+      <form class="fields" method="post" action="{{ url_for('guest_lookup') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <label for="order-reference">Order reference</label>
+        <input id="order-reference" name="ref_id" autocomplete="off" spellcheck="false" placeholder="GS-…" maxlength="35" required>
+        <button class="button primary wide" type="submit">Continue {{ ui.arrow() }}</button>
+      </form>
+      {% endif %}
+      {% if has_challenge %}</details>{% endif %}
+      <div class="login-help"><a class="text-link" href="{{ url_for('help_center') }}">Get order help {{ ui.arrow() }}</a></div>
+    </section>
+  </div>
+</div>
+{% endblock %}

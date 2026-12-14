@@ -24,7 +24,7 @@
       <select name="filter">
         <option value="" {% if not filter_value %}selected{% endif %}>All orders</option>
         <optgroup label="By status">
-          {% for s in ['pending','delivered','pending_stock','cancelled','refund_requested','awaiting_refund_choice','wallet_credited','refund_paid','expired','failed'] %}<option value="status:{{ s }}" {% if filter_value == 'status:' ~ s %}selected{% endif %}>{{ status_label(s) }}</option>{% endfor %}
+          {% for s in ['pending','delivered','pending_stock','guest_paid','guest_review','cancelled','refund_requested','awaiting_refund_choice','wallet_credited','refund_paid','expired','failed'] %}<option value="status:{{ s }}" {% if filter_value == 'status:' ~ s %}selected{% endif %}>{{ status_label(s) }}</option>{% endfor %}
         </optgroup>
         {% if methods %}
         <optgroup label="By payment method">
@@ -52,7 +52,7 @@
     {% for order in orders %}
       <tr>
         <td><a href="{{ url_for('order_detail', order_id=order.order_id) }}">{{ order.order_id }}</a></td>
-        {% if show_order_user_identity %}<td><a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a></td>{% endif %}
+        {% if show_order_user_identity %}<td>{% if order.guest_order %}Website guest{% else %}<a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a>{% endif %}</td>{% endif %}
         <td>{{ fmt_dt(order.created_at) }}</td>
         <td>{{ order.product_name }} × {{ order.quantity }}</td>
         <td>{{ method_label(order.payment_method) }}</td>
@@ -66,7 +66,7 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="danger small-button">Expire</button>
             </form>
-          {% elif order.status == 'delivered' and order.get('items') and not order.get('delivery_revoked') %}
+          {% elif not order.guest_order and order.status == 'delivered' and order.get('items') and not order.get('delivery_revoked') %}
             <form method="post" action="{{ url_for('resend_order', order_id=order.order_id) }}" data-confirm-order-action data-order-action="resend" data-order-ref="{{ order.order_id }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="next" value="{{ request.full_path }}">

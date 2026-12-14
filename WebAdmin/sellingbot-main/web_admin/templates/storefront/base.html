@@ -7,18 +7,20 @@
   <meta name="theme-color" content="#ffffff">
   <title>{% block title %}Digital storefront{% endblock %} · {{ shop_name }}</title>
   <script src="{{ url_for('static', filename='theme.js', v='1') }}"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='6') }}">
-  <script src="{{ url_for('static', filename='shop.js', v='4') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='7') }}">
+  <script src="{{ url_for('static', filename='shop.js', v='5') }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
+  {% set guest_screen = request.endpoint in ['guest_order', 'guest_lookup'] %}
   <div class="wrap header-inner">
     <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
     <nav class="site-nav" aria-label="Main navigation">
       <a href="{{ url_for('catalogue') }}" {% if request.endpoint in ['index','catalogue','product_detail','checkout'] %}aria-current="page"{% endif %}>Shop</a>
-      <a href="{{ url_for('wallet') }}" {% if request.endpoint in ['wallet','deposit','deposit_detail'] %}aria-current="page"{% endif %}>Wallet</a>
-      <a href="{{ url_for('orders') }}" {% if request.endpoint in ['orders','order_detail'] %}aria-current="page"{% endif %}>Orders</a>
+      {% if not guest_screen %}<a href="{{ url_for('wallet') }}" {% if request.endpoint in ['wallet','deposit','deposit_detail'] %}aria-current="page"{% endif %}>Wallet</a>
+      <a href="{{ url_for('orders') }}" {% if request.endpoint in ['orders','order_detail'] %}aria-current="page"{% endif %}>Orders</a>{% endif %}
+      {% if guest_screen %}<a href="{{ url_for('guest_lookup') }}" aria-current="page">Find order</a>{% endif %}
       <a href="{{ url_for('help_center') }}" {% if request.endpoint == 'help_center' %}aria-current="page"{% endif %}>Help</a>
     </nav>
     <div class="nav-actions">
@@ -26,11 +28,11 @@
       <button class="theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false" hidden>
         <span class="theme-moon" aria-hidden="true"></span><span class="theme-sun" aria-hidden="true"></span>
       </button>
-      {% if wallet %}
+      {% if not guest_screen and wallet %}
         <a class="account-pill" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><span class="balance-dot" aria-hidden="true"></span><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
-      {% elif account %}
+      {% elif not guest_screen and account %}
         <a class="account-pill" href="{{ url_for('wallet') }}">Account {{ ui.arrow('up') }}</a>
-      {% else %}
+      {% elif not guest_screen %}
         <a class="button primary header-signin" href="{{ url_for('login') }}">Sign in {{ ui.arrow('up') }}</a>
       {% endif %}
     </div>
@@ -48,7 +50,7 @@
       <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
       <p>Digital subscriptions and products.</p>
     </div>
-    <nav aria-label="Shop links"><h2>Shop</h2><a href="{{ url_for('catalogue') }}">Browse products</a><a href="{{ url_for('wallet') }}">My wallet</a><a href="{{ url_for('orders') }}">Order history</a></nav>
+    <nav aria-label="Shop links"><h2>Shop</h2><a href="{{ url_for('catalogue') }}">Browse products</a>{% if not guest_screen %}<a href="{{ url_for('wallet') }}">My wallet</a><a href="{{ url_for('orders') }}">Order history</a>{% endif %}<a href="{{ url_for('guest_lookup') }}">Find guest order</a></nav>
     <nav aria-label="Support links"><h2>Support</h2><a href="{{ url_for('help_center') }}">Help centre</a>{% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Telegram bot {{ ui.arrow('up') }}</a>{% endif %}</nav>
   </div>
 </footer>

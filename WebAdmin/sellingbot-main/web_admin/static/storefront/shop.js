@@ -38,14 +38,13 @@ document.addEventListener('click', (event) => {
   }
 });
 
-const checkout = document.querySelector('[data-unit-price]');
-if (checkout) {
+for (const checkout of document.querySelectorAll('[data-unit-price]')) {
   const quantity = checkout.elements.quantity;
   const total = checkout.querySelector('[data-order-total]');
   const submit = checkout.querySelector('[data-order-pay]');
   const warning = checkout.querySelector('[data-funds-warning]');
   const unit = Number(checkout.dataset.unitPrice);
-  const balance = Number(checkout.dataset.balance);
+  const balance = warning ? Number(checkout.dataset.balance) : Infinity;
   const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6, useGrouping: false });
 
   function updateQuantity() {
@@ -54,7 +53,7 @@ if (checkout) {
     const short = valid && sum - balance > 0.00000001;
     total.textContent = valid ? format.format(sum) : '—';
     submit.disabled = !valid || short;
-    warning.hidden = !short;
+    if (warning) warning.hidden = !short;
   }
 
   for (const control of checkout.querySelectorAll('[data-step]')) {

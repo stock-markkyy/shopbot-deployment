@@ -40,6 +40,10 @@ def _code_digest(secret: str, challenge: str, code: str) -> str:
 def send_signin_code(config, recipient: str, code: str) -> None:
     subject = f'{config["SHOP_NAME"]} sign-in code'
     body = f"Your sign-in code is {code}. It expires in 10 minutes."
+    send_email(config, recipient, subject, body)
+
+
+def send_email(config, recipient: str, subject: str, body: str) -> None:
     api_key = config.get("SHOP_RESEND_API_KEY")
     if api_key:
         try:
@@ -74,7 +78,7 @@ def send_signin_code(config, recipient: str, code: str) -> None:
         smtp.send_message(message)
 
 
-def begin_email(db, config, *, email: str, previous: str | None, now) -> str:
+def begin_email(db, config, *, email: str, previous: str | None, now, order_ref: str | None = None) -> str:
     collection = db.storefront_email_challenges
     if previous:
         collection.delete_one({"_id": previous})
@@ -86,7 +90,11 @@ def begin_email(db, config, *, email: str, previous: str | None, now) -> str:
         "expires_at": now + timedelta(minutes=10),
     })
     try:
-        send_signin_code(config, email, code)
+        if order_ref:
+            send_email(config, email, f'{config["SHOP_NAME"]} order access code',
+                       f"Your access code for order {order_ref} is {code}. It expires in 10 minutes.")
+        else:
+            send_signin_code(config, email, code)
     except (OSError, ValueError, smtplib.SMTPException):
         collection.delete_one({"_id": challenge})
         raise

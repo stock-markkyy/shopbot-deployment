@@ -35,6 +35,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import requests
 from web_admin import storefront_payments as website_deposits
+from web_admin import storefront_guest as guest_checkout
 from web_admin.storefront_admin import register_website_routes
 from web_admin.storefront_listings import StorefrontAdminRequest
 from utils.premium_emojis import DEFAULTS as EMOJI_DEFAULTS, EMOJI_CHOICES, mapping as premium_mapping, form_settings as premium_form_settings, transform_payload, emoji_rejected, plain_product_payload, multipart_data, file_positions, rewind_files
@@ -236,7 +237,7 @@ ROLE_ENDPOINTS: dict[str, set[str]] = {
         "payments", "decide_payment", "tx_hash_logs", "legacy_payment_audit_redirect", "telegram_file", "order_detail", "mark_order_refund_paid",
     },
     ADMIN_ROLE_ORDERS_MANAGER: {
-        "orders", "order_detail", "pending_orders", "expire_stale_orders_now", "expire_order_now", "resend_order", "revoke_order_delivery", "return_revoked_order_to_stock",
+        "orders", "order_detail", "pending_orders", "retry_guest_order", "expire_stale_orders_now", "expire_order_now", "resend_order", "revoke_order_delivery", "return_revoked_order_to_stock",
         "cancel_pending_stock_order", "mark_order_refund_paid",
         "replacement_orders", "replacement_order_detail",
     },
@@ -5152,7 +5153,7 @@ def register_routes(app: Flask) -> None:
                 if q.isdigit():
                     ors.append({"user_id": int(q)})
             query["$or"] = ors
-        valid_statuses = {"pending", "delivered", "pending_stock", "expired", "failed", "cancelled", "refund_requested", "awaiting_refund_choice", "wallet_credited", "refund_paid"}
+        valid_statuses = {"pending", "delivered", "pending_stock", "guest_paid", "guest_review", "expired", "failed", "cancelled", "refund_requested", "awaiting_refund_choice", "wallet_credited", "refund_paid"}
         if status not in valid_statuses:
             status = ""
         if status:
@@ -5352,6 +5353,19 @@ def register_routes(app: Flask) -> None:
             return redirect(url_for("replacement_order_detail", order_id=order.get("order_id")))
         return render_template("order_detail.html", order=order)
 
+    @app.post("/orders/<order_id>/retry-guest")
+    @login_required
+    @csrf_required
+    def retry_guest_order(order_id: str):
+        if current_admin_role() not in {"owner", "orders_manager"}:
+            abort(403)
+        order_id = order_id.upper()
+        if not guest_checkout.REF.fullmatch(order_id) or not app.db.orders.find_one({"_id": order_id, "guest_order": True}):
+            abort(404)
+        delivered = guest_checkout.deliver_paid_order(app.db, sys.modules[__name__], order_id)
+        flash("Guest order delivered." if delivered else "Check the current delivery status below.", "success" if delivered else "info")
+        return redirect(url_for("order_detail", order_id=order_id))
+
     @app.post("/orders/<order_id>/resend")
     @login_required
     @csrf_required
@@ -5364,6 +5378,9 @@ def register_routes(app: Flask) -> None:
         next_url = str(request.form.get("next") or "").strip()
         if not (next_url.startswith("/") and not next_url.startswith("//")):
             next_url = url_for("order_detail", order_id=order.get("order_id", order_id))
+        if order.get("guest_order"):
+            flash("The customer can reopen this delivery from their private guest order page.", "info")
+            return redirect(next_url)
         if order.get("delivery_revoked"):
             flash("This delivery was revoked. It cannot be queued for resending to the user.", "error")
             return redirect(next_url)
@@ -5939,20 +5956,28 @@ def register_routes(app: Flask) -> None:
         if action not in {"approve", "reject"}:
             abort(404)
         if pending.get("web_deposit"):
+            guest = pending.get("pay_type") == guest_checkout.PAY_TYPE
+            if guest:
+                def settle(db, row, now):
+                    return guest_checkout.settle_payment(db, row, now, shop=sys.modules[__name__])
+            else:
+                settle = website_deposits.settle_deposit
             try:
                 reviewed = website_deposits.review_deposit(app.db, pending, approve=action == "approve",
-                                                           reviewer=current_admin_username(), now=utcnow())
+                                                           reviewer=current_admin_username(), now=utcnow(), settle=settle)
             except website_deposits.DepositError as error:
                 flash(str(error), "error")
                 return redirect(url_for("payments"))
             except RuntimeError:
-                flash("The wallet is busy. Retry this deposit from Payment Reviews.", "error")
+                flash("The shop is busy. Retry this payment from Payment Reviews.", "error")
                 return redirect(url_for("payments"))
             if reviewed:
-                log_admin_action(app.db, "website_deposit_" + action, ref_id)
-                flash(f"Website deposit {ref_id} {'credited' if action == 'approve' else 'rejected'}.", "success")
+                log_admin_action(app.db, ("guest_payment_" if guest else "website_deposit_") + action, ref_id)
+                label = "Guest payment" if guest else "Website deposit"
+                result = "approved" if guest else "credited"
+                flash(f"{label} {ref_id} {result if action == 'approve' else 'rejected'}.", "success")
             else:
-                flash("This deposit needs no review or its credit is still pending.", "info")
+                flash("This payment needs no review or is still processing.", "info")
             return redirect(url_for("payments"))
         current_status = pending.get("status")
         valid_statuses = {"upi_submitted", "binance_submitted", "usdt_manual_submitted"}
@@ -9452,7 +9477,7 @@ def rename_product_references(db, old_name: str, new_name: str) -> dict[str, int
         return {"orders": 0, "favorites": 0}
 
     orders_result = db.orders.update_many(
-        {"product_name": name_regex(old_name), "status": {"$in": ["pending", "pending_stock"]}},
+        {"product_name": name_regex(old_name), "status": {"$in": ["pending", "pending_stock", "guest_paid"]}},
         {"$set": {"product_name": new_name}},
     )
 
@@ -10489,7 +10514,7 @@ def csv_response(filename: str, fields: list[str], rows) -> Response:
 
 
 
-def claim_order_delivery(db, order_id: str, *, lock_seconds: int = 300) -> dict | None:
+def claim_order_delivery(db, order_id: str, *, lock_seconds: int = 300, guest: bool = False) -> dict | None:
     clean_order_id = str(order_id or "").strip().upper()
     if not clean_order_id:
         return None
@@ -10503,7 +10528,7 @@ def claim_order_delivery(db, order_id: str, *, lock_seconds: int = 300) -> dict 
     return db.orders.find_one_and_update(
         {
             "order_id": clean_order_id,
-            "status": {"$in": ["pending", "pending_stock"]},
+            "status": "guest_paid" if guest else {"$in": ["pending", "pending_stock"]},
             "$or": [
                 {"delivery_lock_token": {"$exists": False}},
                 {"delivery_lock_token": None},
@@ -12099,6 +12124,8 @@ def order_amount_text(order: dict) -> str:
 def status_label(status: str | None) -> str:
     return {
         "pending_stock": "Paid — Waiting for Stock",
+        "guest_paid": "Paid — Guest Delivery Pending",
+        "guest_review": "Paid — Supplier Review",
         "pending": "Pending",
         "needs_review": "Needs Review",
         "delivered": "Delivered",
@@ -12119,7 +12146,7 @@ def status_badge_class(status: str | None) -> str:
     status_key = (status or "unknown").lower()
     if status_key in {"delivered", "confirmed", "completed", "approved", "wallet_credited", "refund_paid"}:
         return "status-badge status-green"
-    if status_key in {"pending", "pending_stock", "needs_review", "waiting", "upi_submitted", "binance_submitted", "usdt_manual_submitted", "awaiting_refund_choice", "waiting_user_choice", "refund_requested"}:
+    if status_key in {"pending", "pending_stock", "guest_paid", "guest_review", "needs_review", "waiting", "upi_submitted", "binance_submitted", "usdt_manual_submitted", "awaiting_refund_choice", "waiting_user_choice", "refund_requested"}:
         return "status-badge status-yellow"
     if status_key in {"failed", "expired", "rejected", "blocked", "revoked", "cancelled"}:
         return "status-badge status-red"

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Order receipt' if row.status == 'completed' else 'Order payment' }}{% endblock %}
+{% block content %}
+{% set method = row.web_method %}{% set state = row.status %}
+{% set payment_check_url = url_for('check_guest_order', ref_id=row.ref_id) %}
+{% set expired = method.kind == 'crypto' and seconds_left == 0 %}
+<div class="wrap page">
+  <nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ url_for('catalogue') }}">Shop</a><span aria-current="page">Guest order</span></nav>
+  <header class="page-heading"><h1>{{ row.guest_product_name }}</h1><p>{{ 'Order receipt' if state == 'completed' else 'Guest order payment' }}</p></header>
+  <div class="detail-grid">
+    <section class="card payment-card">
+      {% if not row.guest_receipt_sent_at %}
+        <h2>Send your order link</h2>
+        <p>We’ll open payment once the order link has been sent to {{ row.guest_email }}.</p>
+        <form class="fields" method="post" action="{{ payment_check_url }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <button class="button primary" type="submit">Send order email {{ ui.arrow() }}</button>
+        </form>
+        <a class="text-link action-link" href="{{ url_for('checkout', product_id=row.guest_product_id) }}">Change email address {{ ui.arrow() }}</a>
+      {% elif state == 'web_payment_open' %}
+        {% set payment_name = 'order' %}
+        {% set payment_qr_url = url_for('guest_qr', ref_id=row.ref_id) %}
+        {% include "payment_instructions.html" %}
+        {% if expired %}<p class="line-note">Need a new payment window? <a href="{{ url_for('checkout', product_id=row.guest_product_id) }}">Start a new checkout</a> if you haven’t paid.</p>{% endif %}
+      {% elif state == 'web_payment_submitted' %}
+        <h2>Payment submitted</h2><p>We’ll deliver your order on this page after the payment is reviewed.</p>
+        <dl class="key-values"><div><dt>Transaction reference</dt><dd class="reference">{{ row.web_reference }}</dd></div></dl>
+        <div data-deposit-watch="{{ url_for('guest_status', ref_id=row.ref_id) }}" data-current-status="{{ state }}"></div>
+      {% elif state in ('web_payment_verified', 'completed') %}
+        <h2>{{ 'Your delivery is ready' if items else 'Payment confirmed' }}</h2>
+        {% if items %}
+          <p>Save the details below. You can return to this receipt using your order email.</p>
+          {% for item in items %}
+          <div class="delivery"><pre>{{ item }}</pre><button type="button" class="button secondary" data-copy-item>Copy</button></div>
+          {% endfor %}
+        {% elif order and order.delivery_revoked %}
+          <p class="notice">Delivery access has been revoked. Contact support with your order reference.</p>
+        {% elif order and order.status == 'guest_review' %}
+          <p>Your delivery is under review. Keep your order reference handy if you contact support.</p>
+        {% else %}
+          <p>We’re preparing your delivery. You can reopen this page from your order email.</p>
+          <form class="fields" method="post" action="{{ payment_check_url }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}">
+            <button class="button primary" type="submit">Check delivery {{ ui.arrow() }}</button>
+          </form>
+        {% endif %}
+      {% else %}
+        <h2>Payment wasn’t approved</h2><p>Have your order reference ready when you contact support.</p>
+      {% endif %}
+    </section>
+    <aside class="card sticky-panel">
+      <h2>Order summary</h2>
+      <dl class="key-values">
+        <div><dt>Quantity</dt><dd>{{ row.guest_quantity }}</dd></div>
+        <div><dt>Order total</dt><dd>{{ money(row.expected_usdt) }} USDT</dd></div>
+        <div><dt>Method</dt><dd>{{ method.label }}</dd></div>
+        <div><dt>Payment amount</dt><dd>{{ row.web_pay_amount }} {{ method.unit }}</dd></div>
+        <div><dt>Order email</dt><dd class="reference">{{ row.guest_email }}</dd></div>
+      </dl>
+      <div class="summary-ref"><span>Order reference</span><code>{{ row.ref_id }}</code><button class="button secondary" type="button" data-copy-value="{{ row.ref_id }}">Copy</button></div>
+      <a class="text-link action-link" href="{{ url_for('help_center') }}">Get order help {{ ui.arrow() }}</a>
+    </aside>
+  </div>
+</div>
+{% endblock %}
