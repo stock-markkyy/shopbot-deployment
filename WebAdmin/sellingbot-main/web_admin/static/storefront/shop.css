@@ -62,19 +62,19 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .site-header{position:sticky;z-index:8;top:0;background:var(--header-bg);border-bottom:1px solid var(--edge);backdrop-filter:blur(14px)}
 .header-inner{min-height:70px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
 .brand{
-  display:inline-flex;align-items:center;gap:8px;min-width:0;width:fit-content;max-width:100%;min-height:44px
+  display:inline-flex;align-items:center;gap:6px;min-width:0;width:fit-content;max-width:100%;min-height:44px
 }
 .brand-mark{
-  display:inline-block;flex:none;width:44px;height:44px;
+  display:inline-block;flex:none;width:34px;aspect-ratio:1;
   background:url(stock-markkyy-cart-transparent.webp) 41% 49%/230% auto no-repeat
 }
 .brand-wordmark{
   display:block;width:145px;min-width:0;aspect-ratio:7.6;
-  background:url(stock-markkyy-wordmark-transparent.webp) 50% 48%/105% auto no-repeat
+  background:var(--ink);
+  mask:url(stock-markkyy-wordmark-transparent.webp) 50% 48%/105% auto no-repeat
 }
-:root[data-theme="dark"] .brand-wordmark{filter:invert(1)}
 :root[data-theme="dark"] .brand-mark,.login-context .brand-mark{
-  filter:invert(1) hue-rotate(180deg)
+  filter:invert(1) hue-rotate(180deg) saturate(1.8)
 }
 .site-nav,.nav-actions{display:flex;align-items:center;gap:7px}
 .site-nav a{min-height:41px;display:grid;place-items:center;padding:7px 13px;border-radius:9px;color:var(--muted);font-size:.92rem;font-weight:700;white-space:nowrap}
@@ -298,7 +298,7 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .login-area{padding:42px 0 20px}
 .login-grid{max-width:810px;margin-inline:auto;grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);align-items:stretch;border:1px solid var(--edge);border-radius:20px;overflow:hidden;gap:0;background:var(--surface);box-shadow:var(--shadow)}
 .login-context{display:flex;flex-direction:column;justify-content:center;align-items:start;padding:29px;color:#fff;background:radial-gradient(ellipse at 99% 8%,#3b73f0,#1c41ae 56%,#153895)}
-.login-context .brand-mark{width:44px;height:44px;margin-bottom:16px}
+.login-context .brand-mark{width:44px;margin-bottom:16px}
 .login-context h2{font-size:clamp(1.55rem,3vw,2.5rem);max-width:280px}
 .login-context p{color:#e0eaff;margin:11px 0 0;font-size:.88rem}
 .signin{border:0;border-radius:0;padding:29px}
@@ -378,8 +378,8 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
   html{scroll-padding-top:101px}
   .wrap{width:calc(100% - 28px)}
   .header-inner{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:48px minmax(36px,auto);align-items:center;gap:1px 5px;padding-bottom:4px;min-height:0}
-  .brand{gap:6px}
-  .brand-mark{width:36px;height:36px}
+  .brand{gap:5px}
+  .brand-mark{width:30px}
   .brand-wordmark{width:clamp(93px,28vw,145px)}
   .nav-actions{grid-column:2;grid-row:1;gap:5px}
   .site-nav{grid-column:1/-1;grid-row:2;justify-content:space-between;gap:4px}
