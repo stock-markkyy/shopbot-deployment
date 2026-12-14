@@ -26,8 +26,8 @@ from web_admin.admin_security import active_path
 from web_admin.api_security import rate_limit
 from web_admin.buyer_api import purchase_with_wallet
 from web_admin.storefront_auth import (
-    TELEGRAM_ISSUER, TelegramLinkError, begin_email, email_ready, normalize_email, telegram_link_request, telegram_ready,
-    telegram_user_id, verify_email,
+    TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
+    normalize_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email,
 )
 
 SHOP_PATH = "/shop"
@@ -109,7 +109,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         SHOP_TELEGRAM_CLIENT_ID=os.getenv("TELEGRAM_LOGIN_CLIENT_ID", "").strip(),
         SHOP_TELEGRAM_SECRET=os.getenv("TELEGRAM_LOGIN_CLIENT_SECRET", "").strip(),
     )
-    app.extensions["shop_telegram_jwks"] = jwt.PyJWKClient(TELEGRAM_ISSUER + "/.well-known/jwks.json", timeout=6)
+    app.extensions["shop_telegram_jwks"] = TelegramSigningKeyClient(TELEGRAM_ISSUER + "/.well-known/jwks.json", timeout=6)
     db.storefront_accounts.create_index("telegram_user_id", unique=True, sparse=True)
     db.storefront_email_challenges.create_index("expires_at", expireAfterSeconds=0)
     quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-wallet-checkout")

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import smtplib
@@ -129,6 +130,33 @@ def telegram_link_request(config, *, now, email: str) -> tuple[str, dict]:
 
 class TelegramLinkError(ValueError):
     """A verification failure with a message safe for deployment logs."""
+
+
+class TelegramSigningKeyClient(jwt.PyJWKClient):
+    """Fetch Telegram's signing keys with HTTP compression support."""
+
+    def fetch_data(self):
+        try:
+            with requests.get(
+                self.uri,
+                headers={"Accept": "application/json", "Accept-Encoding": "gzip, deflate"},
+                timeout=self.timeout,
+                allow_redirects=False,
+            ) as response:
+                if response.status_code != 200:
+                    raise TelegramLinkError(f"Telegram signing keys endpoint returned HTTP {response.status_code}")
+                data = json.loads(response.content)
+        except requests.RequestException as error:
+            raise TelegramLinkError(f"Telegram signing keys request failed ({type(error).__name__})") from error
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise TelegramLinkError("Telegram signing keys endpoint returned unreadable JSON") from error
+
+        if not isinstance(data, dict):
+            raise TelegramLinkError("Telegram signing keys endpoint returned an invalid key set")
+        jwt.PyJWKSet.from_dict(data)
+        if self.jwk_set_cache is not None:
+            self.jwk_set_cache.put(data)
+        return data
 
 
 def telegram_user_id(config, code: str, verifier: str) -> int:
