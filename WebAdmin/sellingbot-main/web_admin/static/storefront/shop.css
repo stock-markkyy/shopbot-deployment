@@ -234,8 +234,22 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .catalogue-form{display:flex;align-items:center;justify-content:space-between;gap:13px}
 .catalogue-form .search{flex:1;max-width:480px}
 .filter-tools{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
-.check-filter,.sort-field{display:inline-flex;align-items:center;gap:7px;font-size:.82rem;color:var(--secondary-text)}
-.check-filter input,.method-option input{accent-color:var(--primary);width:16px;height:16px;margin:0;flex:none}
+.stock-filter,.sort-field{display:inline-flex;align-items:center;gap:7px;font-size:.82rem;color:var(--secondary-text)}
+.stock-filter{min-height:36px;padding:5px 9px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);cursor:pointer;white-space:nowrap}
+.stock-filter:hover,.stock-filter:has(input:checked){border-color:var(--hover-border)}
+.stock-filter:has(input:checked){background:var(--current);color:var(--link-muted)}
+.stock-filter:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.stock-filter-track{display:grid;align-items:center;flex:none;width:32px;height:18px;padding-inline:2px;border:1px solid var(--subtle-icon);border-radius:99px;background:var(--tint)}
+.stock-filter-track::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--muted);transition:transform .16s ease}
+.stock-filter input:checked + .stock-filter-track{border-color:var(--primary);background:var(--primary)}
+.stock-filter input:checked + .stock-filter-track::before{transform:translateX(14px);background:#fff}
+.method-option input{accent-color:var(--primary);width:16px;height:16px;margin:0;flex:none}
+@media(forced-colors:active){
+  .stock-filter-track{forced-color-adjust:none;border-color:ButtonText;background:ButtonFace}
+  .stock-filter-track::before{background:ButtonText}
+  .stock-filter input:checked + .stock-filter-track{border-color:Highlight;background:Highlight}
+  .stock-filter input:checked + .stock-filter-track::before{background:HighlightText}
+}
 .sort-field select{background:var(--surface);border:1px solid var(--edge);border-radius:8px;padding:6px 7px;font-size:.81rem;min-height:36px;max-width:158px}
 .result-line{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:41px;padding:8px 0;font-size:.84rem}
 .result-line p{margin:0}
