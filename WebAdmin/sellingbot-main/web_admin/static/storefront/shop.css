@@ -62,16 +62,16 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .site-header{position:sticky;z-index:8;top:0;background:var(--header-bg);border-bottom:1px solid var(--edge);backdrop-filter:blur(14px)}
 .header-inner{min-height:70px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
 .brand{
-  display:inline-flex;align-items:center;gap:2px;min-width:0;width:fit-content;max-width:100%;min-height:44px
+  display:inline-flex;align-items:center;gap:4px;min-width:0;width:fit-content;max-width:100%;min-height:44px
 }
 .brand-mark{
   display:inline-block;flex:none;width:34px;aspect-ratio:1;
-  background:url(stock-markkyy-cart-s.webp) center/contain no-repeat
+  background:url(stock-markkyy-store-mark.webp) center/contain no-repeat
 }
 .brand-wordmark{
-  display:block;width:145px;min-width:0;aspect-ratio:1944/232;transform:translateY(-2px);
+  display:block;width:145px;min-width:0;aspect-ratio:546/52;
   background:var(--ink);
-  mask:url(stock-markkyy-tock-markky.webp) center/contain no-repeat
+  mask:url(stock-markkyy-store-wordmark.webp) center/contain no-repeat
 }
 :root[data-theme="dark"] .brand-mark,.login-context .brand-mark{
   filter:invert(1) hue-rotate(180deg) saturate(1.8)
