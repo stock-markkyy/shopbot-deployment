@@ -26,7 +26,7 @@ from web_admin.admin_security import active_path
 from web_admin.api_security import rate_limit
 from web_admin.buyer_api import purchase_with_wallet
 from web_admin.storefront_auth import (
-    TELEGRAM_ISSUER, begin_email, email_ready, normalize_email, telegram_link_request, telegram_ready,
+    TELEGRAM_ISSUER, TelegramLinkError, begin_email, email_ready, normalize_email, telegram_link_request, telegram_ready,
     telegram_user_id, verify_email,
 )
 
@@ -278,7 +278,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         try:
             uid = telegram_user_id(app.config, code, pending["verifier"])
         except (requests.RequestException, jwt.PyJWTError, ValueError, KeyError, AttributeError) as error:
-            app.logger.warning("Telegram linking could not be verified (%s)", type(error).__name__)
+            reason = str(error) if isinstance(error, TelegramLinkError) else type(error).__name__
+            app.logger.warning("Telegram linking could not be verified (%s)", reason)
             flash("Telegram linking could not be verified. Try again from your wallet.")
             return redirect(url_for("wallet"))
         if not db.users.find_one({"user_id": uid, "blocked": {"$ne": True}}):

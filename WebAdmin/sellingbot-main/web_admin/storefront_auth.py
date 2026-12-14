@@ -127,6 +127,10 @@ def telegram_link_request(config, *, now, email: str) -> tuple[str, dict]:
     }
 
 
+class TelegramLinkError(ValueError):
+    """A verification failure with a message safe for deployment logs."""
+
+
 def telegram_user_id(config, code: str, verifier: str) -> int:
     client_id = config["SHOP_TELEGRAM_CLIENT_ID"]
     with requests.post(
@@ -136,14 +140,27 @@ def telegram_user_id(config, code: str, verifier: str) -> int:
               "code_verifier": verifier, "redirect_uri": config["SHOP_URL"] + "/auth/telegram/callback"},
         timeout=(4, 8), allow_redirects=False,
     ) as response:
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
         if response.status_code != 200:
-            raise ValueError("Telegram refused the link.")
-        token = response.json().get("id_token")
+            error = data.get("error") if isinstance(data, dict) else None
+            known_errors = (
+                "invalid_client", "invalid_grant", "invalid_request", "invalid_scope",
+                "server_error", "temporarily_unavailable", "unauthorized_client",
+                "unsupported_grant_type",
+            )
+            detail = f": {error}" if error in known_errors else ""
+            raise TelegramLinkError(f"Telegram token exchange returned HTTP {response.status_code}{detail}")
+        if not isinstance(data, dict):
+            raise TelegramLinkError("Telegram token exchange returned an invalid JSON response")
+        token = data.get("id_token")
     if not isinstance(token, str) or len(token) > 12000:
-        raise ValueError("Telegram did not return an identity token.")
+        raise TelegramLinkError("Telegram token exchange did not return a usable identity token")
     algorithm = jwt.get_unverified_header(token).get("alg")
     if algorithm not in {"RS256", "ES256"}:
-        raise ValueError("Telegram returned an unsupported identity algorithm.")
+        raise TelegramLinkError("Telegram identity token uses an unsupported signing algorithm")
     jwks = current_app.extensions["shop_telegram_jwks"]
     key = jwks.get_signing_key_from_jwt(token)
     claims = jwt.decode(
@@ -154,8 +171,10 @@ def telegram_user_id(config, code: str, verifier: str) -> int:
     if (claims.get("azp") and claims["azp"] != client_id) or (
         isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != client_id
     ):
-        raise ValueError("Telegram identity was issued for a different app.")
+        raise TelegramLinkError("Telegram identity token names a different authorized app")
     user_id = claims["id"]
+    if isinstance(user_id, str) and re.fullmatch(r"[0-9]{1,19}", user_id):
+        user_id = int(user_id)
     if type(user_id) is not int or not 0 < user_id < 2**63:
-        raise ValueError("Telegram did not provide a valid wallet identity.")
+        raise TelegramLinkError("Telegram identity token did not contain a valid wallet user ID")
     return user_id
