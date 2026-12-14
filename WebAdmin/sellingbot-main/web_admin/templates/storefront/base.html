@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>{% block title %}Digital storefront{% endblock %} · {{ shop_name }}</title>
   <script src="{{ url_for('static', filename='theme.js', v='2') }}"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='16') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='17') }}">
   <script src="{{ url_for('static', filename='shop.js', v='7') }}" defer></script>
 </head>
 <body>
@@ -19,7 +19,7 @@
 <header class="site-header{% if account_section %} account-header{% endif %}">
   {% set guest_screen = request.endpoint in ['guest_order', 'guest_lookup'] %}
   <div class="wrap header-inner">
-    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
+    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-wordmark" aria-hidden="true"></span><span class="sr-only">{{ shop_name }}</span></a>
     {% if not account_section %}
     <nav class="site-nav" aria-label="Main navigation">
       <a href="{{ url_for('catalogue') }}" {% if request.endpoint in ['index','catalogue','product_detail','checkout'] %}aria-current="page"{% endif %}>Shop</a>
@@ -68,7 +68,7 @@
 <footer class="site-footer">
   <div class="wrap footer-main">
     <div>
-      <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"><i></i></span>{{ shop_name }}</a>
+      <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true"></span><span class="brand-wordmark" aria-hidden="true"></span><span class="sr-only">{{ shop_name }}</span></a>
       <p>Digital subscriptions and products.</p>
     </div>
     <nav aria-label="Shop links"><h2>Shop</h2><a href="{{ url_for('catalogue') }}">Browse products</a>{% if not guest_screen %}<a href="{{ url_for('wallet') }}">My wallet</a><a href="{{ url_for('orders') }}">Order history</a>{% endif %}<a href="{{ url_for('guest_lookup') }}">Find guest order</a></nav>
