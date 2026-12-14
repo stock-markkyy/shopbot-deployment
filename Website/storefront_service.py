@@ -3,13 +3,11 @@
 import threading
 import time
 
-from flask import Flask, redirect
-from werkzeug.middleware.dispatcher import DispatcherMiddleware
-
 from utils.data_guard import GuardedDatabase, work_guard
 from web_admin import app as shop
 from web_admin.buyer_api import ensure_api_indexes
-from web_admin.storefront import SHOP_PATH, create_storefront_app, log_email_setup
+from web_admin.storefront import SHOP_PATH, create_storefront_app, log_email_setup, redirect_storefront_path
+from web_admin.storefront_auth import TELEGRAM_CALLBACK_PATH
 from web_admin.storefront_guest import retry_pending_orders
 
 
@@ -26,21 +24,19 @@ def retry_guest_orders(storefront):
 def create_app(*, start_worker=True):
     db = GuardedDatabase(shop._connect_db())
     ensure_api_indexes(db)
-    storefront = create_storefront_app(db, shop)
+    storefront = create_storefront_app(db, shop, mount="", telegram_callback_path=SHOP_PATH + TELEGRAM_CALLBACK_PATH)
     log_email_setup(storefront)
 
-    public = Flask(__name__, static_folder=None)
-
-    @public.get("/")
-    def index():
-        return redirect(f"{SHOP_PATH}/")
-
-    @public.get("/healthz")
+    @storefront.get("/healthz")
     def healthcheck():
         return {"status": "ok"}
 
-    public.wsgi_app = DispatcherMiddleware(public.wsgi_app, {SHOP_PATH: storefront})
+    @storefront.get(SHOP_PATH, defaults={"path": ""}, strict_slashes=False)
+    @storefront.get(f"{SHOP_PATH}/<path:path>")
+    def legacy_shop(path):
+        return redirect_storefront_path("", path)
+
     if start_worker:
         threading.Thread(target=retry_guest_orders, args=(storefront,), daemon=True,
                          name="website-order-retries").start()
-    return public
+    return storefront

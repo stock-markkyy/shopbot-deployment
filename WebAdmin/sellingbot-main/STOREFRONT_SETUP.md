@@ -10,7 +10,7 @@ Open the public catalogue first. Set these variables on the service that runs th
 
 | Variable | Value |
 |---|---|
-| `STOREFRONT_URL` | The public HTTPS address including the mount, without a trailing slash. For example, `https://your-domain.up.railway.app/shop`. |
+| `STOREFRONT_URL` | The public HTTPS address without a trailing slash. For a standalone Website service use `https://your-domain.up.railway.app`. For a combined service include its mount, such as `/shop`. |
 | `STOREFRONT_SECRET_KEY` | A separate random secret. Generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `STOREFRONT_RESEND_API_KEY` | A Resend API key with Sending access. |
 | `STOREFRONT_FROM_EMAIL` | Use `onboarding@resend.dev` to test with your Resend account email. Use a sender on your verified domain for customer emails. |

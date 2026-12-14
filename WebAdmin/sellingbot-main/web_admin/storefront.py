@@ -32,7 +32,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_auth import (
-    TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
+    TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hash_password, new_password, normalize_email, password_matches,
     send_email, telegram_link_request, telegram_ready, telegram_user_id, verify_email, verify_email_record,
 )
@@ -117,19 +117,22 @@ def _storefront_redirects(destination):
     @redirects.get("/", defaults={"path": ""})
     @redirects.get("/<path:path>")
     def moved(path):
-        if path == "auth/telegram/callback":
+        if f"/{path}" == TELEGRAM_CALLBACK_PATH:
             # An in-progress OAuth request is bound to the original host and session.
-            location = f"{destination}/wallet"
-        else:
-            location = f"{destination}/{url_quote(path, safe='/')}"
-            if request.query_string:
-                location += "?" + request.query_string.decode("latin-1")
-        response = redirect(location)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        return response
+            return redirect_storefront_path(destination, "wallet", include_query=False)
+        return redirect_storefront_path(destination, path)
 
     return redirects
+
+
+def redirect_storefront_path(destination, path, *, include_query=True):
+    location = f"{destination}/{url_quote(path.lstrip('/'), safe='/')}"
+    if include_query and request.query_string:
+        location += "?" + request.query_string.decode("latin-1")
+    response = redirect(location)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 def _money(value) -> str:
@@ -174,19 +177,25 @@ def _membership(shop, db, user_id):
         return [], True
 
 
-def create_storefront_app(db, shop, mount=SHOP_PATH):
+def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=TELEGRAM_CALLBACK_PATH):
     app = Flask(__name__, static_folder="static/storefront", static_url_path="/assets", template_folder="templates/storefront")
     app.db = db
     secret = os.getenv("STOREFRONT_SECRET_KEY", "").strip()
     bot_name = os.getenv("STOREFRONT_BOT_USERNAME", "").strip().lstrip("@")
     smtp_port = os.getenv("STOREFRONT_SMTP_PORT", "587").strip()
+    configured_url = os.getenv("STOREFRONT_URL", "").strip()
+    shop_url = _url_at_mount(configured_url, mount)
+    if not mount and not shop_url:
+        shop_url = _url_at_mount(configured_url, SHOP_PATH).removesuffix(SHOP_PATH)
     app.config.update(
         SECRET_KEY=secret if len(secret) >= 32 else secrets.token_hex(32),
-        MAX_CONTENT_LENGTH=16384, SESSION_COOKIE_NAME="shop_web_session", SESSION_COOKIE_PATH=mount,
+        MAX_CONTENT_LENGTH=16384, SESSION_COOKIE_NAME="shop_web_session" if mount else "shop_root_session",
+        SESSION_COOKIE_PATH=mount or "/",
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=7), SESSION_REFRESH_EACH_REQUEST=False,
         SHOP_SECRET_CONFIGURED=len(secret) >= 32, SHOP_NAME=os.getenv("STOREFRONT_NAME", "Stock Markkyy").strip() or "Stock Markkyy",
-        SHOP_URL=_url_at_mount(os.getenv("STOREFRONT_URL", "").strip(), mount),
+        SHOP_URL=shop_url,
+        SHOP_TELEGRAM_REDIRECT_URI=shop_url + telegram_callback_path if shop_url else "",
         SHOP_BOT_URL=f"https://t.me/{bot_name}" if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", bot_name) else "",
         SHOP_SMTP_HOST=os.getenv("STOREFRONT_SMTP_HOST", "").strip(),
         SHOP_SMTP_PORT=int(smtp_port) if smtp_port.isdecimal() and 1 <= int(smtp_port) <= 65535 else 587,
@@ -208,7 +217,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
 
     @app.before_request
     def session_account():
-        if request.endpoint in {"static", "product_image"}:
+        if request.endpoint in {"static", "product_image", "healthcheck", "legacy_shop"}:
             return
         email = session.get("email")
         g.account = db.storefront_accounts.find_one({"_id": email}, {"password_hash": 0}) if email else None
@@ -829,7 +838,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
         session["telegram_link"] = pending
         return redirect(url)
 
-    @app.get("/auth/telegram/callback")
+    @app.get(telegram_callback_path)
     def telegram_callback():
         pending = session.pop("telegram_link", None)
         state = request.args.get("state", "")
@@ -1236,9 +1245,9 @@ def mount_storefront(admin, shop):
     admin.config["STOREFRONT_MOUNT"] = path
     external_url = os.getenv("STOREFRONT_EXTERNAL_URL", "").strip()
     if external_url:
-        external_url = _url_at_mount(external_url, SHOP_PATH)
+        external_url = _url_at_mount(external_url, "") or _url_at_mount(external_url, SHOP_PATH)
         if not external_url:
-            raise ValueError("STOREFRONT_EXTERNAL_URL must be an HTTPS storefront URL ending in /shop.")
+            raise ValueError("STOREFRONT_EXTERNAL_URL must be the HTTPS storefront address.")
         admin.config["STOREFRONT_EXTERNAL_URL"] = external_url
         admin.wsgi_app = DispatcherMiddleware(admin.wsgi_app, {path: _storefront_redirects(external_url)})
         return

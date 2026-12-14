@@ -20,6 +20,7 @@ from flask import current_app
 from werkzeug.security import check_password_hash, generate_password_hash
 
 TELEGRAM_ISSUER = "https://oauth.telegram.org"
+TELEGRAM_CALLBACK_PATH = "/auth/telegram/callback"
 RESEND_EMAIL_API = "https://api.resend.com/emails"
 EMAIL_RE = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 CODE_RE = re.compile(r"[0-9]{6}")
@@ -161,6 +162,10 @@ def verify_email(db, config, *, challenge: str, code: str, now) -> str | None:
     return record["email"] if record else None
 
 
+def _telegram_redirect_uri(config):
+    return config.get("SHOP_TELEGRAM_REDIRECT_URI") or config["SHOP_URL"] + TELEGRAM_CALLBACK_PATH
+
+
 def telegram_ready(config) -> bool:
     return bool(config.get("SHOP_URL") and config.get("SHOP_TELEGRAM_CLIENT_ID") and config.get("SHOP_TELEGRAM_SECRET"))
 
@@ -170,7 +175,7 @@ def telegram_link_request(config, *, now, email: str) -> tuple[str, dict]:
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     parameters = {
-        "client_id": config["SHOP_TELEGRAM_CLIENT_ID"], "redirect_uri": config["SHOP_URL"] + "/auth/telegram/callback",
+        "client_id": config["SHOP_TELEGRAM_CLIENT_ID"], "redirect_uri": _telegram_redirect_uri(config),
         "response_type": "code", "scope": "openid profile", "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256",
     }
@@ -216,7 +221,7 @@ def telegram_user_id(config, code: str, verifier: str) -> int:
         TELEGRAM_ISSUER + "/token",
         auth=(client_id, config["SHOP_TELEGRAM_SECRET"]),
         data={"grant_type": "authorization_code", "code": code, "client_id": client_id,
-              "code_verifier": verifier, "redirect_uri": config["SHOP_URL"] + "/auth/telegram/callback"},
+              "code_verifier": verifier, "redirect_uri": _telegram_redirect_uri(config)},
         timeout=(4, 8), allow_redirects=False,
     ) as response:
         try:
