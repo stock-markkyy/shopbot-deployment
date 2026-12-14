@@ -52,3 +52,7 @@ Under **Products**, choose **Edit listing**, select a JPG, PNG, or WebP image up
 At checkout, guests enter their email address and choose a payment method. The storefront emails a private order link before showing payment instructions. Guests can pay and open their delivery on that page. On a different device, they can request an email code to reopen their order. No Telegram wallet or shop account is needed.
 
 Guest checkout uses the email settings and methods already configured for the storefront. Verify the sending domain before accepting customer orders through Resend. On-chain USDT transfers use the invoice’s exact amount and transaction hash. Review other methods under **WebAdmin → Payment Reviews**. Check the actual amount and recipient in the payment provider before approving. Paid guest orders appear under **Orders**. Orders that are waiting for stock retry automatically, and an order manager can check delivery from the order page.
+
+## Storefront support
+
+The floating **Support** button opens the Help Centre in a new tab. To show Telegram contacts there, set the support usernames under **WebAdmin → Secret Settings**.

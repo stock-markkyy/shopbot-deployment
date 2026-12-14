@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>{% block title %}Digital storefront{% endblock %} · {{ shop_name }}</title>
   <script src="{{ url_for('static', filename='theme.js', v='1') }}"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='8') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='10') }}">
   <script src="{{ url_for('static', filename='shop.js', v='5') }}" defer></script>
 </head>
 <body>
@@ -54,6 +54,11 @@
     <nav aria-label="Support links"><h2>Support</h2><a href="{{ url_for('help_center') }}">Help centre</a>{% if bot_url %}<a href="{{ bot_url }}" rel="noopener noreferrer">Telegram bot {{ ui.arrow('up') }}</a>{% endif %}</nav>
   </div>
 </footer>
+{% if request.endpoint != 'help_center' %}
+<a class="button primary floating-support" href="{{ url_for('help_center', _anchor='support-contact') }}" target="_blank" rel="noopener noreferrer" aria-label="Support (opens in a new tab)">
+  <span class="support-bubble" aria-hidden="true"></span>Support
+</a>
+{% endif %}
 <p class="sr-only" aria-live="polite" id="shop-feedback"></p>
 </body>
 </html>

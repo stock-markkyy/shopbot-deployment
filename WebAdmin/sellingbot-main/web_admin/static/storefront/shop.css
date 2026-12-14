@@ -482,3 +482,48 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .fields .password-note {
   margin: -3px 0 3px;
 }
+
+.floating-support {
+  position: fixed;
+  z-index: 10;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  gap: 10px;
+  padding-inline: 15px;
+  border-radius: 999px;
+  box-shadow: 0 8px 22px #102e7a40;
+}
+.support-bubble {
+  position: relative;
+  width: 16px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+}
+.support-bubble::after {
+  position: absolute;
+  content: "";
+  left: 2px;
+  bottom: -3px;
+  width: 4px;
+  height: 4px;
+  border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  background: var(--primary);
+  transform: skewY(-34deg);
+}
+.floating-support:hover .support-bubble::after {
+  background: var(--primary-hover);
+}
+#support-contact {
+  scroll-margin-top: 136px;
+}
+@media (max-width: 550px) {
+  .floating-support {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .site-footer:has(~ .floating-support) {
+    padding-bottom: 52px;
+  }
+}
