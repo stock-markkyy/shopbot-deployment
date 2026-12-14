@@ -213,8 +213,18 @@ def create_storefront_app(db, shop, mount=SHOP_PATH):
             products.sort(key=lambda product: product["name"].casefold())
         else:
             products.sort(key=lambda product: product["stock"] < product["min"])
+        featured = None
+        nord_feature = False
+        if products and not (query or selected or in_stock or sort):
+            available = [item for item in products if item["stock"] >= item["min"] and item["max"] >= item["min"]]
+            nord = next((item for item in products
+                         if re.search(r"\bnord[\s-]*vpn\b", item["name"], re.IGNORECASE)
+                         and re.search(r"\b(?:3|three)[\s–—-]*m(?:os?|onths?)?\b", item["name"], re.IGNORECASE)), None)
+            featured = nord or (available or products)[0]
+            nord_feature = nord is not None
         return render_template("index.html", products=products, groups=sorted(groups, key=str.casefold), query=query,
                                selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
+                               featured=featured, nord_feature=nord_feature,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/login")

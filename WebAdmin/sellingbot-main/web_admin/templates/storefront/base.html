@@ -3,28 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f6f0">
+  <meta name="theme-color" content="#f4f7ff">
   <title>{% block title %}Shop{% endblock %} · {{ shop_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='2') }}">
-  <script src="{{ url_for('static', filename='shop.js', v='2') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css', v='3') }}">
+  <script src="{{ url_for('static', filename='shop.js', v='3') }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap top-inner">
     <a class="brand" href="{{ url_for('index') }}"><span class="brand-icon" aria-hidden="true">S<span></span></span>{{ shop_name }}</a>
-    <nav class="main-nav" aria-label="Main navigation">
-      <a href="{{ url_for('index') }}#catalogue" {% if request.endpoint == 'index' %}aria-current="page"{% endif %}>Shop</a>
-      <a href="{{ url_for('wallet') }}" {% if request.endpoint in ('wallet', 'deposit', 'deposit_detail') %}aria-current="page"{% endif %}>Wallet</a>
-      <a href="{{ url_for('orders') }}" {% if request.endpoint in ('orders', 'order_detail') %}aria-current="page"{% endif %}>Orders</a>
-    </nav>
-    {% if wallet %}
-      <a class="account-pill" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><i></i><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
-    {% elif account %}
-      <a class="account-pill" href="{{ url_for('wallet') }}">Account</a>
-    {% else %}
-      <a class="account-pill" href="{{ url_for('login') }}">Sign in <span class="arrow up" aria-hidden="true"></span></a>
-    {% endif %}
+    <form class="search" method="get" action="{{ url_for('index') }}#catalogue" role="search" {% if request.endpoint == 'index' %}data-catalogue-form{% endif %}>
+      <input type="hidden" name="group" value="{{ selected|default('') }}">
+      <input type="hidden" name="sort" value="{{ sort|default('') }}">
+      <input type="hidden" name="stock" value="{{ '1' if in_stock else '' }}">
+      <label class="sr-only" for="query">Search products</label>
+      <i class="search-icon" aria-hidden="true"></i>
+      <input type="search" id="query" name="q" value="{{ query|default('') }}" placeholder="Search products" maxlength="100">
+      <button type="submit" class="search-submit">Search</button>
+    </form>
+    <div class="top-actions">
+      <nav class="main-nav" aria-label="Main navigation">
+        {% if not wallet %}<a href="{{ url_for('wallet') }}" {% if request.endpoint in ('wallet', 'deposit', 'deposit_detail') %}aria-current="page"{% endif %}>Wallet</a>{% endif %}
+        <a href="{{ url_for('orders') }}" {% if request.endpoint in ('orders', 'order_detail') %}aria-current="page"{% endif %}>Orders</a>
+      </nav>
+      {% if wallet %}
+        <a class="account-pill" href="{{ url_for('wallet') }}" aria-label="Wallet balance {{ money(wallet.wallet_usdt) }} USDT"><i></i><strong>{{ money(wallet.wallet_usdt) }}</strong><span>USDT</span></a>
+      {% elif not account %}
+        <a class="account-pill" href="{{ url_for('login') }}">Sign in <span class="arrow up" aria-hidden="true"></span></a>
+      {% endif %}
+    </div>
   </div>
 </header>
 <main id="main">

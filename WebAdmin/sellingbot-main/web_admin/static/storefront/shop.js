@@ -70,7 +70,7 @@ if (checkout) {
 
 const catalogue = document.querySelector('[data-catalogue]');
 if (catalogue) {
-  const form = catalogue.querySelector('[data-catalogue-form]');
+  const form = document.querySelector('[data-catalogue-form]');
   const query = form.elements.q;
   const sort = catalogue.querySelector('[data-sort-picker]');
   const stock = catalogue.querySelector('[data-stock-picker]');
@@ -124,6 +124,7 @@ if (catalogue) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     void refreshCatalogue();
+    catalogue.scrollIntoView({ block: 'start' });
   });
   query.addEventListener('input', () => {
     controller?.abort();
