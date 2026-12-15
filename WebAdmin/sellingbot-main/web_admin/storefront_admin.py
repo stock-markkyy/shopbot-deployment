@@ -1,5 +1,6 @@
 """Owner controls for website listings, homepage presentation, and support contacts."""
 
+import re
 from urllib.parse import quote
 
 from flask import abort, flash, redirect, render_template, request, url_for
@@ -7,7 +8,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from web_admin.storefront_auth import normalize_email
 from web_admin.storefront_listings import (
-    LISTING_FIELDS, PRODUCT_FIELDS, SETTINGS_KEY, SUPPORT_SETTINGS_KEY, ListingError, get_support_email,
+    BRANDS, listing_asset, LISTING_FIELDS, PRODUCT_FIELDS, SETTINGS_KEY, SUPPORT_SETTINGS_KEY, ListingError, get_support_email,
     image_response, listings_by_product, lookup_product, prepare_image, unpublished_reason,
 )
 
@@ -44,7 +45,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         saved = submitted if submitted is not None else listing
         return render_template("website_product.html", product=product, product_id=product_id, listing=listing,
                                automatic=automatic_category(product), categories=category_choices(),
-                               fields=saved, reason=unpublished_reason(product, listing),
+                               brands=BRANDS, fields=saved, reason=unpublished_reason(product, listing),
                                preview_url=f"{storefront_url}/product/{quote(product_id, safe='')}" if published else ""), status
 
     @app.get("/website")
@@ -150,6 +151,23 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 if category:
                     fields["website_category"] = next(
                         (name for name in category_choices() if name.casefold() == category.casefold()), category)
+            if "card_brand" in request.form:
+                brand = request.form["card_brand"]
+                if brand not in BRANDS and brand not in ("", "custom"):
+                    raise ListingError("Choose a supported logo.")
+                colour = request.form.get("card_colour", "") if request.form.get("custom_colour") else ""
+                if colour and not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+                    raise ListingError("Choose a valid card colour.")
+                fields.update(card_brand=brand, card_colour=colour, use_art=request.form.get("use_art") == "1")
+                logo = request.files.get("logo")
+                if logo and logo.filename:
+                    if request.form.get("remove_logo"):
+                        raise ListingError("Choose to replace or remove the logo.")
+                    asset = prepare_image(logo, edge=512)
+                    fields.update(logo_data=asset["image_data"], logo_version=asset["image_version"], card_brand="custom")
+                elif brand == "custom" and (request.form.get("remove_logo") or not db.storefront_listings.find_one(
+                        {"_id": product["_id"], "logo_version": {"$exists": True}}, {"_id": 1})):
+                    raise ListingError("Upload a custom logo or choose another logo.")
             if len(alt) > 160:
                 raise ListingError("Image description must be 160 characters or fewer.")
             if uploaded and uploaded.filename:
@@ -162,6 +180,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         update = {"$set": {**fields, "updated_at": shop.utcnow()}}
         if remove:
             update["$unset"] = dict.fromkeys(("image_data", "image_version", "image_width", "image_height"), "")
+        if request.form.get("remove_logo") and "card_brand" in fields:
+            update.setdefault("$unset", {}).update(logo_data="", logo_version="")
         if fields.get("website_category") == "":
             del update["$set"]["website_category"]
             update.setdefault("$unset", {})["website_category"] = ""
@@ -175,11 +195,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @owner_required
     def website_image_preview(product_id, version):
         product = product_record(product_id)
-        row = db.storefront_listings.find_one({"_id": product["_id"], "image_version": version},
-                                             {"image_version": 1, "image_data": 1})
-        if not row or not row.get("image_data"):
-            abort(404)
-        return image_response(row, public=False)
+        return listing_asset(db, product["_id"], version, public=False)
 
     @app.errorhandler(RequestEntityTooLarge)
     def website_upload_too_large(error):
