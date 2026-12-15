@@ -66,12 +66,12 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 }
 .brand-mark{
   display:inline-block;flex:none;width:58px;aspect-ratio:1;
-  background:url(stock-markkyy-store-mark.webp) center/contain no-repeat
+  background:url(cart-motion.svg) center/contain no-repeat
 }
 .brand-wordmark{
-  display:block;width:145px;min-width:0;aspect-ratio:546/52;
+  display:block;width:145px;min-width:0;aspect-ratio:1580/160;
   background:var(--ink);
-  mask:url(stock-markkyy-store-wordmark.webp) center/contain no-repeat
+  mask:url(stock-markky-word.png) center/contain no-repeat
 }
 :root[data-theme="dark"] .brand-mark,.login-context .brand-mark{
   filter:invert(1) hue-rotate(180deg) saturate(1.8)

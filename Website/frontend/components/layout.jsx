@@ -107,8 +107,8 @@ export function Storefront({ context, screen, data }) {
     <Head>
       <title>{screen.title(data)} · {context.shop_name}</title>
       <meta name="theme-color" content="#ffffff" />
-      <link rel="icon" sizes="16x16 32x32 48x48" href="/assets/stock-markkyy-store-tab.ico" />
-      <link rel="stylesheet" href="/assets/shop.css?v=33" />
+      <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
+      <link rel="stylesheet" href="/assets/shop.css?v=34" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>
     <Header context={context} guest={guest} />

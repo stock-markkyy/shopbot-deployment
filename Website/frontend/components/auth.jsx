@@ -35,7 +35,7 @@ function MemberPass({ reset }) {
         fill="none" stroke="currentColor" strokeWidth=".75" />)}
     </svg>
     <div className="scene">
-      <div className="ticket"><span className="word"><span className="brand-mark" />Stock Markkyy</span>
+      <div className="ticket"><span className="word"><span className="brand-mark" />Stock Markky</span>
         <SymbolIcon icon={reset ? 'lock' : 'name'} /><strong>MEMBER PASS</strong>
       </div>
       {['spotify', 'youtube', 'nordvpn'].map((brand, i) =>

@@ -74,6 +74,10 @@ PRODUCT_CATEGORIES = {
 PLAN_TERM = re.compile(r"\b(\d{1,3}|one|three|six|twelve)[\s–—-]*(months?|mos?|m|weeks?|wks?|yrs?|years?|days?|[dwy])\b", re.I)
 
 
+def _display_shop_name(value):
+    return re.sub(r"(?i)\bstock[ -]?markkyy\b", "Stock Markky", value) if isinstance(value, str) else value
+
+
 def _product_kind(value):
     return next((kind for kind, pattern in PRODUCT_KINDS if re.search(pattern, value, re.I)), "general")
 
@@ -194,7 +198,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         SESSION_COOKIE_PATH=mount or "/",
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=7), SESSION_REFRESH_EACH_REQUEST=False,
-        SHOP_SECRET_CONFIGURED=len(secret) >= 32, SHOP_NAME=os.getenv("STOREFRONT_NAME", "Stock Markkyy").strip() or "Stock Markkyy",
+        SHOP_SECRET_CONFIGURED=len(secret) >= 32, SHOP_NAME=_display_shop_name(os.getenv("STOREFRONT_NAME", "").strip() or "Stock Markky"),
         SHOP_URL=shop_url,
         SHOP_TELEGRAM_REDIRECT_URI=shop_url + telegram_callback_path if shop_url else "",
         SHOP_BOT_URL=f"https://t.me/{bot_name}" if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", bot_name) else "",
@@ -247,7 +251,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def common_context():
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
-        return {"shop_name": presentation().get("name") or app.config["SHOP_NAME"], "bot_url": app.config["SHOP_BOT_URL"],
+        return {"shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind,
                 "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH,
