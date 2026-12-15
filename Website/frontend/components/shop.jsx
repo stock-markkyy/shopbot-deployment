@@ -1,5 +1,5 @@
 import { Deck, Diagonal, Tile, Mark, identity } from './showcase';
-import { Action, Arrow, Breadcrumbs, Categories, Empty, Form, Glyph, Heading, Quantity, Stock, Submit, Values, money, path, query } from './ui';
+import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Stock, Submit, Values, money, path, query } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
 const allProducts = '/catalogue';
@@ -10,7 +10,7 @@ function Search({ home = false, value }) {
     <span className="search-mark" aria-hidden="true" />
     <label className="sr-only" htmlFor={id}>Search products</label>
     <input id={id} data-home-search={home || undefined} type="search" maxLength={100} name="q" placeholder="Search products" defaultValue={value} />
-    <button type="submit" className={`button ${home ? 'primary' : 'secondary'}`}>Search</button>
+    <button type="submit" className="button primary">Search</button>
   </>;
 }
 
@@ -87,21 +87,21 @@ export function Home({ products, featured, groups, homepage, maintenance, count 
   </>;
 }
 
-export function Catalogue({ groups, count, products, selected, query: search, sort, in_stock, filtered, maintenance }) {
+export function Catalogue({ groups, products, selected, query: search, sort, in_stock, filtered, maintenance }) {
   const filters = { q: search, sort, stock: in_stock ? '1' : '' };
   return <div className="wrap page" data-catalogue>
-    <Breadcrumbs links={[[ 'Home', '/' ]]} current="Shop" />
-    <Heading title="Shop products">Prices are shown in USDT. Open a product to see its plan and details.</Heading>
-    {groups.length > 0 && <section className="catalogue-categories" aria-labelledby="shop-categories">
-      <div className="section-heading"><h2 id="shop-categories">Shop by category</h2></div>
-      <nav className="category-grid" aria-labelledby="shop-categories">
-        <Categories groups={[{ name: '', count, kind: 'general' }, ...groups]} filters={filters} selected={selected} />
-      </nav>
-    </section>}
-    <div className="filter-panel">
-      <form className="catalogue-form" method="get" action={allProducts} role="search" data-catalogue-form>
-        <input type="hidden" name="group" defaultValue={selected} />
-        <div className="search"><Search value={search} /></div>
+    <form className="shop-controls" method="get" action={allProducts} role="search" data-catalogue-form>
+      <input type="hidden" name="group" defaultValue={selected} />
+      <div className="shop-head">
+        <h1>Browse products</h1>
+        <div className="search home-search"><Search value={search} /></div>
+      </div>
+      <div className="shop-options">
+        {groups.length > 0 && <nav className="shop-pills" aria-label="Shop by category">
+          {['', ...groups.map(group => group.name)].map(name =>
+            <a key={name} data-category={name} href={query(allProducts, { ...filters, group: name })}
+              aria-current={(selected || '') === name ? 'true' : undefined}>{name || 'All'}</a>)}
+        </nav>}
         <div className="filter-tools">
           <label className="stock-filter"><input className="sr-only" type="checkbox" role="switch" name="stock" value="1" data-stock-picker defaultChecked={in_stock} />
             <span className="stock-filter-track" aria-hidden="true" /><span>In stock only</span></label>
@@ -112,12 +112,14 @@ export function Catalogue({ groups, count, products, selected, query: search, so
             </select>
           </label>
         </div>
-      </form>
-    </div>
+      </div>
+    </form>
     <div data-results aria-busy="false">
-      <div className="result-line"><p data-result-count>{products.length} {products.length === 1 ? 'product' : 'products'}{selected && ` in ${selected}`}</p>
-        {(filtered || sort) && <a className="text-link" data-clear-filters href={allProducts}>Clear filters</a>}</div>
-      {maintenance && paused}
+      <div className="result-line">
+        <p data-result-count>{products.length} {products.length === 1 ? 'product' : 'products'}{selected && ` in ${selected}`}</p>
+        {(filtered || sort) && <a className="text-link" data-clear-filters href={allProducts}>Clear filters</a>}
+        {maintenance && <span className="shop-paused">Checkout is temporarily paused</span>}
+      </div>
       {products.length > 0 ? <ProductGrid products={products} catalogue /> :
         <Empty title={filtered ? 'Nothing matches your filters' : 'No products listed yet'} kind="general">
           {filtered && <><p>Try a different product name or browse all categories.</p><Action href={allProducts} data-clear-filters arrow={false}>Show all products</Action></>}
