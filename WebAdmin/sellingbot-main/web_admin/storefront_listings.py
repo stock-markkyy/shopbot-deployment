@@ -16,7 +16,7 @@ MAX_IMAGE_PIXELS = 24_000_000
 MAX_IMAGE_EDGE = 1440
 IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 
-LISTING_FIELDS = {"hidden": 1, "image_version": 1, "image_width": 1, "image_height": 1, "image_alt": 1}
+LISTING_FIELDS = {"website_category": 1, "hidden": 1, "image_version": 1, "image_width": 1, "image_height": 1, "image_alt": 1}
 PRODUCT_FIELDS = {"name": 1, "shop_group": 1, "enabled": 1, "api_enabled": 1, "api_product_id": 1, "price_usdt": 1}
 
 
