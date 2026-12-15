@@ -1,7 +1,7 @@
 import { Glyph, money, path } from './ui';
 
 export function identity(product) {
-  const name = (product.name + ' ' + product.group).toLowerCase();
+  const name = product.card_brand && product.card_brand !== 'custom' ? product.card_brand : (product.name + ' ' + product.group).toLowerCase();
   if (name.includes('spotify')) return { brand: 'spotify', tone: '#00784d', accent: '#50ee95', scene: 0 };
   if (name.includes('youtube')) return { brand: 'youtube', tone: '#b5242c', accent: '#ff9993', scene: 1 };
   if (name.includes('nord') || name.includes('vpn')) return { brand: 'nordvpn', tone: '#1c53b7', accent: '#9bceff', scene: 2 };
@@ -31,17 +31,35 @@ export function Mark({ brand, uid }) {
   }
 }
 
+export function cardTint(product) {
+  const colour = product.card_colour;
+  if (!/^#[0-9a-f]{6}$/i.test(colour)) return undefined;
+  return node => {
+    if (!node) return;
+    node.style.setProperty('--glow', colour);
+    node.style.setProperty('--dark', 'color-mix(in srgb, ' + colour + ' 24%, #060910)');
+    node.style.setProperty('--c', 'color-mix(in srgb, ' + colour + ' 42%, white)');
+  };
+}
+
+export function ProductMark({ product, uid }) {
+  if (product.logo_url) return <svg viewBox="0 0 100 100" aria-hidden="true">
+    <image href={product.logo_url} width="100" height="100" preserveAspectRatio="xMidYMid meet" />
+  </svg>;
+  return <Mark brand={identity(product).brand} uid={uid} />;
+}
+
 export function Tile({ product }) {
   const { brand, scene } = identity(product);
   const { name, group, term, available, image_url, id } = product;
   return <article className={'product-card tile' + (image_url ? ' has-listing-image' : '')}
-    data-brand={brand} data-product-tile data-group={group}
+    ref={cardTint(product)} data-brand={brand} data-product-tile data-group={group}
     data-search={[name, group, term].join(' ').toLowerCase()}>
     <div className="cover">
       {image_url ? <img className="cover-photo" src={image_url} width={product.image_width}
         height={product.image_height} alt="" loading="lazy" decoding="async" /> : <>
         <div className="cover-scene" data-scene={scene} aria-hidden="true" />
-        <div className="emblem" aria-hidden="true"><Mark brand={brand} uid={id} /></div>
+        <div className="emblem" aria-hidden="true"><ProductMark product={product} uid={id} /></div>
       </>}
     </div>
     <div className="info">
@@ -72,7 +90,7 @@ export function Deck({ products, featured }) {
   return <div className="stage" data-deck-stage>
     <div className="deck" data-deck>
       <a className="pass" data-deck-pass href={path('/product', first.id)} aria-live="polite">
-        <strong data-pass-title><Mark brand={identity(first).brand} uid="hero" /><span>{first.name}</span></strong>
+        <strong data-pass-title><ProductMark product={first} uid="hero" /><span>{first.name}</span></strong>
         <small data-pass-group>{first.group}</small>
         <div className="row"><b data-pass-price>{money(first.price)} <i>USDT</i></b><small data-pass-term>{term(first)}</small></div>
       </a>
@@ -88,8 +106,8 @@ export function Deck({ products, featured }) {
       {slides.map((p, i) => {
         const { brand, tone, accent } = identity(p);
         return <div key={p.id} className="deck-slide-data" data-href={path('/product', p.id)} data-title={p.name}
-          data-group={p.group} data-price={money(p.price)} data-term={term(p)} data-tone={tone} data-accent={accent}>
-          <Mark brand={brand} uid={'deck-' + i} />
+          data-group={p.group} data-price={money(p.price)} data-term={term(p)} data-tone={p.card_colour || tone} data-accent={accent}>
+          <ProductMark product={p} uid={'deck-' + i} />
         </div>;
       })}
     </div>

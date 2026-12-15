@@ -1,4 +1,4 @@
-import { Deck, Diagonal, Tile, Mark, identity } from './showcase';
+import { Deck, Diagonal, Tile, ProductMark, cardTint, identity } from './showcase';
 import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Stock, Submit, Values, money, path, query } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
@@ -20,15 +20,15 @@ function ProductArt({ product, featured = false }) {
       src={product.image_url} width={product.image_width} height={product.image_height} alt={product.image_alt}
       fetchPriority={featured ? 'high' : undefined} />;
   }
-  if (product.nord_art) {
+  if (product.nord_art && !product.card_brand && !product.card_colour) {
     return <img className={featured ? undefined : 'product-visual'} src="/assets/shop-nordvpn.webp" width="1392" height="928"
       alt="Nord VPN 3M shown on a laptop screen" fetchPriority={featured ? 'high' : undefined} />;
   }
   if (!featured) {
     const { brand, scene } = identity(product);
-    return <div className="detail-cover tile" data-brand={brand} aria-hidden="true">
+    return <div ref={cardTint(product)} className="detail-cover tile" data-brand={brand} aria-hidden="true">
       <div className="cover"><div className="cover-scene" data-scene={scene} />
-        <div className="emblem"><Mark brand={brand} uid="detail" /></div>
+        <div className="emblem"><ProductMark product={product} uid="detail" /></div>
       </div>
     </div>;
   }

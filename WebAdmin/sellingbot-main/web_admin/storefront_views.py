@@ -4,6 +4,7 @@ from flask import get_flashed_messages, jsonify, request
 from markupsafe import Markup
 
 PRODUCT = (
+    "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
     "image_height", "nord_art", "description", "stock", "price", "guest_price", "min", "max", "available",
 )

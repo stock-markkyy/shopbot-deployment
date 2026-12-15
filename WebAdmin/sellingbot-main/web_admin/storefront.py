@@ -313,9 +313,13 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
         term = _plan_term(name)
         media = listing or {}
-        version = media.get("image_version")
+        version = None if media.get("use_art") else media.get("image_version")
+        brand = media.get("card_brand", "")
+        logo = media.get("logo_version") if brand == "custom" else None
+        logo_url = url_for("product_image", product_id=product_id, version="logo-" + logo) if logo else ""
         url = url_for("product_image", product_id=product_id, version=version) if version else ""
-        return {"id": product_id, "name": name, "group": group, "term": term, "kind": kind,
+        return {"card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
+                "id": product_id, "name": name, "group": group, "term": term, "kind": kind,
                 "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
@@ -454,18 +458,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     @app.get("/images/<product_id>/<version>.webp")
     def product_image(product_id, version):
-        if not re.fullmatch(r"[a-f0-9]{28}", version):
+        if not re.fullmatch(r"(?:logo-)?[a-f0-9]{28}", version):
             abort(404)
         product = listing_settings.lookup_product(db, shop, product_id)
         if not product or product.get("enabled") is False or product.get("api_enabled") is False:
             abort(404)
-        row = db.storefront_listings.find_one(
-            {"_id": product["_id"], "hidden": {"$ne": True}, "image_version": version},
-            {"image_version": 1, "image_data": 1},
-        )
-        if not row or not row.get("image_data"):
-            abort(404)
-        return listing_settings.image_response(row, public=True)
+        return listing_settings.listing_asset(db, product["_id"], version, public=True)
 
     @app.get("/help")
     def help_center():
