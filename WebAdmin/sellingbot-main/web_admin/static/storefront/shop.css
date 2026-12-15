@@ -65,7 +65,7 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
   display:inline-flex;align-items:center;gap:4px;min-width:0;width:fit-content;max-width:100%;min-height:44px
 }
 .brand-mark{
-  display:inline-block;flex:none;width:34px;aspect-ratio:1;
+  display:inline-block;flex:none;width:58px;aspect-ratio:1;
   background:url(stock-markkyy-store-mark.webp) center/contain no-repeat
 }
 .brand-wordmark{
@@ -383,7 +383,8 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
   html{scroll-padding-top:101px}
   .wrap{width:calc(100% - 28px)}
   .header-inner{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:48px minmax(36px,auto);align-items:center;gap:1px 5px;padding-bottom:4px;min-height:0}
-  .brand-mark{width:30px}
+  .brand-mark{width:44px}
+  .site-header .brand-mark{width:clamp(38px,11vw,44px)}
   .brand-wordmark{width:clamp(93px,28vw,145px)}
   .nav-actions{grid-column:2;grid-row:1;gap:5px}
   .site-nav{grid-column:1/-1;grid-row:2;justify-content:space-between;gap:4px}
