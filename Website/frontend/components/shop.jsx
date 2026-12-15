@@ -193,25 +193,29 @@ export function Cart({ cart_items, maintenance, context }) {
 }
 
 const topics = [
-  ['checkout', 'What payment methods can I use at checkout?', 'Choose wallet payment if your shop wallet has enough funds. Direct payment shows the payment methods configured for your order and sends a private order link to your email.', '/cart', 'Open cart'],
-  ['signin', 'I didn’t receive a sign-in code', 'Check your spam folder and confirm the email address. If the code expired, request another one from the email code page.', '/login/code', 'Sign in with a code'],
-  ['password', 'How do I set or reset my password?', 'Enter your account email on the reset page. Verify the code from your inbox, then choose a password.', '/password/reset', 'Reset password'],
-  ['wallet', 'How do I add funds?', 'Sign in and open Wallet. Choose an email wallet or link your existing Telegram wallet, then select Add funds. Available methods and their instructions appear before you transfer.', '/wallet', 'Open Wallet'],
-  ['guest-orders', 'How do I find a guest order?', 'Open the link in your order email, or enter your order reference. A one-time email code lets you reopen the receipt on a different device.', '/guest/orders', 'Find guest order'],
-  ['deposit', 'Where can I check a deposit?', 'Open Website deposits from your wallet to view the transfer details and status. Use the transaction hash for an on-chain USDT transfer. Other methods may require a shop review.', '/wallet', 'Open Wallet'],
-  ['orders', 'Where are my delivered items?', 'Open Orders, select your order, and look under Delivery. Keep the order reference if you need to contact the shop.', '/orders', 'View Orders'],
+  ['email-wallet', 'Can I use Stock Markky without Telegram?', 'Yes. Sign up with your email, verify the code in your inbox, then choose Use email wallet on your dashboard. You can add funds, pay for products and open deliveries on the website.', '/signup', 'Create an account'],
+  ['wallet-choice', 'Which wallet should I choose?', 'If you already use the bot, choose Link Telegram wallet to access your existing balance and orders. Otherwise, choose Use email wallet to start with 0 USDT. You can’t switch wallets after setup or combine their balances.', '/wallet', 'Open wallet'],
+  ['wallet', 'How do I add funds to my balance?', 'Open Wallet, select Add funds, choose a payment method and enter the amount in USDT. Follow the instructions on the deposit page. For a crypto transfer, check the network, address and exact amount before sending.', '/wallet', 'Open wallet'],
+  ['deposit', 'I paid but my deposit is still pending. What should I do?', 'Open Website deposits and select the deposit. For a crypto transfer, submit the transaction hash. For a manual payment, submit the transaction reference from your receipt. If it’s under review, wait for confirmation. Don’t send a second payment.', '/wallet#website-deposits', 'Check website deposits'],
+  ['expired-deposit', 'My deposit expired or was rejected. What now?', 'If you already sent funds, contact support with your deposit reference and payment details before trying again. If you haven’t paid, start a new deposit and follow the new instructions.', '/wallet#website-deposits', 'Find deposit reference'],
+  ['transactions', 'Where can I see my balance and transaction history?', 'Your available balance appears at the top of Wallet. Scroll to USDT wallet transactions to review credits, purchases and refunds. For a missing payment, check Website deposits too.', '/wallet#transactions', 'View transactions'],
+  ['checkout', 'Should I pay by wallet or direct payment?', 'Wallet uses your available shop balance. Direct payment, when offered, pays for one order and does not top up your wallet. Enter an email you can access to receive the private order link.', '/cart', 'Open cart'],
+  ['orders', 'Where are my delivered items?', 'For a wallet purchase, sign in with the account you used, open Orders and select the order. Your items appear under Delivery once the order is fulfilled. For direct payment, use the private link in your email.', '/orders', 'View orders'],
+  ['guest-orders', 'How do I find a guest order?', 'Open the private link sent to your checkout email. If you lost the link, enter your order reference on the guest order page and verify the code sent to that email.', '/guest/orders', 'Find a guest order'],
+  ['signin', 'I didn’t receive my sign-in code. What should I do?', 'Check the email address you entered and look in your spam or junk folder. If the code expired, request a new one. Never share your code with anyone.', '/login/code', 'Sign in with a code'],
+  ['password', 'How do I set or reset my password?', 'Enter your account email on the reset page. Verify the code from your inbox, then choose a new password.', '/password/reset', 'Reset password'],
 ];
 
 export function Help({ telegram_url, email_url }) {
   const hasSupport = Boolean(telegram_url || email_url);
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Home', '/' ]]} current="Help Centre" />
-    <Heading title="Help Centre" id={hasSupport ? undefined : 'support-contact'}>Find help signing in, topping up your wallet, or opening a delivery.</Heading>
+    <Heading title="Help Centre" id={hasSupport ? undefined : 'support-contact'}>Choose a wallet, track a payment or find your order.</Heading>
     <div className="detail-grid">
       <section className="faq-list" data-help-topics>
         <div className="help-search-field" data-help-controls hidden>
           <label htmlFor="help-search">Search help</label>
-          <input id="help-search" className="help-search" type="search" placeholder="Try payment, password, or delivery" data-help-search />
+          <input id="help-search" className="help-search" type="search" placeholder="Try email wallet, pending deposit or guest order" data-help-search />
         </div>
         <p className="notice" data-help-empty hidden role="status">No matching answers. Try another word or contact support.</p>
         {topics.map(([id, question, answer, href, label]) => <details className="card" id={id} key={id}>
@@ -220,6 +224,8 @@ export function Help({ telegram_url, email_url }) {
       </section>
       {hasSupport && <aside className="card sticky-panel support-links" id="support-contact" aria-label="Contact the shop">
         <h2>Contact support</h2>
+        <p>Tell us what happened and include your order or deposit reference if you have one.</p>
+        <p>Keep passwords, verification codes and private order links to yourself.</p>
         {telegram_url && <a className="button secondary" href={telegram_url} rel="noopener noreferrer">Telegram <Arrow direction="up" /></a>}
         {email_url && <a className="button secondary" href={email_url}>Email <Arrow direction="up" /></a>}
       </aside>}
