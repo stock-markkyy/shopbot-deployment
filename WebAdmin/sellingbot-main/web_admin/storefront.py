@@ -307,7 +307,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         name = row["name"]
         group = str(row.get("shop_group") or "").strip()
         kind = _product_kind(f"{name} {group}")
-        group = group or PRODUCT_CATEGORIES[kind]
+        group = (listing or {}).get("website_category") or group or PRODUCT_CATEGORIES[kind]
         stock = max(0, int(row.get("available_stock") or 0))
         minimum = shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1)
         maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
