@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
-<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=4">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=2"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=7"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
@@ -13,10 +13,24 @@
   <section class="panel">
     <h2>Card preview</h2>
     <div class="website-card-preview" data-card-preview>
+      <div class="art-preview" data-art>
+        <div class="logo-box">
+          <span hidden data-icon="spotify"><svg aria-hidden="true" viewBox="0 0 100 100" class="brand-svg-spotify"><circle cx="50" cy="50" r="48" fill="#50ee95"></circle><path d="M20 36Q50 25 81 41M24 51Q50 42 76 56M29 65Q50 59 70 70" fill="none" stroke="#101312" stroke-width="7" stroke-linecap="round"></path></svg></span>
+<span hidden data-icon="youtube"><svg aria-hidden="true" viewBox="0 0 100 100"><rect x="2" y="16" width="96" height="68" rx="19" fill="#e00"></rect><path d="M41 34V66L68 50Z" fill="#fff"></path></svg></span>
+<span hidden data-icon="nordvpn"><svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#2653ee"></circle><path d="M9 70L34 33L42 44L54 23L91 70L63 46L68 63L53 49L41 63L39 50Z" fill="#fff"></path></svg></span>
+<span hidden data-icon="capcut"><svg aria-hidden="true" viewBox="0 0 100 100"><path d="M93 12L10 68V79H90V68L10 29V21H88V28L10 68M10 29L94 88" stroke="#fff" stroke-width="7" fill="none"></path></svg></span>
+<span hidden data-icon="lovable"><svg aria-hidden="true" viewBox="0 0 100 100"><defs><linearGradient id="lov-preview" x2=".2" y2="1"><stop stop-color="#ff7626"></stop><stop offset=".5" stop-color="#fc3272"></stop><stop offset="1" stop-color="#5552ff"></stop></linearGradient></defs><path fill="url(#lov-preview)" d="M10 90V31A22 22 0 0 1 54 31V46A24 24 0 1 1 70 90Z"></path></svg></span>
+<span hidden data-icon="netflix"><svg aria-hidden="true" viewBox="0 0 100 100"><rect x="14" y="10" width="22" height="80" rx="4" fill="#b20710"></rect><rect x="64" y="10" width="22" height="80" rx="4" fill="#b20710"></rect><path d="M14 10H36L86 90H64Z" fill="#e50914"></path></svg></span>
+<span hidden data-icon="chatgpt"><svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#60fba4" stroke-width="8"></circle><circle cx="50" cy="50" r="18" fill="#60fba4"></circle></svg></span>
+<span hidden data-icon="canva"><svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#00c4cc"></circle><path d="M64 36A18 18 0 1 0 64 64" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"></path></svg></span>
+          <span data-fallback hidden>◆</span>
+          <img data-custom-logo hidden alt="" {% if listing.logo_version %}src="{{ url_for('website_image_preview', product_id=product_id, version='logo-' ~ listing.logo_version) }}"{% endif %}>
+        </div>
+      </div>
       <img data-preview-image alt="" {% if listing.image_version %}src="{{ url_for('website_image_preview', product_id=product_id, version=listing.image_version) }}"{% else %}hidden{% endif %}>
       <div class="website-card-preview-details">
         <strong>{{ product.name }}</strong>
-        <span>{{ product.shop_group or 'Products' }}</span>
+        <span data-category-label data-default="{{ automatic }}">{{ listing.website_category or automatic }}</span>
         {% if product.price_usdt %}<p>{{ money_usdt(product.price_usdt) }}</p>{% endif %}
       </div>
     </div>
@@ -25,6 +39,27 @@
     <h2>Listing settings</h2>
     <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Website category
+        <input type="text" name="website_category" list="website-categories" maxlength="48" autocomplete="off"
+               value="{{ fields.website_category|default('') }}" placeholder="Automatic · {{ automatic }}" aria-describedby="category-hint">
+      </label>
+      <datalist id="website-categories">
+        {% for category in categories %}<option value="{{ category }}"></option>{% endfor %}
+      </datalist>
+      <small id="category-hint" class="muted">Choose an existing category or type a new one. Clear this field to use {{ automatic }} automatically. This only affects the website.</small>
+      <label>Product logo
+        <select name="card_brand">
+          <option value="">Auto-detect</option>
+          {% for key, label in brands.items() %}<option value="{{ key }}" {% if fields.card_brand == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          <option value="custom" {% if fields.card_brand == 'custom' %}selected{% endif %}>Custom logo</option>
+        </select>
+      </label>
+      <label>Upload logo<input type="file" name="logo" accept="image/png,image/webp,image/jpeg"></label>
+      <small class="muted">Use a transparent PNG or WebP for best results. Maximum 5 MB. Uploading selects Custom logo.</small>
+      {% if listing.logo_version %}<label class="website-check"><input type="checkbox" name="remove_logo" value="1"> Delete saved logo</label>{% endif %}
+      <label class="website-check"><input type="checkbox" name="custom_colour" value="1" {% if fields.card_colour %}checked{% endif %}> Use custom card colour</label>
+      <label>Card colour<input type="color" name="card_colour" value="{{ fields.card_colour or '#00784d' }}"></label>
+      <label class="website-check"><input type="checkbox" name="use_art" value="1" {% if fields.use_art %}checked{% endif %}> Show logo instead of full product image</label>
       <label>Product image<input type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-describedby="website-image-formats"></label>
       <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. The image appears above the product details.</small>
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
