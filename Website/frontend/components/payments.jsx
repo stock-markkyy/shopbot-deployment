@@ -65,7 +65,7 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
             </Form>
           </div>}
           {!canPayWallet && <div className="checkout-wallet-link">
-            {account ? <Action href="/wallet">Link your wallet</Action> :
+            {account ? <Action href="/wallet">Set up your wallet</Action> :
               <Action href={query('/login', { product: product.id })} variant={canPayDirect ? 'secondary' : 'primary'}>
                 {canPayDirect ? 'Sign in to use wallet' : 'Sign in to buy'}
               </Action>}
@@ -171,7 +171,7 @@ export function DepositDetail({ row, checkout_product, seconds_left, expired, co
             <h2>Transfer confirmed</h2><p>Your wallet credit is processing.</p>
             <Form action={action} csrf={context.csrf_token}><Submit>Refresh balance</Submit></Form>
           </> : state === 'completed' ? <>
-            <Glyph kind="wallet" size="large" /><h2>Funds added to your wallet</h2><p>Your updated balance is available on the website and in Telegram.</p>
+            <Glyph kind="wallet" size="large" /><h2>Funds added to your wallet</h2><p>Your updated balance is available in your wallet.</p>
             <Action href={checkout_product ? path('/checkout', checkout_product) : '/catalogue'} variant="primary">{checkout_product ? 'Return to checkout' : 'Browse products'}</Action>
           </> : <><h2>{declinedTitle}</h2><p>Have your deposit reference ready when you contact support.</p><Action href="/help">Visit Help Centre</Action></>}
       </section>

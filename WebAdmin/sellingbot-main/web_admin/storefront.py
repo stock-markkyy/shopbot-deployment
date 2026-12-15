@@ -1,4 +1,4 @@
-"""Public storefront with email sign-in and the linked Telegram shop wallet."""
+"""Public storefront with email sign-in and email or Telegram shop wallets."""
 
 import hashlib
 import hmac
@@ -19,6 +19,7 @@ import qrcode
 import requests
 from flask import Flask, abort, flash, g, jsonify, make_response, redirect, render_template, request, send_file, session, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
+from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
@@ -230,8 +231,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             g.account = None
             for key in ("email", "auth_version", "telegram_link"):
                 session.pop(key, None)
-        uid = (g.account or {}).get("telegram_user_id")
-        g.wallet = db.users.find_one({"user_id": uid, "blocked": {"$ne": True}}) if uid else None
+        account = g.account or {}
+        uid = account.get("telegram_user_id")
+        g.wallet = None
+        if uid:
+            g.wallet = db.users.find_one({"user_id": uid, "web_only": {"$ne": True}, "blocked": {"$ne": True}})
+        elif account.get("web_wallet_id"):
+            g.wallet = db.users.find_one({"_id": account["web_wallet_id"], "web_only": True,
+                                          "user_id": account["web_user_id"], "blocked": {"$ne": True}})
 
     @app.after_request
     def security_headers(response):
@@ -502,7 +509,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         renew_session()
         session.update(email=account["_id"], auth_version=account.get("auth_version"))
         session.permanent = True
-        if session.get("checkout_product") and account.get("telegram_user_id"):
+        if session.get("checkout_product") and (account.get("telegram_user_id") or account.get("web_wallet_id")):
             return resume_checkout()
         return redirect(url_for("dashboard"))
 
@@ -836,6 +843,59 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             flash("The shop is busy. You can check this same deposit again in a moment.")
         return redirect(detail_url)
 
+    @app.post("/wallet/email")
+    def open_email_wallet():
+        check_csrf()
+        if not g.account:
+            return redirect(url_for("login"))
+        if g.account.get("telegram_user_id") or g.account.get("web_wallet_id"):
+            return redirect(url_for("wallet"))
+
+        try:
+            with work_guard(db, wait=False):
+                return activate_email_wallet()
+        except RuntimeError:
+            flash("Wallet setup is temporarily busy. Please try again.")
+            return redirect(url_for("wallet"))
+
+    def activate_email_wallet():
+        # Reserve the choice before writing a user. Concurrent Telegram callbacks
+        # use the same account document. An interrupted activation can resume.
+        key = g.account.get("web_wallet_pending") or ObjectId()
+        selector = {"_id": g.account["_id"], "auth_version": g.account.get("auth_version"),
+                    "telegram_user_id": {"$exists": False}, "web_wallet_id": {"$exists": False}}
+        if not g.account.get("web_wallet_pending"):
+            claimed = db.storefront_accounts.update_one(
+                {**selector, "web_wallet_pending": {"$exists": False}},
+                {"$set": {"web_wallet_pending": key}})
+            if not claimed.modified_count:
+                return redirect(url_for("wallet"))
+        session.pop("telegram_link", None)
+        # Keep internal numeric IDs above Telegram's 52-bit range and within
+        # JS safe integers. Both _id and user_id are unique in the shared store.
+        for _ in range(3):
+            user = db.users.find_one({"_id": key, "web_only": True})
+            if user:
+                break
+            user = {"_id": key, "user_id": (1 << 52) + secrets.randbits(52),
+                    "web_only": True, "username": "", "created_at": shop.utcnow(),
+                    "wallet_usdt": 0.0, "wallet_inr": 0.0, "blocked": False}
+            try:
+                db.users.insert_one(user)
+                break
+            except DuplicateKeyError:
+                continue
+        else:
+            abort(503)
+        activated = db.storefront_accounts.update_one(
+            {**selector, "web_wallet_pending": key},
+            {"$set": {"web_wallet_id": key, "web_user_id": user["user_id"]},
+             "$unset": {"web_wallet_pending": ""}})
+        if activated.modified_count:
+            flash("Your email wallet is ready. You can add funds now.")
+            return redirect(url_for("deposit"))
+        return redirect(url_for("wallet"))
+
     @app.post("/wallet/link")
     def link_telegram():
         check_csrf()
@@ -843,7 +903,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(url_for("login"))
         if not telegram_ready(app.config):
             abort(503)
-        if g.account.get("telegram_user_id"):
+        if g.account.get("telegram_user_id") or g.account.get("web_wallet_id") or g.account.get("web_wallet_pending"):
             return redirect(url_for("wallet"))
         url, pending = telegram_link_request(app.config, now=shop.utcnow(), email=g.account["_id"])
         session["telegram_link"] = pending
@@ -866,12 +926,13 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             app.logger.warning("Telegram linking could not be verified (%s)", reason)
             flash("Telegram linking could not be verified. Try again from your wallet.")
             return redirect(url_for("wallet"))
-        if not db.users.find_one({"user_id": uid, "blocked": {"$ne": True}}):
+        if not db.users.find_one({"user_id": uid, "web_only": {"$ne": True}, "blocked": {"$ne": True}}):
             flash("Open the Telegram bot and start it first, then link your wallet here.")
             return redirect(url_for("wallet"))
         try:
             linked = db.storefront_accounts.update_one(
-                {"_id": g.account["_id"], "telegram_user_id": {"$exists": False}},
+                {"_id": g.account["_id"], "telegram_user_id": {"$exists": False},
+                 "web_wallet_pending": {"$exists": False}, "web_wallet_id": {"$exists": False}},
                 {"$set": {"telegram_user_id": uid, "linked_at": shop.utcnow()}},
             )
         except DuplicateKeyError:
@@ -1173,7 +1234,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if rate_limit(db, f"shop-purchase:{uid}", 10):
             flash("Please wait a minute before trying another checkout.")
             return redirect(url_for("orders"))
-        missing, unavailable = _membership(shop, db, uid)
+        # Channel membership applies to Telegram identities only.
+        missing, unavailable = ([], False) if g.wallet.get("web_only") else _membership(shop, db, uid)
         if unavailable or missing:
             return render_page("membership.html", missing=missing, unavailable=unavailable, product_id=product_id), 503 if unavailable else 403
         try:

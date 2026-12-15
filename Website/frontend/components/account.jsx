@@ -3,30 +3,32 @@ import { Action, Arrow, DepositRows, Empty, Form, Glyph, Heading, OrderRows, Sub
 function ConnectWallet({ context, ready, overview = false, checkout }) {
   return <section className={overview ? 'card overview-connect' : 'card wallet-connection'} aria-labelledby="wallet-title">
     <Glyph kind="wallet" size={overview ? '' : 'large'} />
-    {context.account.linked ? <>
-      <h2 id="wallet-title">Wallet unavailable</h2><p>Open the Telegram shop to check your wallet.</p>
-      {context.bot_url ? <Action href={context.bot_url} variant="primary" rel="noopener noreferrer">Open Telegram bot</Action>
-        : <Action href="/help">Get help</Action>}
-    </> : ready ? <>
-      <h2 id="wallet-title">{overview ? 'Connect your wallet' : 'Connect your Telegram wallet'}</h2>
-      <p>{overview ? 'Link Telegram to use your shop balance and see your order history here.' : 'Link the Telegram account you use with the shop to pay with the same balance here.'}</p>
-      <Form action="/wallet/link" csrf={context.csrf_token}><Submit>Link Telegram wallet</Submit></Form>
+    {context.account.linked || context.account.email_wallet ? <>
+      <h2 id="wallet-title">Wallet unavailable</h2>
+      <p>Contact support for help with your existing wallet.</p>
+      <Action href="/help">Get help</Action>
     </> : <>
-      <h2 id="wallet-title">Wallet linking is unavailable</h2>
-      <p>{overview ? 'You can still browse and check out as a guest.' : 'Try again later or visit the Help Centre.'}</p>
-      {overview && <Action href="/help">Get help</Action>}
+      <h2 id="wallet-title">Use your email to start a wallet</h2>
+      <p>Add funds, pay for orders and track purchases here. No Telegram account needed.</p>
+      <p>{ready && !context.account.activating ? 'Already use the bot? Link it instead to keep your balance and orders.' : 'Email wallets start at 0 USDT and do not include Telegram funds.'} You can’t switch wallets after setup.</p>
+      <div className="button-row">
+        <Form action="/wallet/email" csrf={context.csrf_token}><Submit>{context.account.activating ? 'Finish setup' : 'Use email wallet'}</Submit></Form>
+        {ready && !context.account.activating && <Form action="/wallet/link" csrf={context.csrf_token}>
+          <button type="submit" className="button secondary">Link Telegram wallet</button>
+        </Form>}
+      </div>
     </>}
     {checkout && <a className="text-link overview-return" href={path('/checkout', checkout)}>Return to checkout <Arrow /></a>}
   </section>;
 }
 
-function Balance({ wallet, checkout, overview = false }) {
+function Balance({ linked, wallet, checkout, overview = false }) {
   return <section className={`balance-card${overview ? ' overview-balance' : ''}`} aria-labelledby="balance-title">
     <div className={overview ? 'overview-balance-copy' : undefined}>
       {overview ? <div className="overview-balance-top"><Glyph kind="wallet" /><h2 id="balance-title">Available balance</h2></div>
         : <span id="balance-title">Available balance</span>}
       <p className="balance"><strong>{money(wallet.wallet_usdt)}</strong><small>USDT</small></p>
-      <p>Shared with your Telegram wallet</p>
+      <p>{linked ? 'Shared with your Telegram wallet' : 'Email wallet'}</p>
     </div>
     <div className="button-row">
       <Action href="/deposit" variant="light">Add funds</Action>
@@ -41,10 +43,10 @@ export function Dashboard({ recent_orders, recent_deposits, now_ts, ready, check
   return <div className="wrap page account-overview">
     <header className="overview-heading"><div><span className="eyebrow">Account overview</span><h1>Welcome back{account.name && <>, <span>{account.name}</span></>}</h1></div>
       <Action href="/catalogue">Browse products</Action></header>
-    {wallet ? <Balance wallet={wallet} checkout={checkout_product} overview /> :
+    {wallet ? <Balance linked={account.linked} wallet={wallet} checkout={checkout_product} overview /> :
       <ConnectWallet context={context} checkout={checkout_product} ready={ready} overview />}
     <nav className="quick-actions" aria-label="Quick actions">
-      {[[ '/orders', 'Orders', 'orders' ], [wallet ? '/deposit' : '/wallet', wallet ? 'Add funds' : 'Link wallet', 'wallet' ],
+      {[[ '/orders', 'Orders', 'orders' ], [wallet ? '/deposit' : '/wallet', wallet ? 'Add funds' : 'Set up wallet', 'wallet' ],
         [ '/profile', 'Profile', 'productivity' ], [ '/help', 'Get help', 'general' ]].map(([href, name, icon]) =>
         <a href={href} key={href}><Glyph kind={icon} /><strong>{name}</strong><Arrow direction="up" /></a>)}
     </nav>
@@ -70,10 +72,10 @@ export function Wallet({ context, ready, activity, transactions, now_ts, checkou
   return <div className="wrap page">
     <Heading title="Your wallet">{account.email}</Heading>
     <div className="wallet-grid">
-      {wallet ? <Balance wallet={wallet} checkout={checkout_product} /> : <ConnectWallet context={context} ready={ready} />}
+      {wallet ? <Balance linked={account.linked} wallet={wallet} checkout={checkout_product} /> : <ConnectWallet context={context} ready={ready} />}
       <aside className="card account-card"><h2>Account</h2>
         {wallet && <a href="/orders">View order history <Arrow /></a>}
-        {wallet && bot_url ? <a href={bot_url} rel="noopener noreferrer">Open Telegram bot <Arrow direction="up" /></a>
+        {wallet && account.linked && bot_url ? <a href={bot_url} rel="noopener noreferrer">Open Telegram bot <Arrow direction="up" /></a>
           : <a href="/help">Wallet help <Arrow direction="up" /></a>}
         <a href="/password/reset">Set or change password <Arrow /></a>
         <Form action="/logout" csrf={csrf_token}><button type="submit" className="text-link">Sign out</button></Form>
@@ -107,7 +109,7 @@ export function Profile({ context }) {
     <section className="card profile-settings" aria-labelledby="profile-details">
       <div className="profile-heading"><span className="account-avatar" aria-hidden="true">{(account.name || account.email)[0]?.toUpperCase()}</span>
         <h2 id="profile-details">Account details</h2></div>
-      <Values entries={[[ 'Email', account.email ], ['Telegram wallet', wallet ? 'Connected' : account.linked ? 'Unavailable' : 'Unlinked']]} />
+      <Values entries={[[ 'Email', account.email ], ['Wallet', wallet ? (account.linked ? 'Telegram' : 'Email') : account.linked || account.email_wallet ? 'Unavailable' : 'Not set up']]} />
       <Form className="fields profile-form" action="/profile" csrf={csrf_token}>
         <label htmlFor="profile-name">Display name</label><input id="profile-name" name="name" autoComplete="name" defaultValue={account.name} maxLength={80} required />
         <button className="button primary" type="submit">Save display name</button>

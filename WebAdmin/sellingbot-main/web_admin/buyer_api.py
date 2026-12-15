@@ -318,7 +318,7 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
         response = shop.build_buyer_purchase_response(app.db, order, updated_user, product, items)
         fields = {"status": "delivered", "api_stage": "complete", "items": items, "delivered_at": shop.utcnow(),
                   "payment_verified_at": shop.utcnow(), "api_purchase_response": response, "api_response_status": 200,
-                  "api_balance_after": updated_user["wallet_usdt"], "api_receipt_status": "pending"}
+                  "api_balance_after": updated_user["wallet_usdt"], "api_receipt_status": "website" if user.get("web_only") else "pending"}
         if fulfillment.get("source") == "supplier":
             fields.update({"external_supplier_delivery": True, "supplier_id": fulfillment.get("supplier_id"),
                            "supplier_alias": fulfillment.get("supplier_alias"), "supplier_product_id": fulfillment.get("supplier_product_id"),

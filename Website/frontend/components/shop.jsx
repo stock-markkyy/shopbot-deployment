@@ -193,10 +193,10 @@ export function Cart({ cart_items, maintenance, context }) {
 }
 
 const topics = [
-  ['checkout', 'What payment methods can I use at checkout?', 'Choose wallet payment if your linked Telegram wallet has enough funds. Direct payment shows the payment methods configured for your order and sends a private order link to your email.', '/cart', 'Open cart'],
+  ['checkout', 'What payment methods can I use at checkout?', 'Choose wallet payment if your shop wallet has enough funds. Direct payment shows the payment methods configured for your order and sends a private order link to your email.', '/cart', 'Open cart'],
   ['signin', 'I didn’t receive a sign-in code', 'Check your spam folder and confirm the email address. If the code expired, request another one from the email code page.', '/login/code', 'Sign in with a code'],
   ['password', 'How do I set or reset my password?', 'Enter your account email on the reset page. Verify the code from your inbox, then choose a password.', '/password/reset', 'Reset password'],
-  ['wallet', 'How do I add funds?', 'Link your existing Telegram shop wallet, then choose Wallet → Add funds. Available methods and their instructions appear before you transfer.', '/wallet', 'Open Wallet'],
+  ['wallet', 'How do I add funds?', 'Sign in and open Wallet. Choose an email wallet or link your existing Telegram wallet, then select Add funds. Available methods and their instructions appear before you transfer.', '/wallet', 'Open Wallet'],
   ['guest-orders', 'How do I find a guest order?', 'Open the link in your order email, or enter your order reference. A one-time email code lets you reopen the receipt on a different device.', '/guest/orders', 'Find guest order'],
   ['deposit', 'Where can I check a deposit?', 'Open Website deposits from your wallet to view the transfer details and status. Use the transaction hash for an on-chain USDT transfer. Other methods may require a shop review.', '/wallet', 'Open Wallet'],
   ['orders', 'Where are my delivered items?', 'Open Orders, select your order, and look under Delivery. Keep the order reference if you need to contact the shop.', '/orders', 'View Orders'],
