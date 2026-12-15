@@ -16,7 +16,9 @@ MAX_IMAGE_PIXELS = 24_000_000
 MAX_IMAGE_EDGE = 1440
 IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 
-LISTING_FIELDS = {"website_category": 1, "hidden": 1, "image_version": 1, "image_width": 1, "image_height": 1, "image_alt": 1}
+BRANDS = {"spotify": "Spotify", "youtube": "YouTube", "nordvpn": "NordVPN", "capcut": "CapCut",
+          "lovable": "Lovable", "netflix": "Netflix", "chatgpt": "ChatGPT", "canva": "Canva"}
+LISTING_FIELDS = {"card_brand": 1, "card_colour": 1, "logo_version": 1, "use_art": 1, "website_category": 1, "hidden": 1, "image_version": 1, "image_width": 1, "image_height": 1, "image_alt": 1}
 PRODUCT_FIELDS = {"name": 1, "shop_group": 1, "enabled": 1, "api_enabled": 1, "api_product_id": 1, "price_usdt": 1}
 
 
@@ -35,7 +37,7 @@ class StorefrontAdminRequest(Request):
     @property
     def max_content_length(self):
         if self.endpoint == "website_product_save":
-            return MAX_IMAGE_BYTES + 64 * 1024
+            return 2 * MAX_IMAGE_BYTES + 64 * 1024
         return super().max_content_length
 
 
@@ -71,7 +73,7 @@ def unpublished_reason(product, listing):
     return ""
 
 
-def prepare_image(file):
+def prepare_image(file, edge=MAX_IMAGE_EDGE):
     raw = file.stream.read(MAX_IMAGE_BYTES + 1)
     if len(raw) > MAX_IMAGE_BYTES:
         raise ListingError("Choose an image smaller than 5 MB.")
@@ -81,7 +83,7 @@ def prepare_image(file):
                 raise ListingError("Choose an image with fewer than 24 million pixels.")
             if getattr(image, "is_animated", False):
                 raise ListingError("Choose a still JPG, PNG, or WebP image.")
-            image.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+            image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
             picture = ImageOps.exif_transpose(image)
             picture = picture.convert("RGBA" if "A" in picture.getbands() or "transparency" in picture.info else "RGB")
             output = BytesIO()
@@ -97,6 +99,22 @@ def prepare_image(file):
         "image_data": data, "image_version": sha256(data).hexdigest()[:28],
         "image_width": picture.width, "image_height": picture.height,
     }
+
+
+def listing_asset(db, key, version, *, public):
+    logo = version.startswith("logo-")
+    prefix = "logo" if logo else "image"
+    digest = version.removeprefix("logo-")
+    query = {"_id": key, prefix + "_version": digest}
+    if public:
+        query["hidden"] = {"$ne": True}
+        if logo:
+            query["card_brand"] = "custom"
+    row = db.storefront_listings.find_one(query, {prefix + "_data": 1})
+    if not row or not row.get(prefix + "_data"):
+        from flask import abort
+        abort(404)
+    return image_response({"image_data": row[prefix + "_data"], "image_version": digest}, public=public)
 
 
 def image_response(listing, *, public):
