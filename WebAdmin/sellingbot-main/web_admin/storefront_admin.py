@@ -13,7 +13,20 @@ from web_admin.storefront_listings import (
 
 
 def register_website_routes(app, shop, login_required, owner_required, csrf_required, log_admin_action):
+    from web_admin.storefront import PRODUCT_CATEGORIES, _product_kind
+
     db = app.db
+
+    def automatic_category(product):
+        group = str(product.get("shop_group") or "").strip()
+        return group or PRODUCT_CATEGORIES[_product_kind(str(product.get("name", "")))]
+
+    def category_choices():
+        names = set(PRODUCT_CATEGORIES.values())
+        for name in db.storefront_listings.distinct("website_category") + db.products.distinct("shop_group"):
+            if isinstance(name, str) and name.strip() and len(name) <= 48:
+                names.add(name.strip())
+        return sorted(names, key=str.casefold)
 
     def public_storefront_url():
         return app.config.get("STOREFRONT_EXTERNAL_URL") or app.config["STOREFRONT_MOUNT"]
@@ -30,6 +43,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         storefront_url = public_storefront_url()
         saved = submitted if submitted is not None else listing
         return render_template("website_product.html", product=product, product_id=product_id, listing=listing,
+                               automatic=automatic_category(product), categories=category_choices(),
                                fields=saved, reason=unpublished_reason(product, listing),
                                preview_url=f"{storefront_url}/product/{quote(product_id, safe='')}" if published else ""), status
 
@@ -49,7 +63,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 "name": product.get("name", ""),
                 "id": shop.public_api_product_id(product),
                 "key": str(product["_id"]),
-                "group": product.get("shop_group", ""),
+                "group": listing.get("website_category") or automatic_category(product),
                 "reason": unpublished_reason(product, listing),
                 "image_version": listing.get("image_version", ""),
             })
@@ -128,6 +142,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         uploaded = request.files.get("image")
         remove = request.form.get("remove_image") == "1"
         try:
+            if "website_category" in request.form:
+                category = " ".join(request.form["website_category"].split())
+                fields["website_category"] = category
+                if len(category) > 48 or (category and not category.isprintable()):
+                    raise ListingError("Use a category name of up to 48 printable characters.")
+                if category:
+                    fields["website_category"] = next(
+                        (name for name in category_choices() if name.casefold() == category.casefold()), category)
             if len(alt) > 160:
                 raise ListingError("Image description must be 160 characters or fewer.")
             if uploaded and uploaded.filename:
@@ -140,6 +162,9 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         update = {"$set": {**fields, "updated_at": shop.utcnow()}}
         if remove:
             update["$unset"] = dict.fromkeys(("image_data", "image_version", "image_width", "image_height"), "")
+        if fields.get("website_category") == "":
+            del update["$set"]["website_category"]
+            update.setdefault("$unset", {})["website_category"] = ""
         db.storefront_listings.update_one({"_id": product["_id"]}, update, upsert=True)
         log_admin_action(db, "website_listing_updated", product["name"])
         flash("Website listing saved.", "success")

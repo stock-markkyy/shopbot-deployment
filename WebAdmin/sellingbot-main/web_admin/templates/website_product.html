@@ -16,7 +16,7 @@
       <img data-preview-image alt="" {% if listing.image_version %}src="{{ url_for('website_image_preview', product_id=product_id, version=listing.image_version) }}"{% else %}hidden{% endif %}>
       <div class="website-card-preview-details">
         <strong>{{ product.name }}</strong>
-        <span>{{ product.shop_group or 'Products' }}</span>
+        <span>{{ listing.website_category or automatic }}</span>
         {% if product.price_usdt %}<p>{{ money_usdt(product.price_usdt) }}</p>{% endif %}
       </div>
     </div>
@@ -25,6 +25,14 @@
     <h2>Listing settings</h2>
     <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Website category
+        <input type="text" name="website_category" list="website-categories" maxlength="48" autocomplete="off"
+               value="{{ fields.website_category|default('') }}" placeholder="Automatic · {{ automatic }}" aria-describedby="category-hint">
+      </label>
+      <datalist id="website-categories">
+        {% for category in categories %}<option value="{{ category }}"></option>{% endfor %}
+      </datalist>
+      <small id="category-hint" class="muted">Choose an existing category or type a new one. Clear this field to use {{ automatic }} automatically. This only affects the website.</small>
       <label>Product image<input type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-describedby="website-image-formats"></label>
       <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. The image appears above the product details.</small>
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
