@@ -34,7 +34,9 @@ function ProductGrid({ products, catalogue = false }) {
   </div>;
 }
 
-export function Home({ products, featured, groups, homepage, maintenance }) {
+export function Home({ products, featured, groups, homepage, maintenance, count }) {
+  // Flask sends at most six home tiles, but groups describe the entire catalog.
+  const partial = count > products.length;
   return <>
     <section className="home-intro hero-stage" data-hero-stage>
       <canvas className="hero-waves" data-hero-canvas aria-hidden="true" />
@@ -51,14 +53,18 @@ export function Home({ products, featured, groups, homepage, maintenance }) {
         <Deck featured={featured} products={products} />
       </div>
     </section>
-    <section className="shop-showcase" id="catalogue" aria-labelledby="home-products" data-home-shop>
+    <section className="shop-showcase" id="catalogue" aria-labelledby="home-products" data-home-shop={!partial || undefined}>
       <div className="wrap">
         <div className="shop-head">
           <h2 id="home-products">Browse products</h2>
           <form className="search home-search" action={allProducts} method="get" role="search"><Search home /></form>
         </div>
         {maintenance && paused}
-        {groups.length > 0 && <div className="filters" role="group" aria-label="Filter products by category" data-home-filters>
+        {groups.length > 0 && partial && <form className="filters" action={allProducts} method="get" aria-label="Browse products by category">
+          <button type="submit" className="active">All</button>
+          {groups.map(({ name }) => <button type="submit" key={name} name="group" value={name}>{name}</button>)}
+        </form>}
+        {groups.length > 0 && !partial && <div className="filters" role="group" aria-label="Filter products by category" data-home-filters>
           <button type="button" className="active" aria-pressed="true" data-filter="All">All</button>
           {groups.map(({ name }) => <button type="button" key={name} aria-pressed="false" data-filter={name}>{name}</button>)}
         </div>}
