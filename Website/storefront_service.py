@@ -1,5 +1,6 @@
 """Public Website service. WebAdmin and the bot use their own entry points."""
 
+import os
 import threading
 import time
 
@@ -24,7 +25,10 @@ def retry_guest_orders(storefront):
 def create_app(*, start_worker=True):
     db = GuardedDatabase(shop._connect_db())
     ensure_api_indexes(db)
-    storefront = create_storefront_app(db, shop, mount="", telegram_callback_path=SHOP_PATH + TELEGRAM_CALLBACK_PATH)
+    storefront = create_storefront_app(
+        db, shop, mount="", telegram_callback_path=SHOP_PATH + TELEGRAM_CALLBACK_PATH,
+        next_frontend=os.getenv("STOREFRONT_NEXT_FRONTEND") == "1",
+    )
     log_email_setup(storefront)
 
     @storefront.get("/healthz")

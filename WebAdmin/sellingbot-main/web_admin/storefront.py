@@ -31,6 +31,7 @@ from web_admin.buyer_api import purchase_with_wallet
 from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
+from web_admin.storefront_views import page_response
 from web_admin.storefront_auth import (
     TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hash_password, new_password, normalize_email, password_matches,
@@ -177,7 +178,7 @@ def _membership(shop, db, user_id):
         return [], True
 
 
-def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=TELEGRAM_CALLBACK_PATH):
+def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=TELEGRAM_CALLBACK_PATH, next_frontend=False):
     app = Flask(__name__, static_folder="static/storefront", static_url_path="/assets", template_folder="templates/storefront")
     app.db = db
     secret = os.getenv("STOREFRONT_SECRET_KEY", "").strip()
@@ -251,6 +252,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind,
                 "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH,
                 "cart_count": len(session.get("cart", {}))}
+
+    def render_page(template, **data):
+        if next_frontend and request.method == "GET" and request.headers.get("X-Storefront-View") == "next":
+            return page_response(template.removesuffix(".html"), common_context(), data,
+                                 category_kind=_product_kind, display_date=_display_date)
+        return render_template(template, **data)
 
     def presentation():
         if "storefront_presentation" not in g:
@@ -332,7 +339,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         featured = next((item for item in products if item["key"] == pinned), None)
         if not featured:
             featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
-        return render_template("index.html", products=ordered[:6], featured=featured,
+        return render_page("index.html", products=ordered[:6], featured=featured,
                                groups=product_groups(products), count=len(products),
                                homepage=homepage,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
@@ -357,7 +364,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             products.sort(key=lambda product: product["name"].casefold())
         else:
             products.sort(key=lambda item: not item["available"])
-        return render_template("catalogue.html", products=products, groups=groups, query=query, count=len(all_products),
+        return render_page("catalogue.html", products=products, groups=groups, query=query, count=len(all_products),
                                selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
@@ -368,7 +375,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if product is None:
             abort(404)
         related = [item for item in products if item["group"] == product["group"] and item["id"] != product_id]
-        return render_template("product.html", product=product, related=related[:4],
+        return render_page("product.html", product=product, related=related[:4],
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     def save_cart(lines):
@@ -401,7 +408,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             quantity = line["quantity"]
             available = bool(product and product["min"] <= quantity <= min(product["stock"], product["max"]))
             cart_items.append({"id": product_id, "product": product, "quantity": quantity, "available": available})
-        return render_template("cart.html", cart_items=cart_items,
+        return render_page("cart.html", cart_items=cart_items,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.post("/cart/<product_id>")
@@ -459,7 +466,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 break
         email = listing_settings.get_support_email(db, shop)
         email_url = f"mailto:{url_quote(email, safe='@')}" if email else ""
-        return render_template("help.html", telegram_url=telegram_url, email_url=email_url)
+        return render_page("help.html", telegram_url=telegram_url, email_url=email_url)
 
     auth_endpoint = {"signup": "signup", "signin": "email_signin", "reset": "reset_password", "legacy": "login"}
 
@@ -477,7 +484,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         pending = session.get("account_challenge", {})
         challenge_endpoint = auth_endpoint.get(pending.get("mode", "legacy"))
         has_challenge = bool(session.get("challenge")) and challenge_endpoint == endpoint
-        return render_template("login.html", signup=endpoint == "signup", reset=endpoint == "reset_password",
+        return render_page("login.html", signup=endpoint == "signup", reset=endpoint == "reset_password",
                                code_signin=endpoint == "email_signin" or (has_challenge and endpoint == "login"),
                                ready=email_ready(app.config), password_ready=app.config["SHOP_SECRET_CONFIGURED"],
                                has_challenge=has_challenge, checkout_product=session.get("checkout_product"))
@@ -615,7 +622,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             flash("Request a fresh email code to set your password.")
             return redirect(url_for("reset_password"))
         if request.method == "GET":
-            return render_template("set_password.html")
+            return render_page("set_password.html")
         try:
             password = new_password(request.form.get("password", ""), request.form.get("confirm_password", ""))
         except ValueError as error:
@@ -687,7 +694,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(url_for("login"))
         orders = recent_orders(5) if g.wallet else []
         deposits = recent_deposits(4) if g.wallet else []
-        return render_template("dashboard.html", recent_orders=orders, recent_deposits=deposits,
+        return render_page("dashboard.html", recent_orders=orders, recent_deposits=deposits,
                                now_ts=shop.utcnow().timestamp(), ready=telegram_ready(app.config),
                                checkout_product=session.get("checkout_product"))
 
@@ -709,13 +716,13 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 return redirect(url_for("login"))
             flash("Display name updated.")
             return redirect(url_for("profile"))
-        return render_template("profile.html")
+        return render_page("profile.html")
 
     @app.get("/wallet")
     def wallet():
         if not g.account:
             return redirect(url_for("login"))
-        return render_template("wallet.html", ready=telegram_ready(app.config),
+        return render_page("wallet.html", ready=telegram_ready(app.config),
                                activity=recent_deposits(8) if g.wallet else [],
                                transactions=wallet_activity() if g.wallet else [],
                                now_ts=shop.utcnow().timestamp(),
@@ -731,7 +738,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if not g.wallet:
             return wallet_redirect()
         methods, minimum = available_deposits()
-        return render_template("deposit.html", methods=methods.values(), minimum=minimum, form_id=secrets.token_hex(16))
+        return render_page("deposit.html", methods=methods.values(), minimum=minimum, form_id=secrets.token_hex(16))
 
     @app.post("/deposit")
     def open_deposit():
@@ -774,7 +781,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return wallet_redirect()
         row = own_deposit(ref_id)
         seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
-        return render_template("deposit_detail.html", row=row, checkout_product=session.get("checkout_product"),
+        return render_page("deposit_detail.html", row=row, checkout_product=session.get("checkout_product"),
                                seconds_left=seconds_left, expired=row["web_method"]["kind"] == "crypto" and seconds_left == 0)
 
     @app.get("/deposit/<ref_id>/status")
@@ -991,7 +998,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             if guest.REF.fullmatch(ref_id):
                 return redirect(url_for("guest_order", ref_id=ref_id))
             flash("Enter the order reference from your email.")
-        return render_template("guest_access.html", ref_id=None, has_challenge=False)
+        return render_page("guest_access.html", ref_id=None, has_challenge=False)
 
     @app.get("/guest/orders/<ref_id>")
     def guest_order(ref_id):
@@ -1000,11 +1007,11 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         row = guest.find_payment(db, ref_id)
         if not guest_owns(row):
             challenge = session.get("guest_challenge", {})
-            return render_template("guest_access.html", ref_id=ref_id, has_challenge=challenge.get("ref") == ref_id)
+            return render_page("guest_access.html", ref_id=ref_id, has_challenge=challenge.get("ref") == ref_id)
         order = db.orders.find_one({"_id": ref_id, "guest_order": True}) if row["status"] == "completed" else None
         items = (order.get("items") or []) if order and order.get("status") == "delivered" and not order.get("delivery_revoked") else []
         seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
-        return render_template("guest_order.html", row=row, order=order, items=items, seconds_left=seconds_left)
+        return render_page("guest_order.html", row=row, order=order, items=items, seconds_left=seconds_left)
 
     @app.post("/guest/orders/<ref_id>/access")
     def guest_access(ref_id):
@@ -1135,7 +1142,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                                                   "price": str(found["price_usdt"]), "ref": "GS-" + secrets.token_hex(16).upper(),
                                                   "cart_revision": cart_revision})
                 product["guest_price"] = found["price_usdt"]
-        return render_template("checkout.html", product=product, ticket=ticket, guest_ticket=guest_ticket,
+        return render_page("checkout.html", product=product, ticket=ticket, guest_ticket=guest_ticket,
                                guest_methods=methods.values(), maintenance=maintenance, initial_quantity=initial_quantity,
                                cart_quantity=cart_line.get("quantity"))
 
@@ -1164,7 +1171,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(url_for("orders"))
         missing, unavailable = _membership(shop, db, uid)
         if unavailable or missing:
-            return render_template("membership.html", missing=missing, unavailable=unavailable, product_id=product_id), 503 if unavailable else 403
+            return render_page("membership.html", missing=missing, unavailable=unavailable, product_id=product_id), 503 if unavailable else 403
         try:
             with work_guard(db, wait=False):
                 response = make_response(purchase_with_wallet(app, shop, g.wallet, {
@@ -1214,7 +1221,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         total_pages = max(1, (count + ORDER_PAGE_SIZE - 1) // ORDER_PAGE_SIZE)
         page = min(shop.parse_positive_int(request.args.get("page"), 1, minimum=1), total_pages)
         rows = db.orders.find(query, ORDER_FIELDS).sort([("created_at", -1), ("_id", -1)])
-        return render_template("orders.html", orders=list(rows.skip((page - 1) * ORDER_PAGE_SIZE).limit(ORDER_PAGE_SIZE)),
+        return render_page("orders.html", orders=list(rows.skip((page - 1) * ORDER_PAGE_SIZE).limit(ORDER_PAGE_SIZE)),
                                q=text, status=status, order_filters=ORDER_FILTERS, page=page, total_pages=total_pages)
 
     @app.get("/orders/<order_id>")
@@ -1226,14 +1233,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         delivered = order.get("status") == "delivered" and not order.get("delivery_revoked")
         items = (order.get("items") or []) if delivered else []
-        return render_template("order_detail.html", order=order, items=items)
+        return render_page("order_detail.html", order=order, items=items)
 
     @app.errorhandler(403)
     @app.errorhandler(404)
     @app.errorhandler(405)
     @app.errorhandler(503)
     def error_page(error):
-        return render_template("error.html", code=error.code), error.code
+        return render_page("error.html", code=error.code), error.code
 
     return app
 

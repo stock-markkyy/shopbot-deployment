@@ -1,11 +1,19 @@
 # Deploy the Stock Markkyy Website service
 
-The Website uses the same repository and MongoDB database as the bot and WebAdmin. Its own Railway service runs the customer storefront and retries paid guest orders. WebAdmin remains the place to manage products, images, payment methods, and manual reviews.
+The Website service runs the Next.js storefront and the Flask backend in the same Railway deployment. Next.js renders the customer pages. Flask handles sessions, catalogue data, payments, wallet balances, delivery, and guest order retries. The two run on the same public domain, and Flask listens on an internal loopback port. WebAdmin remains the place to manage products, images, payment methods, and manual reviews.
+
+## Update the existing Website service to Next.js
+
+1. Merge the `Website` and `WebAdmin` folders into the existing repository and push them together. Website still builds from the repository root with `RAILWAY_DOCKERFILE_PATH=/Website/Dockerfile`. Leave its custom Start Command empty so the Dockerfile can start Next.js and Flask.
+2. Keep the Website service's existing domain, MongoDB, Resend, Telegram credentials, storefront session key, and `STOREFRONT_URL`. The Dockerfile builds the Node.js frontend. The service's public port still uses Railway's `PORT` and the healthcheck stays at `/healthz`.
+3. After both services deploy, check the storefront homepage, catalogue, sign-in, wallet, and a test order. The public address is still `https://stockmarkky.com`. The Telegram callback remains `https://stockmarkky.com/shop/auth/telegram/callback`.
+
+If Website already runs the root-domain release, its customer session cookie stays the same. If it still runs the release under `/shop/`, customers may need to sign in again once after the move to the root address.
 
 ## Deploy alongside WebAdmin
 
 1. Merge both folders from this update into the root of the existing repository, then commit and push. Add a **Website** service in the same Railway project and connect it to that repository. Leave its **Root Directory** blank so the build can read the shared shop code, and leave its **Start Command** blank so it uses the Dockerfile's command.
-2. On **Website → Variables**, set `RAILWAY_DOCKERFILE_PATH=/Website/Dockerfile`. Copy `MONGO_URI`, `DB_NAME`, `STOREFRONT_SECRET_KEY`, `STOREFRONT_RESEND_API_KEY`, `STOREFRONT_FROM_EMAIL`, `STOREFRONT_BOT_USERNAME`, `TELEGRAM_LOGIN_CLIENT_ID`, and `TELEGRAM_LOGIN_CLIENT_SECRET` from the working WebAdmin service. If you use SMTP or custom MongoDB connection settings, copy those values too. Keep the existing storefront secret so sessions on the same domain can survive the move.
+2. On **Website → Variables**, set `RAILWAY_DOCKERFILE_PATH=/Website/Dockerfile`. Copy or reference `MONGO_URI`, `DB_NAME`, `STOREFRONT_SECRET_KEY`, `STOREFRONT_RESEND_API_KEY`, `STOREFRONT_FROM_EMAIL`, `STOREFRONT_BOT_USERNAME`, `TELEGRAM_LOGIN_CLIENT_ID`, and `TELEGRAM_LOGIN_CLIENT_SECRET` from the working WebAdmin service. If you use SMTP or custom MongoDB connection settings, copy those values too. Keep these as server-side variables.
 3. Deploy Website, then generate a Railway public domain under **Website → Settings → Networking**. Set its `STOREFRONT_URL` to the full generated HTTPS address and deploy those pending changes. The storefront opens at `/`. You can use `/healthz` as the service healthcheck path in **Settings → Deploy**.
 4. Open the temporary address. Confirm the catalogue and artwork load and check email sign-in. Telegram wallet linking on a new domain needs that origin and its exact `/shop/auth/telegram/callback` URL in BotFather. A callback already registered for `stockmarkky.com` stays the same when the domain moves.
 

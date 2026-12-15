@@ -1,0 +1,47 @@
+import { Storefront } from '../components/layout';
+import { pages } from '../components/pages';
+
+export async function getServerSideProps({ req, res, resolvedUrl }) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const props = { nonce: req.storefrontNonce || null };
+  try {
+    const origin = process.env.STOREFRONT_BACKEND_ORIGIN;
+    const url = new URL(resolvedUrl, origin);
+    if (url.origin !== origin) throw new Error('Invalid storefront route');
+    const upstream = await fetch(url, {
+      headers: { cookie: req.headers.cookie || '', 'X-Storefront-View': 'next' },
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(115000),
+    });
+    const cookies = upstream.headers.getSetCookie();
+    if (cookies.length) res.setHeader('Set-Cookie', cookies);
+    const location = upstream.headers.get('location');
+    if (upstream.status >= 300 && upstream.status < 400 && location) {
+      const destination = new URL(location, origin);
+      if (destination.origin !== origin) throw new Error('Unexpected view redirect');
+      res.statusCode = upstream.status;
+      res.setHeader('Location', destination.pathname + destination.search + destination.hash);
+      res.end();
+      return { props };
+    }
+    if (!upstream.headers.get('content-type')?.startsWith('application/json')) {
+      throw new Error('Storefront view response unavailable');
+    }
+    const { view, context, data } = await upstream.json();
+    if (!pages[view]) throw new Error('Unknown storefront view');
+    res.statusCode = upstream.status;
+    return { props: { ...props, view, context, data } };
+  } catch {
+    res.statusCode = 503;
+    return { props: {
+      ...props, view: 'error', data: { code: 503 }, context: { shop_name: 'Stock Markkyy' },
+    } };
+  }
+}
+
+export default function Page({ view, context, data }) {
+  if (!view) return null;
+  const screen = pages[view];
+  return <Storefront context={context} screen={screen} data={data} />;
+}

@@ -1,0 +1,112 @@
+"""Public page data for the Next.js storefront. Include only fields shown in the UI."""
+
+from flask import get_flashed_messages, jsonify, request
+from markupsafe import Markup
+
+PRODUCT = (
+    "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
+    "image_height", "nord_art", "description", "stock", "price", "guest_price", "min", "max", "available",
+)
+ORDER = ("order_id", "product_name", "quantity", "amount_usdt", "amount_inr", "status", "delivery_revoked")
+PAYMENT = ("ref_id", "status", "load_amount", "expected_usdt", "web_pay_amount", "web_reference", "web_last_hash")
+GUEST = ("guest_product_id", "guest_product_name", "guest_quantity", "guest_email")
+METHOD = ("id", "label", "unit", "kind")
+INSTRUCTIONS = ("destination", "network_label", "instructions")
+
+PAGE_FIELDS = {
+    "index": ("count", "maintenance"),
+    "catalogue": ("query", "count", "selected", "in_stock", "sort", "filtered", "maintenance"),
+    "product": ("maintenance",),
+    "cart": ("maintenance",),
+    "help": ("telegram_url", "email_url"),
+    "login": ("signup", "reset", "code_signin", "ready", "password_ready", "has_challenge", "checkout_product"),
+    "set_password": (),
+    "dashboard": ("now_ts", "ready", "checkout_product"),
+    "profile": (),
+    "wallet": ("ready", "now_ts", "checkout_product"),
+    "deposit": ("minimum", "form_id"),
+    "deposit_detail": ("checkout_product", "seconds_left", "expired"),
+    "guest_access": ("ref_id", "has_challenge"),
+    "guest_order": ("seconds_left",),
+    "checkout": ("ticket", "guest_ticket", "maintenance", "initial_quantity", "cart_quantity"),
+    "orders": ("page", "total_pages", "q", "status", "order_filters"),
+    "order_detail": (),
+    "error": ("code",),
+}
+
+
+def select(row, fields):
+    return {key: row[key] for key in fields if key in row}
+
+
+def page_response(view, context, data, *, category_kind, display_date):
+    if view not in PAGE_FIELDS:
+        raise ValueError(f"Unsupported storefront view: {view}")
+    result = select(data, PAGE_FIELDS[view])
+
+    def product(row):
+        if row is None:
+            return None
+        item = select(row, PRODUCT)
+        item["stock"] = min(row["stock"], row["max"])
+        item["description"] = Markup(str(row.get("description") or "")).striptags()
+        return item
+
+    def dated(row, fields):
+        return {**select(row, fields), "date": display_date(row.get("created_at"))}
+
+    def payment(row, fields=PAYMENT, method_fields=METHOD):
+        return {**dated(row, fields), "web_method": select(row.get("web_method") or {}, method_fields)}
+
+    for key in ("product", "featured"):
+        if key in data:
+            result[key] = product(data[key])
+    for key in ("products", "related"):
+        if key in data:
+            result[key] = [product(row) for row in data[key]]
+    if "groups" in data:
+        result["groups"] = [{"name": name, "count": total, "kind": category_kind(name)}
+                            for name, total in data["groups"].items()]
+    if "homepage" in data:
+        result["homepage"] = select(data["homepage"], ("headline", "intro"))
+    if "cart_items" in data:
+        result["cart_items"] = [{**select(row, ("id", "quantity", "available")), "product": product(row["product"])}
+                                for row in data["cart_items"]]
+    for key in ("orders", "recent_orders"):
+        if key in data:
+            result[key] = [dated(row, ORDER) for row in data[key]]
+    for key in ("activity", "recent_deposits"):
+        if key in data:
+            result[key] = [payment(row, ("ref_id", "load_amount", "status", "web_pay_before")) for row in data[key]]
+    if "transactions" in data:
+        result["transactions"] = [dated(row, ("label", "amount", "credit", "balance"))
+                                  for row in data["transactions"]]
+    for key in ("methods", "guest_methods"):
+        if key in data:
+            result[key] = [select(row, METHOD) for row in data[key]]
+    if "row" in data:
+        row = data["row"]
+        guest_order = view == "guest_order"
+        receipt_sent = bool(row.get("guest_receipt_sent_at"))
+        show_instructions = row.get("status") == "web_payment_open" and (not guest_order or receipt_sent)
+        result["row"] = payment(row, PAYMENT + (GUEST if guest_order else ()),
+                                METHOD + INSTRUCTIONS if show_instructions else METHOD)
+        if guest_order:
+            result["row"]["guest_receipt_sent"] = receipt_sent
+    if "order" in data:
+        row = data["order"] or {}
+        result["order"] = dated(row, ORDER)
+        if view == "order_detail":
+            error = row.get("api_error_response")
+            result["order"]["error_message"] = error.get("message") if isinstance(error, dict) else None
+    if "items" in data:
+        result["items"] = [str(item) for item in data["items"]]
+
+    common = select(context, ("shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
+    account, wallet = context["account"], context["wallet"]
+    common["account"] = ({"email": account["_id"], "name": account.get("name") or "",
+                          "linked": bool(account.get("telegram_user_id"))} if account else None)
+    common["wallet"] = {"wallet_usdt": wallet.get("wallet_usdt") or 0} if wallet else None
+    common["endpoint"] = request.endpoint
+    common["messages"] = [str(message) for message in get_flashed_messages()]
+    return jsonify(view=view, context=common, data=result)
