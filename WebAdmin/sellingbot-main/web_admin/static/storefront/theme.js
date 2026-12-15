@@ -18,10 +18,10 @@
   let preference = savedTheme();
 
   function applyTheme() {
-    const theme = preference ?? (system.matches ? 'dark' : 'light');
+    const theme = preference ?? 'dark';
     const dark = theme === 'dark';
     root.dataset.theme = theme;
-    meta?.setAttribute('content', dark ? '#0e1728' : '#ffffff');
+    meta?.setAttribute('content', dark ? '#080a0b' : '#ffffff');
     if (toggle) {
       toggle.setAttribute('aria-pressed', String(dark));
       toggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';

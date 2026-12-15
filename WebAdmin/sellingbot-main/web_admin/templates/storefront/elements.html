@@ -10,30 +10,88 @@
   {% set labels = {'web_payment_open':'Awaiting transfer', 'web_payment_submitted':'In review', 'web_payment_verified':'Credit pending', 'completed':'Credited', 'rejected':'Rejected'} %}
   <span class="state {{ 'positive' if status == 'completed' else 'negative' if expired or status == 'rejected' else 'attention' }}"><i></i>{{ 'Payment window ended' if expired and status == 'web_payment_open' else labels.get(status, (status or 'pending')|replace('_',' ')|capitalize) }}</span>
 {%- endmacro %}
+
+{% macro brand_meta(product) -%}
+  {% set n = (product.name ~ ' ' ~ product.group)|lower %}
+  {% if 'spotify' in n %}spotify|Spotify|#52f395|#06241c|#10854d|#00784d|#50ee95|0
+  {% elif 'youtube' in n %}youtube|YouTube|#ff8179|#31090f|#dc201c|#b5242c|#ff9993|1
+  {% elif 'nord' in n or 'vpn' in n %}nordvpn|NordVPN|#81bcff|#061933|#2465ed|#1c53b7|#9bceff|2
+  {% elif 'capcut' in n %}capcut|CapCut|#c5baff|#211443|#6744b9|#6440ab|#e4e3fa|3
+  {% elif 'lovable' in n %}lovable|Lovable|#ff9bd2|#390f34|#c83674|#a82166|#ffb6e0|4
+  {% elif 'netflix' in n %}netflix|Netflix|#ff7b7b|#2e080c|#d91f26|#b5242c|#ff8a8a|1
+  {% elif 'chatgpt' in n or 'gpt' in n or 'openai' in n %}chatgpt|ChatGPT|#60fba4|#07261d|#10a37f|#02754c|#60fba4|4
+  {% elif 'canva' in n %}canva|Canva|#7dd3fc|#082032|#00a8cc|#0e6e96|#8ce3ff|3
+  {% elif product.kind == 'privacy' %}privacy|{{ product.group }}|#81bcff|#061933|#2465ed|#1c53b7|#9bceff|2
+  {% elif product.kind == 'streaming' %}streaming|{{ product.group }}|#52f395|#06241c|#10854d|#00784d|#50ee95|0
+  {% elif product.kind == 'creative' %}creative|{{ product.group }}|#c5baff|#211443|#6744b9|#6440ab|#e4e3fa|3
+  {% elif product.kind == 'ai' %}ai|{{ product.group }}|#ff9bd2|#390f34|#c83674|#a82166|#ffb6e0|4
+  {% else %}general|{{ product.group }}|#60fba4|#07241b|#0e7c52|#02754c|#60fba4|0
+  {% endif %}
+{%- endmacro %}
+
+{% macro brand_svg(brand, uid='card') -%}
+  {% if brand == 'spotify' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100" class="brand-svg-spotify"><circle cx="50" cy="50" r="48" fill="#50ee95"/><path d="M20 36Q50 25 81 41M24 51Q50 42 76 56M29 65Q50 59 70 70" fill="none" stroke="#101312" stroke-width="7" stroke-linecap="round"/></svg>
+  {% elif brand == 'youtube' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><rect x="2" y="16" width="96" height="68" rx="19" fill="#e00"/><path d="M41 34V66L68 50Z" fill="#fff"/></svg>
+  {% elif brand == 'nordvpn' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#2653ee"/><path d="M9 70L34 33L42 44L54 23L91 70L63 46L68 63L53 49L41 63L39 50Z" fill="#fff"/></svg>
+  {% elif brand == 'capcut' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><path d="M93 12L10 68V79H90V68L10 29V21H88V28L10 68M10 29L94 88" stroke="#fff" stroke-width="7" fill="none"/></svg>
+  {% elif brand == 'lovable' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><defs><linearGradient id="lov-{{ uid }}" x2=".2" y2="1"><stop stop-color="#ff7626"/><stop offset=".5" stop-color="#fc3272"/><stop offset="1" stop-color="#5552ff"/></linearGradient></defs><path fill="url(#lov-{{ uid }})" d="M10 90V31A22 22 0 0 1 54 31V46A24 24 0 1 1 70 90Z"/></svg>
+  {% elif brand == 'netflix' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><rect x="14" y="10" width="22" height="80" rx="4" fill="#b20710"/><rect x="64" y="10" width="22" height="80" rx="4" fill="#b20710"/><path d="M14 10H36L86 90H64Z" fill="#e50914"/></svg>
+  {% elif brand == 'chatgpt' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#60fba4" stroke-width="8"/><circle cx="50" cy="50" r="18" fill="#60fba4"/></svg>
+  {% elif brand == 'canva' %}
+    <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#00c4cc"/><path d="M64 36A18 18 0 1 0 64 64" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/></svg>
+  {% else %}
+    {{ glyph(brand if brand in ['privacy','streaming','creative','ai','productivity','gaming'] else 'general', 'large') }}
+  {% endif %}
+{%- endmacro %}
+
 {% macro product_card(product) -%}
-<article class="product-card {{ 'has-listing-image' if product.image_url else '' }}">
-  <div class="product-card-media">
+{% set meta = brand_meta(product).strip().split('|') %}
+{% set brand = meta[0] %}
+{% set c = meta[2] %}
+{% set dark = meta[3] %}
+{% set glow = meta[4] %}
+{% set tone = meta[5] %}
+{% set scene = meta[7] %}
+<article class="product-card tile {{ 'has-listing-image' if product.image_url else '' }}"
+         data-product-tile
+         data-group="{{ product.group }}"
+         data-search="{{ (product.name ~ ' ' ~ product.group ~ ' ' ~ (product.term or ''))|lower }}"
+         style="--tone:{{ tone }};--c:{{ c }};--dark:{{ dark }};--glow:{{ glow }}">
+  <div class="cover">
     {% if product.image_url %}
-      <img src="{{ product.image_url }}" width="{{ product.image_width }}" height="{{ product.image_height }}" alt="" loading="lazy" decoding="async">
+      <img class="cover-photo" src="{{ product.image_url }}" width="{{ product.image_width }}" height="{{ product.image_height }}" alt="" loading="lazy" decoding="async">
     {% else %}
-      {{ glyph(product.kind) }}
+      <div class="cover-scene" data-scene="{{ scene }}" aria-hidden="true"></div>
+      <div class="emblem" aria-hidden="true">{{ brand_svg(brand, product.id|string) }}</div>
     {% endif %}
   </div>
-  <div class="product-card-details">
-    <div class="product-card-body">
-      <h3>{{ product.name }}</h3>
-      <div class="product-card-meta">
-        <p>{{ product.group }}{% if product.term %}<span aria-hidden="true">·</span>{{ product.term }}{% endif %}</p>
-        {{ inventory(product.available) }}
+  <div class="info">
+    <div class="row meta">
+      <span>{{ product.group }}</span>
+      <div class="meta-pills">
+        {% if product.term %}<i>{{ product.term }}</i>{% endif %}
+        {% if not product.available %}<i class="meta-soldout">Sold out</i>{% endif %}
       </div>
     </div>
-    <div class="product-card-foot">
-      <div class="product-price"><strong>{{ money(product.price) }}</strong><small>USDT</small></div>
-      <a class="product-open" href="{{ url_for('product_detail', product_id=product.id) }}" aria-label="View {{ product.name }}">View<span class="sr-only"> {{ product.name }}</span> {{ arrow('up') }}</a>
+    <h3>{{ product.name }}</h3>
+    <div class="row price">
+      <b>{{ money(product.price) }} <small>USDT</small></b>
+      <a class="go product-open" href="{{ url_for('product_detail', product_id=product.id) }}" aria-label="View {{ product.name }}">
+        <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M5 19L19 5M5 5H19V19"/></svg>
+        <span class="sr-only">View {{ product.name }}</span>
+      </a>
     </div>
   </div>
 </article>
 {%- endmacro %}
+
 {% macro category_link(group, count, query='', sort='', in_stock=false, selected=none) -%}
 <a class="category-tile" data-category="{{ group }}"
    href="{{ url_for('catalogue', group=group or none, q=query or none, sort=sort or none, stock='1' if in_stock else none) }}"

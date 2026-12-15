@@ -1,0 +1,15 @@
+{
+  "name": "shopbot-deployment",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Launcher scripts for shopbot-deployment Python services",
+  "scripts": {
+    "start": "npm run storefront",
+    "storefront": ".venv\\Scripts\\python.exe Website\\preview_local.py",
+    "preview": "npm run storefront",
+    "admin": "cd WebAdmin\\sellingbot-main && ..\\..\\.venv\\Scripts\\python.exe admin_panel.py",
+    "bot": "cd Bot\\sellingbot-main && ..\\..\\.venv\\Scripts\\python.exe bot.py",
+    "website": "cd WebAdmin\\sellingbot-main && ..\\..\\.venv\\Scripts\\python.exe -c \"import sys; sys.path.insert(0, '../../Website'); import storefront_service; storefront_service.create_app().run(host='0.0.0.0', port=8081)\"",
+    "init-indexes": "cd WebAdmin\\sellingbot-main && ..\\..\\.venv\\Scripts\\python.exe init_indexes.py"
+  }
+}

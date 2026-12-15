@@ -156,6 +156,8 @@ if (catalogue) {
       if (!next) throw new Error('Catalogue results unavailable');
       if (request.signal.aborted) return;
       results.replaceWith(next);
+      renderCoverScenes(next);
+      bindTileTilt(next);
       feedback.textContent = next.querySelector('[data-result-count]')?.textContent ?? '';
       for (const category of catalogue.querySelectorAll('[data-category]')) {
         const state = new FormData(form);
@@ -288,4 +290,220 @@ if (accountLayout) {
       if (!event.matches && drawer.open) drawer.close();
     });
   }
+}
+
+const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const repeatArt = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('');
+const sceneBuilders = [
+  () => repeatArt(66, (j) => {
+    const h = 13 + Math.abs(Math.cos(j * 0.21) * 56 + Math.sin(j * 0.83) * 26 + Math.cos(j * 1.9) * 15);
+    return `<rect x="${j * 8}" y="${125 - h / 2}" width="4" height="${h}" rx="2"/>`;
+  }),
+  () => repeatArt(12, (j) => `<rect x="${143 - j * 25}" y="${62 - j * 13}" width="${244 + j * 50}" height="${126 + j * 26}" rx="26" fill="none" stroke="currentColor" stroke-width="2" transform="rotate(-15 265 125)"/>`),
+  () => repeatArt(27, (j) => `<path d="M-10 ${160 + j * 5}L63 ${73 + j * 5} 92 ${96 + j * 5} 136 ${46 + j * 6} 280 ${190 + j * 4} 400 ${88 + j * 5} 436 ${120 + j * 5} 488 ${61 + j * 6} 540 ${136 + j * 5}" fill="none" stroke="currentColor" stroke-width="1.4"/>`),
+  () => `<g transform="rotate(-18 265 125)">${repeatArt(7, (j) => repeatArt(5, (k) => `<rect x="${k * 155 - 100 + (j % 2) * 66}" y="${j * 49 - 39}" width="147" height="39" rx="7" opacity="${0.08 + ((j * 3 + k * 5) % 7) * 0.065}"/>`))}<path d="M112 -30V290" stroke="white" stroke-width="3"/></g>`,
+  () => repeatArt(26, (j) => `<path d="M-20 ${56 + j * 5} C160 ${-160 + j * 11} 360 ${320 + j * 8} 550 ${50 + j * 5}" fill="none" stroke="currentColor" stroke-width="2"/>`),
+];
+
+function renderCoverScenes(scope = document) {
+  const stars = repeatArt(75, (j) => `<circle cx="${(j * 143) % 529}" cy="${(j * j * 17) % 247}" r="${(j % 4) * 0.45}" fill="white" opacity=".55"/>`);
+  for (const host of scope.querySelectorAll('[data-scene]')) {
+    if (host.dataset.rendered) continue;
+    const idx = Math.abs(Number(host.dataset.scene) || 0) % sceneBuilders.length;
+    host.innerHTML = `<svg class="scene" aria-hidden="true" viewBox="0 0 530 250" fill="currentColor"><g opacity=".55">${sceneBuilders[idx]()}</g>${stars}</svg>`;
+    host.dataset.rendered = '1';
+  }
+}
+
+function bindTileTilt(scope = document) {
+  for (const tile of scope.querySelectorAll('[data-product-tile]')) {
+    if (tile.dataset.tiltBound) continue;
+    tile.dataset.tiltBound = '1';
+    tile.addEventListener('pointermove', (event) => {
+      if (motionQuery.matches || event.pointerType !== 'mouse') return;
+      const rect = tile.getBoundingClientRect();
+      tile.style.setProperty('--x', `${((event.clientX - rect.left) / rect.width - 0.5) * 10}px`);
+      tile.style.setProperty('--y', `${((event.clientY - rect.top) / rect.height - 0.5) * 10}px`);
+    });
+    tile.addEventListener('pointerleave', () => {
+      tile.style.removeProperty('--x');
+      tile.style.removeProperty('--y');
+    });
+  }
+}
+
+renderCoverScenes();
+bindTileTilt();
+
+const heroStage = document.querySelector('[data-hero-stage]');
+if (heroStage) {
+  const canvas = heroStage.querySelector('[data-hero-canvas]');
+  const ctx = canvas?.getContext('2d');
+  const deck = heroStage.querySelector('[data-deck]');
+  const pass = heroStage.querySelector('[data-deck-pass]');
+  const dotsWrap = heroStage.querySelector('[data-deck-dots]');
+  const prevBtn = heroStage.querySelector('[data-deck-prev]');
+  const nextBtn = heroStage.querySelector('[data-deck-next]');
+  const slides = Array.from(heroStage.querySelectorAll('.deck-slide-data')).map((el) => ({
+    href: el.dataset.href,
+    title: el.dataset.title,
+    group: el.dataset.group,
+    price: el.dataset.price,
+    term: el.dataset.term,
+    tone: el.dataset.tone || '#00784d',
+    accent: el.dataset.accent || '#60fba4',
+    svg: el.innerHTML,
+  }));
+
+  let index = 0;
+  let px = 0;
+  let py = 0;
+  let lastFrame = 0;
+  let touchX = 0;
+
+  function applySlide(step = 0, animate = false) {
+    if (!slides.length) return;
+    index = (index + step + slides.length) % slides.length;
+    const slide = slides[index];
+    heroStage.style.setProperty('--accent', slide.accent);
+    heroStage.style.setProperty('--tone', slide.tone);
+    if (pass) {
+      pass.href = slide.href;
+      pass.innerHTML = `<strong>${slide.svg}<span>${slide.title}</span></strong><small>${slide.group}</small><div class="row"><b>${slide.price} <i>USDT</i></b><small>${slide.term}</small></div>`;
+      if (animate && !motionQuery.matches && typeof pass.animate === 'function') {
+        pass.animate(
+          [
+            { transform: 'translate3d(-10%,12%,70px) rotate(-12deg)', opacity: 0 },
+            { transform: 'translateZ(1px)', opacity: 1 },
+          ],
+          { duration: 600, easing: 'cubic-bezier(.16,1,.3,1)' },
+        );
+      }
+    }
+    if (dotsWrap) {
+      for (const dot of dotsWrap.querySelectorAll('[data-deck-dot]')) {
+        dot.classList.toggle('on', Number(dot.dataset.deckDot) === index);
+      }
+    }
+    paintWaves(0);
+  }
+
+  function resizeCanvas() {
+    if (!canvas) return;
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+    paintWaves(0);
+  }
+
+  function paintWaves(time) {
+    if (!canvas || !ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    if (!w || !h) return;
+    const mobile = w <= 820;
+    const t = time * 0.00055;
+    const sy = motionQuery.matches ? 0 : Math.min(650, window.scrollY);
+    if (deck) {
+      deck.style.translate = `${px * 15}px ${py * 11 - sy * 0.065}px`;
+    }
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const slide = slides[index];
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = slide ? (dark ? slide.accent : slide.tone) : '#60fba4';
+    ctx.lineWidth = 0.85;
+    for (let i = 0; i < 54; i++) {
+      const q = i / 54;
+      ctx.beginPath();
+      ctx.globalAlpha = (dark ? 0.12 + 0.42 * q : 0.08 + 0.24 * q);
+      for (let x = 0; x <= w + 6; x += 6) {
+        const u = x / w;
+        const y =
+          h * (mobile ? 0.73 : 0.55) +
+          sy * 0.12 +
+          py * 24 +
+          Math.sin(u * 6 + t * 0.7 + q * 2 + px * 0.15) * (mobile ? 64 : 112) +
+          Math.cos(u * 9 - t * 0.6 + q * 0.7) * (mobile ? 33 : 75) +
+          (q - 0.5) * 110;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function loop(t) {
+    if (canvas && !motionQuery.matches && window.scrollY < canvas.height + 90 && t - lastFrame > 32) {
+      paintWaves(t);
+      lastFrame = t;
+    }
+    requestAnimationFrame(loop);
+  }
+
+  heroStage.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'mouse' && !motionQuery.matches) {
+      px = (event.clientX / window.innerWidth) * 2 - 1;
+      py = (event.clientY / window.innerHeight) * 2 - 1;
+    }
+  });
+  motionQuery.addEventListener('change', () => {
+    px = 0;
+    py = 0;
+    paintWaves(0);
+  });
+  window.addEventListener('resize', resizeCanvas);
+  prevBtn?.addEventListener('click', () => applySlide(-1, true));
+  nextBtn?.addEventListener('click', () => applySlide(1, true));
+  dotsWrap?.addEventListener('click', (event) => {
+    const dot = event.target.closest('[data-deck-dot]');
+    if (!dot) return;
+    const target = Number(dot.dataset.deckDot);
+    if (target !== index) applySlide(target - index, true);
+  });
+  deck?.addEventListener('touchstart', (event) => {
+    touchX = event.touches[0].clientX;
+  }, { passive: true });
+  deck?.addEventListener('touchend', (event) => {
+    const diff = touchX - event.changedTouches[0].clientX;
+    if (Math.abs(diff) > 45) applySlide(Math.sign(diff), true);
+  });
+
+  resizeCanvas();
+  applySlide(0, false);
+  requestAnimationFrame(loop);
+}
+
+const homeShop = document.querySelector('[data-home-shop]');
+if (homeShop) {
+  const filters = homeShop.querySelector('[data-home-filters]');
+  const searchInput = homeShop.querySelector('[data-home-search]');
+  const tiles = Array.from(homeShop.querySelectorAll('[data-product-tile]'));
+  const moreTile = homeShop.querySelector('[data-home-more]');
+  const emptyNotice = homeShop.querySelector('[data-home-empty]');
+  let activeGroup = 'All';
+
+  function filterHome() {
+    const query = (searchInput?.value || '').trim().toLowerCase();
+    let visible = 0;
+    for (const tile of tiles) {
+      const groupMatch = activeGroup === 'All' || tile.dataset.group === activeGroup;
+      const textMatch = !query || (tile.dataset.search || '').includes(query);
+      const show = groupMatch && textMatch;
+      tile.hidden = !show;
+      if (show) visible += 1;
+    }
+    if (moreTile) moreTile.hidden = activeGroup !== 'All' || Boolean(query);
+    if (emptyNotice) emptyNotice.hidden = visible > 0;
+  }
+
+  filters?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-filter]');
+    if (!button) return;
+    activeGroup = button.dataset.filter;
+    for (const el of filters.querySelectorAll('[data-filter]')) {
+      const active = el === button;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-pressed', String(active));
+    }
+    filterHome();
+  });
+  searchInput?.addEventListener('input', filterHome);
 }
