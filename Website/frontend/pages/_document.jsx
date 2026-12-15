@@ -5,7 +5,7 @@ export default function Document({ __NEXT_DATA__ }) {
   return (
     <Html lang="en" suppressHydrationWarning>
       <Head nonce={nonce}>
-        <script src="/assets/theme.js?v=2" nonce={nonce} />
+        <script src="/assets/theme.js?v=4" nonce={nonce} />
       </Head>
       <body>
         <Main />

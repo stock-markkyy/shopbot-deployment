@@ -1384,3 +1384,17 @@ main:has(.account-overview) + .site-footer {
   font-size: .85rem;
   font-weight: 700;
 }
+
+.tile[data-brand="spotify"] { --tone: #00784d; --c: #52f395; --dark: #06241c; --glow: #10854d; }
+.tile[data-brand="youtube"] { --tone: #b5242c; --c: #ff8179; --dark: #31090f; --glow: #dc201c; }
+.tile[data-brand="nordvpn"] { --tone: #1c53b7; --c: #81bcff; --dark: #061933; --glow: #2465ed; }
+.tile[data-brand="capcut"] { --tone: #6440ab; --c: #c5baff; --dark: #211443; --glow: #6744b9; }
+.tile[data-brand="lovable"] { --tone: #a82166; --c: #ff9bd2; --dark: #390f34; --glow: #c83674; }
+.tile[data-brand="netflix"] { --tone: #b5242c; --c: #ff7b7b; --dark: #2e080c; --glow: #d91f26; }
+.tile[data-brand="chatgpt"] { --tone: #02754c; --c: #60fba4; --dark: #07261d; --glow: #10a37f; }
+.tile[data-brand="canva"] { --tone: #0e6e96; --c: #7dd3fc; --dark: #082032; --glow: #00a8cc; }
+.tile[data-brand="privacy"] { --tone: #1c53b7; --c: #81bcff; --dark: #061933; --glow: #2465ed; }
+.tile[data-brand="streaming"] { --tone: #00784d; --c: #52f395; --dark: #06241c; --glow: #10854d; }
+.tile[data-brand="creative"] { --tone: #6440ab; --c: #c5baff; --dark: #211443; --glow: #6744b9; }
+.tile[data-brand="ai"] { --tone: #a82166; --c: #ff9bd2; --dark: #390f34; --glow: #c83674; }
+.tile[data-brand="general"] { --tone: #02754c; --c: #60fba4; --dark: #07241b; --glow: #0e7c52; }

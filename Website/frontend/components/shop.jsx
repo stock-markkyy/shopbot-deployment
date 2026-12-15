@@ -1,3 +1,4 @@
+import { Deck, Diagonal, Tile } from './showcase';
 import { Action, Arrow, Breadcrumbs, Categories, Empty, Form, Glyph, Heading, ProductCard, Quantity, Stock, Submit, Values, money, path, query } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
@@ -8,7 +9,7 @@ function Search({ home = false, value }) {
   return <>
     <span className="search-mark" aria-hidden="true" />
     <label className="sr-only" htmlFor={id}>Search products</label>
-    <input id={id} type="search" maxLength={100} name="q" placeholder="Search products" defaultValue={value} />
+    <input id={id} data-home-search={home || undefined} type="search" maxLength={100} name="q" placeholder="Search products" defaultValue={value} />
     <button type="submit" className={`button ${home ? 'primary' : 'secondary'}`}>Search</button>
   </>;
 }
@@ -35,33 +36,41 @@ function ProductGrid({ products, catalogue = false }) {
 
 export function Home({ products, featured, groups, homepage, maintenance }) {
   return <>
-    <section className="home-intro"><div className="wrap home-grid">
-      <div className="home-copy">
-        <h1>{homepage.headline || <>Digital subscriptions<br className="desktop-break" /> and products<span className="title-dot">.</span></>}</h1>
-        <p className="home-motto">Reliable • Fast • Safe</p>
-        <p>{homepage.intro || 'Find a product, see the price upfront, and get your delivery in Orders.'}</p>
-        <form className="search home-search" action={allProducts} method="get" role="search"><Search home /></form>
-        <a className="text-link" href={allProducts}>Browse all products <Arrow /></a>
+    <section className="home-intro hero-stage" data-hero-stage>
+      <canvas className="hero-waves" data-hero-canvas aria-hidden="true" />
+      <div className="wrap home-grid hero-grid">
+        <div className="home-copy">
+          <div className="kicker">Reliable • Fast • Safe</div>
+          <h1>{homepage.headline || <>Digital subscriptions<br className="desktop-break" /> and <span className="hero-accent">products.</span></>}</h1>
+          <p>{homepage.intro || 'Find a product, see the price upfront, and get your delivery in Orders.'}</p>
+          <div className="hero-actions">
+            <a className="button primary hero-cta" href="#catalogue">Explore products ↓</a>
+            <a className="text-link" href={allProducts}>Browse all products <Arrow /></a>
+          </div>
+        </div>
+        <Deck featured={featured} products={products} />
       </div>
-      {featured && <a className="featured-card" href={path('/product', featured.id)}>
-        <div className={`featured-art ${featured.image_url || featured.nord_art ? 'with-photo' : `art-${featured.kind}`}`}><ProductArt product={featured} featured /></div>
-        <div className="featured-details"><div><strong>{featured.name}</strong>
-          <small>{money(featured.price)} USDT{featured.term && <><span aria-hidden="true"> · </span>{featured.term}</>}</small>
-        </div>{!featured.available && <Stock available={false} />}<span className="circle-link"><Arrow direction="up" /></span></div>
-      </a>}
-    </div></section>
-    <div className="wrap home-body">
-      {maintenance && paused}
-      {groups.length > 0 && <section className="store-section" aria-labelledby="home-categories">
-        <div className="section-heading"><h2 id="home-categories">Shop by category</h2></div>
-        <div className="category-grid"><Categories groups={groups} /></div>
-      </section>}
-      <section className="store-section" id="catalogue" aria-labelledby="home-products">
-        <div className="section-heading"><h2 id="home-products">Browse products</h2><a className="text-link" href={allProducts}>View all <Arrow /></a></div>
-        {products.length > 0 ? <ProductGrid products={products} /> :
-          <div className="empty"><h3>No products listed yet</h3><p>New listings will appear here when the shop adds them.</p></div>}
-      </section>
-    </div>
+    </section>
+    <section className="shop-showcase" id="catalogue" aria-labelledby="home-products" data-home-shop>
+      <div className="wrap">
+        <div className="shop-head">
+          <h2 id="home-products">Browse products</h2>
+          <form className="search home-search" action={allProducts} method="get" role="search"><Search home /></form>
+        </div>
+        {maintenance && paused}
+        {groups.length > 0 && <div className="filters" role="group" aria-label="Filter products by category" data-home-filters>
+          <button type="button" className="active" aria-pressed="true" data-filter="All">All</button>
+          {groups.map(({ name }) => <button type="button" key={name} aria-pressed="false" data-filter={name}>{name}</button>)}
+        </div>}
+        {products.length ? <>
+          <div className="bento-grid" data-home-grid>
+            {products.map(p => <Tile key={p.id} product={p} />)}
+            <a className="more" href={allProducts} data-home-more><Diagonal /><span>Full catalogue</span></a>
+          </div>
+          <p className="empty-filter" data-home-empty hidden>No matches. Try another category or search.</p>
+        </> : <div className="empty"><h3>No products listed yet</h3><p>New listings will appear here when the shop adds them.</p></div>}
+      </div>
+    </section>
   </>;
 }
 

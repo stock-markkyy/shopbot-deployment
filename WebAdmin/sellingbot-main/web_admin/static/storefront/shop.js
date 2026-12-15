@@ -352,7 +352,7 @@ if (heroStage) {
     term: el.dataset.term,
     tone: el.dataset.tone || '#00784d',
     accent: el.dataset.accent || '#60fba4',
-    svg: el.innerHTML,
+    mark: el.firstElementChild,
   }));
 
   let index = 0;
@@ -369,7 +369,22 @@ if (heroStage) {
     heroStage.style.setProperty('--tone', slide.tone);
     if (pass) {
       pass.href = slide.href;
-      pass.innerHTML = `<strong>${slide.svg}<span>${slide.title}</span></strong><small>${slide.group}</small><div class="row"><b>${slide.price} <i>USDT</i></b><small>${slide.term}</small></div>`;
+      const label = document.createElement('span');
+      label.textContent = slide.title;
+      const mark = slide.mark?.cloneNode(true);
+      if (mark) {
+        const gradient = mark.querySelector('linearGradient');
+        if (gradient) {
+          gradient.id = 'lov-hero';
+          mark.querySelector('path')?.setAttribute('fill', 'url(#lov-hero)');
+        }
+      }
+      pass.querySelector('[data-pass-title]').replaceChildren(...(mark ? [mark, label] : [label]));
+      pass.querySelector('[data-pass-group]').textContent = slide.group;
+      pass.querySelector('[data-pass-term]').textContent = slide.term;
+      const currency = document.createElement('i');
+      currency.textContent = 'USDT';
+      pass.querySelector('[data-pass-price]').replaceChildren(slide.price + ' ', currency);
       if (animate && !motionQuery.matches && typeof pass.animate === 'function') {
         pass.animate(
           [

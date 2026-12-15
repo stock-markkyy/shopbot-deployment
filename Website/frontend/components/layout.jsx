@@ -138,7 +138,7 @@ export function Storefront({ context, screen, data }) {
       <title>{screen.title(data)} · {context.shop_name}</title>
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" sizes="16x16 32x32 48x48" href="/assets/stock-markkyy-store-tab.ico" />
-      <link rel="stylesheet" href="/assets/shop.css?v=28" />
+      <link rel="stylesheet" href="/assets/shop.css?v=31" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>
     <Header context={context} guest={guest} accountSection={accountSection} />
@@ -147,6 +147,6 @@ export function Storefront({ context, screen, data }) {
     <Footer context={context} guest={guest} />
     {!payment && context.endpoint !== 'help_center' && <Support />}
     <p className="sr-only" aria-live="polite" id="shop-feedback" />
-    <Script src="/assets/shop.js?v=7" strategy="afterInteractive" />
+    <Script src="/assets/shop.js?v=9" strategy="afterInteractive" />
   </>;
 }
