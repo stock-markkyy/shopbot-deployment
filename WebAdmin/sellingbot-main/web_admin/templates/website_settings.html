@@ -40,10 +40,10 @@
 </div>
 <section class="panel" aria-labelledby="website-products">
   <div class="website-list-heading">
-    <div><h2 id="website-products">Products</h2><p>Upload an image or change a product’s website visibility.</p></div>
+    <div><h2 id="website-products">Products</h2><p>Edit website categories, images and visibility.</p></div>
     <form class="search-form" method="get" action="{{ url_for('website_settings') }}#website-products" role="search">
       <label class="sr-only" for="website-search">Search products</label>
-      <input id="website-search" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Search products">
+      <input id="website-search" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Search products or categories">
       <button type="submit">Search</button>
     </form>
   </div>

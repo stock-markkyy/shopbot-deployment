@@ -36,3 +36,11 @@
   .website-list-heading .search-form{width:100%}
   .website-list-heading .search-form input{min-width:0;flex:1}
 }
+
+.art-preview{display:grid;place-items:center;aspect-ratio:2.12;background:repeating-radial-gradient(ellipse at 15% 120%,transparent 0 8px,#ffffff16 9px,transparent 10px),radial-gradient(ellipse at 50% 90%,var(--glow,#08754e),transparent 85%),color-mix(in srgb,var(--glow,#08754e) 24%,#060910)}
+.art-preview[hidden],.art-preview [hidden]{display:none}
+.logo-box{width:25%;aspect-ratio:1;display:grid;place-items:center;background:linear-gradient(140deg,#33393e,#070a0d 55%);border:1px solid #ffffff54;border-radius:28%;box-shadow:0 4px #080b10,0 12px 20px #0008;rotate:-10deg}
+.logo-box [data-icon],.website-card-preview .logo-box img{width:68%;height:auto;aspect-ratio:1;object-fit:contain;background:none}
+.logo-box svg{display:block;width:100%;height:100%}
+.website-editor-grid input[type=color]{height:42px;cursor:pointer}
+@media(min-width:960px){.website-editor-grid>section:first-child{position:sticky;top:24px;align-self:start}}
