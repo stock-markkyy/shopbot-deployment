@@ -1,52 +1,105 @@
 {% extends "base.html" %}
 {% block title %}Digital subscriptions and products{% endblock %}
 {% block content %}
-<section class="home-intro">
-  <div class="wrap home-grid">
+{% set deck_items = ([featured] if featured else []) + (products|rejectattr('id', 'equalto', featured.id)|list if featured else products) %}
+{% set deck_slides = deck_items[:5] %}
+<section class="home-intro hero-stage" data-hero-stage>
+  <canvas class="hero-waves" data-hero-canvas aria-hidden="true"></canvas>
+  <div class="wrap home-grid hero-grid">
     <div class="home-copy">
-      {% if homepage.headline %}<h1>{{ homepage.headline }}</h1>{% else %}<h1>Digital subscriptions<br class="desktop-break"> and products<span class="title-dot">.</span></h1>{% endif %}
-      <p class="home-motto">Reliable • Fast • Safe</p>
+      <div class="kicker">Reliable • Fast • Safe</div>
+      {% if homepage.headline %}
+        <h1>{{ homepage.headline }}</h1>
+      {% else %}
+        <h1>Digital subscriptions<br class="desktop-break"> and <span class="hero-accent">products.</span></h1>
+      {% endif %}
       <p>{{ homepage.intro or 'Find a product, see the price upfront, and get your delivery in Orders.' }}</p>
-      <form class="search home-search" action="{{ url_for('catalogue') }}" method="get" role="search">
-        <span class="search-mark" aria-hidden="true"></span>
-        <label class="sr-only" for="home-search">Search products</label>
-        <input id="home-search" type="search" maxlength="100" name="q" placeholder="Search products">
-        <button type="submit" class="button primary">Search</button>
-      </form>
-      <a class="text-link" href="{{ url_for('catalogue') }}">Browse all products {{ ui.arrow() }}</a>
-    </div>
-    {% if featured %}
-    <a class="featured-card" href="{{ url_for('product_detail', product_id=featured.id) }}">
-      <div class="featured-art {{ 'with-photo' if featured.image_url or featured.nord_art else 'art-' + featured.kind }}">
-        {% if featured.image_url %}
-          <img class="featured-upload" src="{{ featured.image_url }}" width="{{ featured.image_width }}" height="{{ featured.image_height }}" alt="{{ featured.image_alt }}" fetchpriority="high">
-        {% elif featured.nord_art %}
-          <img src="{{ url_for('static', filename='shop-nordvpn.webp') }}" width="1392" height="928" alt="Nord VPN 3M on a laptop screen" fetchpriority="high">
-        {% else %}
-          <div class="feature-symbol">{{ ui.glyph(featured.kind) }}</div>
-          <div class="feature-art-title">{{ featured.name }}</div>
-        {% endif %}
+      <div class="hero-actions">
+        <a class="button primary hero-cta" href="#catalogue">
+          Explore products
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 2V18M3 11L10 18L17 11"/></svg>
+        </a>
+        <a class="text-link" href="{{ url_for('catalogue') }}">Browse all products {{ ui.arrow() }}</a>
       </div>
-      <div class="featured-details"><div><strong>{{ featured.name }}</strong><small>{{ money(featured.price) }} USDT{% if featured.term %}<span aria-hidden="true"> · </span>{{ featured.term }}{% endif %}</small></div>{% if not featured.available %}{{ ui.inventory(false) }}{% endif %}<span class="circle-link">{{ ui.arrow('up') }}</span></div>
-    </a>
+    </div>
+    {% if deck_slides %}
+      {% set first_slide = deck_slides[0] %}
+      {% set first_meta = ui.brand_meta(first_slide).strip().split('|') %}
+      <div class="stage" data-deck-stage>
+        <div class="deck" data-deck>
+          <a class="pass" data-deck-pass href="{{ url_for('product_detail', product_id=first_slide.id) }}" aria-live="polite">
+            <strong data-pass-title>{{ ui.brand_svg(first_meta[0], 'hero-init') }}<span>{{ first_meta[1] }}</span></strong>
+            <small data-pass-group>{{ first_slide.group }}</small>
+            <div class="row">
+              <b data-pass-price>{{ money(first_slide.price) }} <i>USDT</i></b>
+              <small data-pass-term>{{ first_slide.term or ('In stock' if first_slide.available else 'Sold out') }}</small>
+            </div>
+          </a>
+        </div>
+        <div class="controls">
+          <button type="button" data-deck-prev aria-label="Previous featured product">←</button>
+          <div class="dots" data-deck-dots>
+            {% for slide in deck_slides %}
+              <button type="button" class="{{ 'on' if loop.first else '' }}" data-deck-dot="{{ loop.index0 }}" aria-label="Show {{ slide.name }}"></button>
+            {% endfor %}
+          </div>
+          <button type="button" data-deck-next aria-label="Next featured product">→</button>
+        </div>
+        <div hidden data-deck-slides>
+          {% for slide in deck_slides %}
+            {% set smeta = ui.brand_meta(slide).strip().split('|') %}
+            <div class="deck-slide-data"
+                 data-href="{{ url_for('product_detail', product_id=slide.id) }}"
+                 data-title="{{ smeta[1] }}"
+                 data-group="{{ slide.group }}"
+                 data-price="{{ money(slide.price) }}"
+                 data-term="{{ slide.term or ('In stock' if slide.available else 'Sold out') }}"
+                 data-tone="{{ smeta[5] }}"
+                 data-accent="{{ smeta[6] }}">
+              {{ ui.brand_svg(smeta[0], 'deck-' ~ loop.index0) }}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
     {% endif %}
   </div>
 </section>
-<div class="wrap home-body">
-  {% if maintenance %}<p class="notice">Checkout is temporarily paused. You can still browse.</p>{% endif %}
-  {% if groups %}
-  <section class="store-section" aria-labelledby="home-categories">
-    <div class="section-heading"><h2 id="home-categories">Shop by category</h2></div>
-    <div class="category-grid">{% for category, total in groups.items() %}{{ ui.category_link(category, total) }}{% endfor %}</div>
-  </section>
-  {% endif %}
-  <section class="store-section" id="catalogue" aria-labelledby="home-products">
-    <div class="section-heading"><h2 id="home-products">Browse products</h2><a class="text-link" href="{{ url_for('catalogue') }}">View all {{ ui.arrow() }}</a></div>
+
+<section class="shop-showcase" id="catalogue" aria-labelledby="home-products" data-home-shop>
+  <div class="wrap">
+    <div class="shop-head">
+      <h2 id="home-products">Browse products</h2>
+      <form class="search home-search" action="{{ url_for('catalogue') }}" method="get" role="search">
+        <span class="search-mark" aria-hidden="true"></span>
+        <label class="sr-only" for="home-search">Search products</label>
+        <input id="home-search" type="search" maxlength="100" name="q" placeholder="Search products…" data-home-search>
+        <button type="submit" class="button primary">Search</button>
+      </form>
+    </div>
+
+    {% if groups %}
+      <div class="filters" role="group" aria-label="Filter products by category" data-home-filters>
+        <button type="button" class="active" aria-pressed="true" data-filter="All">All</button>
+        {% for category, total in groups.items() %}
+          <button type="button" aria-pressed="false" data-filter="{{ category }}">{{ category }}</button>
+        {% endfor %}
+      </div>
+    {% endif %}
+
     {% if products %}
-      <div class="product-grid">{% for product in products %}{{ ui.product_card(product) }}{% endfor %}</div>
+      <div class="bento-grid" data-home-grid>
+        {% for product in products %}{{ ui.product_card(product) }}{% endfor %}
+        <a class="more" href="{{ url_for('catalogue') }}" data-home-more>
+          <svg width="44" height="44" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true"><path d="M5 19L19 5M5 5H19V19"/></svg>
+          <span>Full catalogue</span>
+        </a>
+      </div>
+      <p class="empty-filter" data-home-empty hidden>No matches. Try another category or search.</p>
     {% else %}
       <div class="empty"><h3>No products listed yet</h3><p>New listings will appear here when the shop adds them.</p></div>
     {% endif %}
-  </section>
-</div>
+
+    {% if maintenance %}<p class="notice home-notice">Checkout is temporarily paused. You can still browse.</p>{% endif %}
+  </div>
+</section>
 {% endblock %}
