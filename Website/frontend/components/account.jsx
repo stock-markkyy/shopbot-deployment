@@ -39,11 +39,16 @@ function Balance({ wallet, checkout, overview = false }) {
 export function Dashboard({ recent_orders, recent_deposits, now_ts, ready, checkout_product, context }) {
   const { wallet, account } = context;
   return <div className="wrap page account-overview">
-    <header className="overview-heading"><div><h1>Account overview</h1>{account.name && <p>Welcome back, {account.name}.</p>}</div>
+    <header className="overview-heading"><div><span className="eyebrow">Account overview</span><h1>Welcome back{account.name && <>, <span>{account.name}</span></>}</h1></div>
       <Action href="/catalogue">Browse products</Action></header>
     {wallet ? <Balance wallet={wallet} checkout={checkout_product} overview /> :
       <ConnectWallet context={context} checkout={checkout_product} ready={ready} overview />}
-    {wallet && <>
+    <nav className="quick-actions" aria-label="Quick actions">
+      {[[ '/orders', 'Orders', 'orders' ], [wallet ? '/deposit' : '/wallet', wallet ? 'Add funds' : 'Link wallet', 'wallet' ],
+        [ '/profile', 'Profile', 'productivity' ], [ '/help', 'Get help', 'general' ]].map(([href, name, icon]) =>
+        <a href={href} key={href}><Glyph kind={icon} /><strong>{name}</strong><Arrow direction="up" /></a>)}
+    </nav>
+    {wallet && <div className="recent-grid">
       <section className="store-section" aria-labelledby="recent-orders-title">
         <div className="section-heading"><h2 id="recent-orders-title">Recent orders</h2>
           {recent_orders.length > 0 && <a className="text-link" href="/orders">View all orders <Arrow /></a>}</div>
@@ -56,7 +61,7 @@ export function Dashboard({ recent_orders, recent_deposits, now_ts, ready, check
         {recent_deposits.length > 0 ? <DepositRows deposits={recent_deposits} now={now_ts} /> :
           <div className="overview-empty"><p>Your website deposits will appear here.</p><a className="text-link" href="/deposit">Add funds <Arrow /></a></div>}
       </section>
-    </>}
+    </div>}
   </div>;
 }
 
@@ -97,7 +102,7 @@ export function Wallet({ context, ready, activity, transactions, now_ts, checkou
 
 export function Profile({ context }) {
   const { account, wallet, csrf_token } = context;
-  return <div className="wrap page profile-page">
+  return <div className="wrap page profile-page member-profile">
     <Heading title="Profile" />
     <section className="card profile-settings" aria-labelledby="profile-details">
       <div className="profile-heading"><span className="account-avatar" aria-hidden="true">{(account.name || account.email)[0]?.toUpperCase()}</span>
@@ -107,7 +112,9 @@ export function Profile({ context }) {
         <label htmlFor="profile-name">Display name</label><input id="profile-name" name="name" autoComplete="name" defaultValue={account.name} maxLength={80} required />
         <button className="button primary" type="submit">Save display name</button>
       </Form>
-      <div className="button-row profile-security"><Action href="/password/reset">Set or change password</Action>
+      </section>
+    <section className="card profile-security"><Glyph kind="privacy" /><h2>Sign-in &amp; security</h2>
+      <p>Use your account email to set a new password.</p><div className="button-row"><Action href="/password/reset">Set or change password</Action>
         {!wallet && <a className="text-link" href="/wallet">Wallet settings <Arrow /></a>}</div>
     </section>
   </div>;

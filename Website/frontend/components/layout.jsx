@@ -81,6 +81,7 @@ function AccountNav({ context }) {
       </div>
     </details>
     <a className="account-side-link" href="/orders" aria-current={['orders', 'order_detail'].includes(endpoint) ? 'page' : undefined}><Glyph kind="orders" /><span>Orders</span></a>
+    <a className="account-side-link" href="/profile" aria-current={endpoint === 'profile' ? 'page' : undefined}><Glyph kind="productivity" /><span>Profile</span></a>
     <a className="account-side-link account-side-help" href="/help" aria-current={endpoint === 'help_center' ? 'page' : undefined}>
       <span className="account-side-glyph" aria-hidden="true">?</span><span>Support</span>
     </a>
@@ -127,7 +128,8 @@ export function Storefront({ context, screen, data }) {
   const accountSection = Boolean(context.account) && accountPages.includes(context.endpoint);
   const payment = paymentPages.includes(context.endpoint);
   const Screen = screen.Component;
-  const main = <main id="main" className={screen.soft ? 'soft-page' : undefined}>
+  const main = <main id="main" data-screen={context.endpoint} className={screen.soft ? 'soft-page' : undefined}>
+    {context.endpoint !== 'index' && <div className="page-tide" aria-hidden="true" />}
     {context.messages?.length > 0 && <div className="wrap notices" role="status">
       {context.messages.map((message, index) => <p className="notice" key={index}>{message}</p>)}
     </div>}
@@ -138,7 +140,7 @@ export function Storefront({ context, screen, data }) {
       <title>{screen.title(data)} · {context.shop_name}</title>
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" sizes="16x16 32x32 48x48" href="/assets/stock-markkyy-store-tab.ico" />
-      <link rel="stylesheet" href="/assets/shop.css?v=31" />
+      <link rel="stylesheet" href="/assets/shop.css?v=32" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>
     <Header context={context} guest={guest} accountSection={accountSection} />

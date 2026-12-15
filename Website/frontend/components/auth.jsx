@@ -1,8 +1,53 @@
 import { Action, Arrow, Form, Submit, path } from './ui';
 
-function SigninPanel({ intro, detail, children, labelledBy }) {
+import { useState } from 'react';
+import { Mark } from './showcase';
+
+const symbols = {
+  email: 'M2 5h20v14H2z M2 6l10 7 10-7',
+  name: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2',
+  eye: 'M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+};
+
+function SymbolIcon({ icon }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d={symbols[icon]} />
+  </svg>;
+}
+
+function AuthInput({ type = 'text', ...props }) {
+  const [visible, setVisible] = useState(false);
+  const password = type === 'password';
+  return <div className="auth-input">
+    <SymbolIcon icon={password ? 'lock' : type === 'email' ? 'email' : 'name'} />
+    <input {...props} type={visible ? 'text' : type} />
+    {password && <button type="button" aria-label={(visible ? 'Hide' : 'Show') + (props.name === 'confirm_password' ? ' confirmation password' : ' password')}
+      aria-pressed={visible} onClick={() => setVisible(!visible)}><SymbolIcon icon="eye" /></button>}
+  </div>;
+}
+
+function MemberPass({ reset }) {
+  return <aside aria-hidden="true" className="art">
+    <svg className="waves" viewBox="0 0 600 700" preserveAspectRatio="none">
+      {Array.from({ length: 44 }, (_, i) => <path key={i}
+        d={`M-5 ${190+i*4} C180 ${680-i*6} 430 ${20+i*3} 610 ${320+i*4}`}
+        fill="none" stroke="currentColor" strokeWidth=".75" />)}
+    </svg>
+    <div className="scene">
+      <div className="ticket"><span className="word"><span className="brand-mark" />Stock Markkyy</span>
+        <SymbolIcon icon={reset ? 'lock' : 'name'} /><strong>MEMBER PASS</strong>
+      </div>
+      {['spotify', 'youtube', 'nordvpn'].map((brand, i) =>
+        <div className={'badge b' + i} key={brand}><Mark brand={brand} uid={'pass-' + i} /></div>)}
+    </div>
+    <h2>Your digital<br /><span>essentials.</span></h2>
+  </aside>;
+}
+
+function SigninPanel({ reset, children, labelledBy }) {
   return <div className="wrap login-area"><div className="login-grid">
-    <aside className="login-context"><span className="brand-mark" aria-hidden="true" /><h2>{intro}</h2><p>{detail}</p></aside>
+    <MemberPass reset={reset} />
     <section className="card signin" aria-labelledby={labelledBy}>{children}</section>
   </div></div>;
 }
@@ -11,11 +56,11 @@ function PasswordFields({ context }) {
   const { password_min, password_max } = context;
   return <>
     <label htmlFor="password">New password</label>
-    <input id="password" name="password" type="password" autoComplete="new-password" minLength={password_min}
+    <AuthInput id="password" name="password" type="password" autoComplete="new-password" minLength={password_min}
       maxLength={password_max} aria-describedby="password-note" required />
     <small className="subtext password-note" id="password-note">Use at least {password_min} characters.</small>
     <label htmlFor="confirm-password">Confirm password</label>
-    <input id="confirm-password" name="confirm_password" type="password" autoComplete="new-password"
+    <AuthInput id="confirm-password" name="confirm_password" type="password" autoComplete="new-password"
       minLength={password_min} maxLength={password_max} required />
   </>;
 }
@@ -29,31 +74,28 @@ export const loginTitle = ({ signup, reset, code_signin }) => signup ? 'Create a
   : reset ? 'Reset password' : code_signin ? 'Sign in with email code' : 'Sign in';
 
 export function Login({ signup, reset, code_signin, has_challenge, ready, password_ready, checkout_product, context }) {
-  const heading = loginTitle({ signup, reset, code_signin });
+  const heading = reset ? 'Forgot password?' : signup || code_signin ? loginTitle({ signup, reset, code_signin }) : 'Welcome back';
   const usesCode = signup || reset || code_signin;
   const sender = <Form action="/login/send" className="fields" csrf={context.csrf_token}>
     <input type="hidden" name="mode" value={signup ? 'signup' : reset ? 'reset' : 'signin'} />
-    {signup && <><label htmlFor="name">Name</label><input id="name" name="name" autoComplete="name" maxLength={80} required /></>}
-    <label htmlFor="email">Email address</label><input id="email" name="email" type="email" autoComplete={signup ? 'username' : 'email'}
+    {signup && <><label htmlFor="name">Name</label><AuthInput id="name" name="name" autoComplete="name" maxLength={80} required /></>}
+    <label htmlFor="email">Email address</label><AuthInput id="email" name="email" type="email" autoComplete={signup ? 'username' : 'email'}
       maxLength={254} placeholder="you@example.com" defaultValue={reset ? context.account?.email : undefined} required />
     {signup && <PasswordFields context={context} />}<Submit wide variant={has_challenge ? 'secondary' : 'primary'}>Email me a code</Submit>
   </Form>;
-  return <SigninPanel intro={signup ? 'Your shop account, all in one place.' : reset ? 'Let’s get you back in.' : `Welcome back to ${context.shop_name}.`}
-    detail={reset ? 'Use the email address on your shop account to choose a new password.' : 'Keep track of purchases and connect your Telegram wallet when you’re ready.'}
-    labelledBy="signin-title">
-    {!reset && <nav className="account-tabs" aria-label="Account options">
-      <a href="/login" aria-current={!signup ? 'page' : undefined}>Sign in</a>
-      <a href="/signup" aria-current={signup ? 'page' : undefined}>Create account</a>
-    </nav>}
+  return <SigninPanel reset={reset} labelledBy="signin-title">
+
+    {reset && <div className="auth-seal"><SymbolIcon icon="lock" /></div>}
     <h1 id="signin-title">{has_challenge && ready ? 'Check your email' : heading}</h1>
     {!usesCode && password_ready ? <>
-      <p>Enter your email and password to open your account.</p>
+      <p>Sign in to manage your orders and wallet.</p>
       <Form action="/login" className="fields" csrf={context.csrf_token}>
-        <label htmlFor="email">Email address</label><input id="email" name="email" type="email" autoComplete="username" maxLength={254} placeholder="you@example.com" required />
-        <label htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete="current-password" maxLength={context.password_max} required />
+        <label htmlFor="email">Email address</label><AuthInput id="email" name="email" type="email" autoComplete="username" maxLength={254} placeholder="you@example.com" required />
+        <div className="auth-label"><label htmlFor="password">Password</label><a href="/password/reset">Forgot password?</a></div><AuthInput id="password" name="password" type="password" autoComplete="current-password" maxLength={context.password_max} required />
         <Submit wide>Sign in</Submit>
       </Form>
-      <div className="signin-options"><a className="text-link" href="/password/reset">Forgot password?</a>
+      <div className="auth-end">New here? <a href="/signup">Create account</a></div>
+      <div className="signin-options">
         <a className="text-link" href="/login/code">Use an email code <Arrow /></a>
       </div>
     </> : usesCode && ready ? has_challenge ? <>
@@ -69,14 +111,14 @@ export function Login({ signup, reset, code_signin, has_challenge, ready, passwo
       <p className="notice">{usesCode ? 'Email verification is unavailable while the shop is being set up.' : 'Sign-in is unavailable while the shop is being set up.'}</p>
       {signup && <Action href="/catalogue">Browse products</Action>}
     </>}
-    <div className="login-help">{reset || code_signin ? <a className="text-link" href="/login">Back to sign in <Arrow /></a>
+    <div className="login-help">{reset || code_signin || signup ? <a className="text-link" href="/login">Back to sign in <Arrow /></a>
       : checkout_product ? <a className="text-link" href={path('/checkout', checkout_product)}>Back to checkout <Arrow /></a>
         : <a className="text-link" href="/guest/orders">Find a guest order <Arrow /></a>}</div>
   </SigninPanel>;
 }
 
 export function SetPassword({ context }) {
-  return <SigninPanel intro="Your email is verified." detail="Use your email address and new password when you next sign in.">
+  return <SigninPanel>
     <h1>Choose a password</h1>
     <Form action="/password/set" className="fields" csrf={context.csrf_token}><PasswordFields context={context} /><Submit wide>Save password</Submit></Form>
     <div className="login-help"><a className="text-link" href="/login">Back to sign in <Arrow /></a></div>
@@ -86,10 +128,10 @@ export function SetPassword({ context }) {
 export function GuestAccess({ ref_id, has_challenge, context }) {
   const access = path('/guest/orders', ref_id, '/access');
   const email = <Form action={access} className="fields" csrf={context.csrf_token}>
-    <label htmlFor="order-email">Email address</label><input id="order-email" name="email" type="email" autoComplete="email" maxLength={254} required />
+    <label htmlFor="order-email">Email address</label><AuthInput id="order-email" name="email" type="email" autoComplete="email" maxLength={254} required />
     <Submit wide variant={has_challenge ? 'secondary' : 'primary'}>Email me a code</Submit>
   </Form>;
-  return <SigninPanel intro="Pick up where you left off." detail="Find your guest receipt, check your payment, or open your delivery.">
+  return <SigninPanel>
     <h1>{has_challenge ? 'Check your inbox' : 'Find your order'}</h1>
     {has_challenge ? <>
       <p>Enter the six-digit code sent to the email address you used at checkout.</p>

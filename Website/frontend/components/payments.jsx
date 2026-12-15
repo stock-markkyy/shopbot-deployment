@@ -83,7 +83,7 @@ export function Deposit({ methods, minimum, form_id, context }) {
     <Heading title="Add funds">Choose a payment method and how much to add to your USDT wallet.</Heading>
     {methods.length ? <Form className="detail-grid" action="/deposit" csrf={context.csrf_token}>
       <input type="hidden" name="form_id" value={form_id} />
-      <fieldset className="card method-selector"><legend className="sr-only">Payment method</legend><h2>Payment method</h2>
+      <fieldset className="card method-selector"><legend className="sr-only">Payment method</legend><span className="eyebrow">01 / Funding</span><h2>Payment method</h2>
         {methods.map((method, index) => <label className="method-option" key={method.id}>
           <input type="radio" name="method" value={method.id} defaultChecked={index === 0} required />
           <Glyph kind={method.kind === 'crypto' ? 'wallet' : 'general'} />
@@ -91,7 +91,7 @@ export function Deposit({ methods, minimum, form_id, context }) {
             <small>{method.kind === 'crypto' ? 'Verify with a transaction hash' : `${method.unit} · Shop review required`}</small></span>
         </label>)}
       </fieldset>
-      <section className="card sticky-panel"><h2>Amount to add</h2><div className="fields">
+      <section className="card sticky-panel"><span className="eyebrow">02 / Amount</span><h2>Amount to add</h2><div className="fields">
         <label htmlFor="amount">Deposit amount</label>
         <div className="prefix-input"><input id="amount" name="amount" type="number" inputMode="decimal" min={minimum} step="0.01" placeholder={minimum} required /><span>USDT</span></div>
         <p className="subtext">Minimum {minimum} USDT</p>
@@ -238,9 +238,9 @@ export function GuestOrder({ row, order, items, seconds_left, context }) {
 }
 
 export function Orders({ orders, q, status, order_filters, page, total_pages }) {
-  return <div className="wrap page">
+  return <div className="wrap page order-hub">
     <Heading title="Your orders">Track your purchases and open your digital deliveries.</Heading>
-    <form className="order-filters" action="/orders" method="get">
+    <form className="order-filters card" action="/orders" method="get">
       <div><label htmlFor="order-search">Search orders</label><input id="order-search" name="q" type="search" maxLength={100} defaultValue={q} placeholder="Product or order reference" /></div>
       <div><label htmlFor="order-status">Status</label><select id="order-status" name="status" defaultValue={status}>
         {Object.entries(order_filters).map(([key, label]) => <option key={key} value={key}>{label}</option>)}

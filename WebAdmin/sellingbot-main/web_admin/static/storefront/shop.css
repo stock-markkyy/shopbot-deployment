@@ -1398,3 +1398,135 @@ main:has(.account-overview) + .site-footer {
 .tile[data-brand="creative"] { --tone: #6440ab; --c: #c5baff; --dark: #211443; --glow: #6744b9; }
 .tile[data-brand="ai"] { --tone: #a82166; --c: #ff9bd2; --dark: #390f34; --glow: #c83674; }
 .tile[data-brand="general"] { --tone: #02754c; --c: #60fba4; --dark: #07241b; --glow: #0e7c52; }
+
+/* Member pass adapted from Stockmarkky-Auth. */
+.login-area .art{border-radius:32px;position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;container-type:inline-size;background:radial-gradient(ellipse at 42% 26%,color-mix(in srgb,var(--primary) 19%,transparent),transparent 56%),var(--tint);padding:40px 0}
+.login-area .waves{position:absolute;inset:0;width:100%;height:100%;color:var(--primary);opacity:.4;z-index:-1;animation:pass-drift 9s ease-in-out infinite alternate}
+@keyframes pass-drift{from{transform:scale(1.15) translateY(-5%)}to{transform:scale(1.25) translateY(4%)}}
+.login-area .art h2{font-size:clamp(36px,7.6cqw,72px);line-height:1.01;letter-spacing:-.065em;margin:5cqw 0 0;color:var(--ink)}
+.login-area .art h2 span{color:var(--primary)}.login-area .scene{position:relative;width:100%;height:54cqw;transition:transform .5s}
+.login-area .ticket{position:absolute;inset:10% 19% 14%;transform:perspective(850px) rotateY(-13deg) rotateZ(-10deg);border-radius:3.6cqw;background:radial-gradient(ellipse at bottom right,#217a53,transparent 64%),linear-gradient(125deg,#38403e,#101616 52%);box-shadow:0 2px 0 #778882,0 4cqw 7cqw #00160f55,inset 0 1px 2px #ffffffaa;color:white;display:flex;flex-direction:column;justify-content:space-between;padding:4cqw;text-align:left;overflow:hidden}
+.login-area .ticket:before{content:'';position:absolute;inset:0;background:repeating-radial-gradient(ellipse at 100% 148%,transparent 0 1.35cqw,#61fdaa77 1.43cqw,transparent 1.53cqw);mask-image:linear-gradient(110deg,transparent 26%,black)}
+.login-area .ticket .word{font-size:3.6cqw;justify-content:start;color:white;--a:#61fba4}
+.login-area .ticket strong{font:600 2cqw monospace;letter-spacing:.3cqw}
+.login-area .ticket>svg{width:7cqw;height:7cqw;color:#78ffbb}
+.login-area .badge{position:absolute;display:grid;place-items:center;width:15cqw;height:15cqw;border-radius:26%;background:linear-gradient(145deg,#42494b,#121415 60%);box-shadow:inset 0 1px 2px #ffffff99,0 4px #101414,0 16px 28px #0004;animation:pass-float 4s ease-in-out infinite alternate}
+.login-area .badge svg{width:68%;height:68%}
+.login-area .b0{top:0%;left:6%;rotate:-14deg}.login-area .b1{right:10%;top:47%;rotate:13deg;animation-delay:-2s}.login-area .b2{left:11%;bottom:0;rotate:9deg;width:12cqw;height:12cqw;animation-delay:-3s}@keyframes pass-float{to{translate:0 -10px}}
+
+/* Shared motion and surfaces on customer pages */
+main[data-screen]:not([data-screen="index"]){position:relative;isolation:isolate;background:var(--canvas)}
+.page-tide{position:absolute;inset:0 0 auto;height:360px;overflow:hidden;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 90% 0%,color-mix(in srgb,var(--primary) 11%,transparent),transparent 70%)}
+.page-tide:before,.balance-card:after{content:"";position:absolute;inset:-25%;background:repeating-radial-gradient(ellipse at 74% 115%,transparent 0 12px,currentColor 13px,transparent 14px);animation:pass-drift 12s ease-in-out infinite alternate;pointer-events:none}
+.page-tide:before{color:var(--primary);opacity:.18;mask-image:radial-gradient(ellipse at 77% 24%,black,transparent 44%)}
+@keyframes shop-in{from{opacity:0;translate:0 13px}to{opacity:1;translate:0 0}}
+@keyframes card-rock{to{translate:0 -6px;rotate:1.5deg}}
+main .page>:is(header,nav,section,div,.card),.login-area .signin,.account-sidebar{animation:shop-in .44s cubic-bezier(.2,.75,.24,1) backwards}
+main .page>:nth-child(3){animation-delay:65ms}
+main .page>:nth-child(n+4){animation-delay:110ms}
+main .page h1{letter-spacing:-.055em;line-height:1.08;overflow-wrap:anywhere}
+main .page :is(.page-heading,.profile-heading,.overview-heading,.product-heading) h1{font-size:clamp(2rem,3.45vw,3.4rem)}
+main .page :is(.card,.empty,.filter-panel,.category-tile,.method-option,.faq-list details,.history-row){transition:border-color .24s,box-shadow .24s,background-color .24s,translate .24s}
+main .page :is(.card,.empty,.filter-panel,.category-tile){border:1px solid var(--edge);background:linear-gradient(135deg,color-mix(in srgb,var(--primary) 4%,var(--surface)),var(--surface) 65%);border-radius:22px}
+main .page :is(.card,.filter-panel):focus-within,main .page :is(.method-option,.category-tile):hover,main .page .category-tile[aria-current=page]{border-color:var(--primary);box-shadow:0 10px 36px color-mix(in srgb,var(--primary) 8%,transparent)}
+main .page .category-tile[aria-current=page],main .page .history-row:hover,main .faq-list details[open]{background:var(--tint)}
+main .detail-cover{margin-bottom:22px;max-height:320px;border-radius:17px}
+main .detail-cover .cover{max-height:320px}
+main .page .balance-card{isolation:isolate;position:relative;overflow:hidden;border:1px solid #95efc455;background:radial-gradient(ellipse at 100% 20%,#197455,transparent 64%),linear-gradient(125deg,#223b33,#081c19 65%);box-shadow:0 16px 38px #00160f25;color:white;border-radius:24px}
+main .balance-card:after{z-index:-1;color:#67ffb4;opacity:.38;mask-image:linear-gradient(95deg,transparent 40%,black)}
+main .balance-card :is(.balance,h2){color:white}
+main .balance-card .button.light{background:#60fba4;color:#071a10}
+main :is(.balance-card,.page,.signin) .button{border-radius:40px;transition:translate .2s,box-shadow .2s,background-color .2s}
+main .page :is(.large-price strong,.wallet-credit){color:var(--primary)}
+main .page .delivery{border-radius:18px;border:1px solid var(--hover-border)}
+main .page :is(.fields input:not([type=hidden]),select,.help-search-field){border-radius:14px}
+main .page .stepper input{border-radius:0}
+main .page .faq-list summary{padding-block:18px}
+main .page .faq-list details[open]{border-radius:16px;padding-inline:16px}
+@media(hover:hover){
+  main :is(.page,.signin) .button:not(:disabled):hover,main .page .category-tile:hover{translate:0 -3px;box-shadow:var(--shadow)}
+  main .page .card:hover{border-color:var(--hover-border)}
+  .login-area .art:hover .scene{transform:perspective(960px) rotateY(6deg) rotateX(3deg)}
+}
+
+main .login-area{padding:0;width:100%;max-width:1600px;margin:auto}
+.login-area .login-grid{display:grid;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr));padding:24px;gap:24px;min-height:calc(100svh - 80px);align-items:stretch;border:0;box-shadow:none;background:none}
+.login-area .ticket{animation:card-rock 4.8s ease-in-out infinite alternate}
+.login-area .ticket .word{display:flex;align-items:center;gap:.5em;letter-spacing:-.05em;font-weight:700}
+.login-area .word .brand-mark{width:6cqw;height:6cqw}
+.login-area .signin{align-self:center;justify-self:center;width:min(420px,92%);padding:26px 0;background:none;border:0;box-shadow:none;min-width:0}
+.login-area .signin h1{font-size:clamp(34px,3.5vw,51px);letter-spacing:-.065em;line-height:1.05;margin:0}
+.login-area .signin>p:not(.notice){margin:12px 0 26px;font-size:16px;color:var(--muted)}
+.login-area .signin .fields{grid-template-columns:minmax(0,1fr);gap:9px}
+.login-area .fields :is(label,.auth-label){font-size:14px;font-weight:700}
+.auth-label,.auth-end,.auth-input,.auth-input button,.auth-seal{display:flex;align-items:center}
+.auth-label{justify-content:space-between}
+.auth-input{position:relative;color:var(--muted);margin-bottom:10px}
+.auth-input svg,.auth-seal svg{width:21px;height:21px}
+.auth-input>svg{position:absolute;left:16px;pointer-events:none}
+.login-area .fields .auth-input input:not([type=hidden]){padding:0 46px;min-height:52px;border-radius:14px;font-size:16px;color:var(--ink)}
+.auth-input button{position:absolute;right:4px;justify-content:center;width:44px;height:44px;border:0;background:none;color:inherit;cursor:pointer}
+.auth-input button[aria-pressed=true],.login-area .signin a{color:var(--primary);font-weight:700}
+.login-area .signin .button.primary{min-height:54px;margin-top:12px}
+.auth-end,.signin .signin-options,.signin .login-help{justify-content:center;text-align:center;margin-top:20px;gap:6px;font-size:14px}
+.signin .login-help{padding:0;border:none;margin-top:12px}
+.auth-seal{width:54px;height:54px;border-radius:18px;background:var(--tint);color:var(--primary);justify-content:center;margin-bottom:20px}
+@media(max-width:820px){
+  .login-area .login-grid{display:block;min-height:0;padding:0 22px}
+  .login-area .art{display:none}
+  .login-area .signin{width:min(100%,440px);margin:auto;padding:44px 0}
+  .login-area .signin h1{font-size:36px}
+  main .page :is(.card,.filter-panel){border-radius:17px}
+}
+@media(prefers-reduced-motion:reduce){
+  main[data-screen] *,main[data-screen] *::before,main[data-screen] *::after{animation:none!important;transition:none!important}
+  main .page .tile:hover,.login-area .art:hover .scene,main .page .button:hover,main .page .category-tile:hover{transform:none;translate:none}
+}
+
+/* Storefront navigation and account layouts */
+.eyebrow{display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.13em;font-weight:700;color:var(--primary);margin-bottom:9px}
+.account-overview .overview-heading h1 span{color:var(--primary)}
+.account-overview .overview-heading>div{min-width:0}
+main .page .balance-card{display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between;padding:clamp(20px,3vw,40px)}
+main .balance-card .balance strong{font-size:clamp(2rem,4vw,3.6rem);letter-spacing:-.055em;line-height:1.15;overflow-wrap:anywhere}
+main .balance-card .button-row{margin:0}
+.quick-actions,.recent-grid,.member-profile{display:grid;gap:16px}
+.quick-actions{grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0 28px}
+.quick-actions a{display:flex;align-items:center;gap:10px;border-radius:19px;border:1px solid var(--edge);background:var(--surface);padding:18px 14px;font-size:.94rem;transition:translate .25s,background .25s,border-color .25s}
+.quick-actions a .arrow{margin-left:auto;color:var(--primary)}
+.quick-actions a:hover,.quick-actions a:focus-visible{translate:0 -4px;background:var(--tint);border-color:var(--primary)}
+.quick-actions a:hover .glyph{transform:rotate(-8deg)}
+.account-side-links .account-side-link{border-radius:16px;transition:background-color .2s,translate .2s}
+.account-side-links .account-side-link:hover{translate:2px 0}
+.recent-grid .store-section,.wallet-grid~.store-section{min-width:0;margin:0;padding:20px;border-radius:22px;border:1px solid var(--edge);background:var(--surface)}
+.wallet-grid~.store-section{margin-top:18px}
+.recent-grid .history-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.recent-grid .history-title{grid-column:1/-1}
+.recent-grid .history-arrow{display:none}
+.recent-grid .section-heading{flex-wrap:wrap}
+.recent-grid .overview-empty{align-items:start;flex-direction:column}
+.member-profile .profile-security{margin:0;display:grid;gap:16px;align-content:start;justify-items:start}
+.member-profile .page-heading,.order-hub .page-heading{grid-column:1/-1;margin-bottom:0}
+.member-profile .profile-form{display:flex;flex-direction:column;align-items:stretch}
+.member-profile .profile-security p{color:var(--muted)}
+main .page .account-avatar{background:var(--primary);color:var(--primary-ink);border-radius:50%}
+main .page .method-option:has(input:checked){background:var(--tint);border-color:var(--primary)}
+main .page :is(.checkout-summary,.support-links,.account-card,.profile-security){background:radial-gradient(ellipse at top right,color-mix(in srgb,var(--primary) 12%,transparent),transparent 75%),var(--surface)}
+main .page .history-row{border-radius:14px}
+@media(min-width:1100px){
+  .member-profile,.recent-grid{grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);align-items:start}
+  .order-hub{display:grid;grid-template-columns:265px minmax(0,1fr);align-items:start;gap:24px}
+  .order-hub .order-filters{display:grid;grid-template-columns:minmax(0,1fr);margin:0;gap:16px;padding:20px;position:sticky;top:94px}
+  .order-hub .order-filters>div{min-width:0;width:100%}
+  .order-hub .order-pagination{grid-column:2}
+  .order-hub .history-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .order-hub .history-title{grid-column:1/-1}
+  .order-hub .history-arrow{display:none}
+}
+@media(max-width:1099px){
+  .quick-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .quick-actions a{padding:13px 10px;gap:7px;font-size:.87rem}
+  .quick-actions .glyph{flex-shrink:0}
+  .recent-grid .store-section,.wallet-grid~.store-section{padding:14px}
+}
+@media(max-width:410px){.quick-actions .arrow{display:none}}

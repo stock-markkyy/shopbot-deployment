@@ -1,5 +1,5 @@
-import { Deck, Diagonal, Tile } from './showcase';
-import { Action, Arrow, Breadcrumbs, Categories, Empty, Form, Glyph, Heading, ProductCard, Quantity, Stock, Submit, Values, money, path, query } from './ui';
+import { Deck, Diagonal, Tile, Mark, identity } from './showcase';
+import { Action, Arrow, Breadcrumbs, Categories, Empty, Form, Glyph, Heading, Quantity, Stock, Submit, Values, money, path, query } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
 const allProducts = '/catalogue';
@@ -24,13 +24,20 @@ function ProductArt({ product, featured = false }) {
     return <img className={featured ? undefined : 'product-visual'} src="/assets/shop-nordvpn.webp" width="1392" height="928"
       alt="Nord VPN 3M shown on a laptop screen" fetchPriority={featured ? 'high' : undefined} />;
   }
-  if (!featured) return null;
+  if (!featured) {
+    const { brand, scene } = identity(product);
+    return <div className="detail-cover tile" data-brand={brand} aria-hidden="true">
+      <div className="cover"><div className="cover-scene" data-scene={scene} />
+        <div className="emblem"><Mark brand={brand} uid="detail" /></div>
+      </div>
+    </div>;
+  }
   return <><div className="feature-symbol"><Glyph kind={product.kind} /></div><div className="feature-art-title">{product.name}</div></>;
 }
 
 function ProductGrid({ products, catalogue = false }) {
   return <div className={`product-grid${catalogue ? ' catalogue-products' : ''}`}>
-    {products.map(product => <ProductCard key={product.id} product={product} />)}
+    {products.map(product => <Tile key={product.id} product={product} />)}
   </div>;
 }
 
@@ -210,6 +217,7 @@ export function Help({ telegram_url, email_url }) {
         </details>)}
       </section>
       {hasSupport && <aside className="card sticky-panel support-links" id="support-contact" aria-label="Contact the shop">
+        <h2>Contact support</h2>
         {telegram_url && <a className="button secondary" href={telegram_url} rel="noopener noreferrer">Telegram <Arrow direction="up" /></a>}
         {email_url && <a className="button secondary" href={email_url}>Email <Arrow direction="up" /></a>}
       </aside>}

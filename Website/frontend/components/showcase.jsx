@@ -1,6 +1,6 @@
 import { Glyph, money, path } from './ui';
 
-function identity(product) {
+export function identity(product) {
   const name = (product.name + ' ' + product.group).toLowerCase();
   if (name.includes('spotify')) return { brand: 'spotify', tone: '#00784d', accent: '#50ee95', scene: 0 };
   if (name.includes('youtube')) return { brand: 'youtube', tone: '#b5242c', accent: '#ff9993', scene: 1 };
@@ -17,7 +17,7 @@ function identity(product) {
   return { brand: 'general', tone: '#02754c', accent: '#60fba4', scene: 0 };
 }
 
-function Mark({ brand, uid }) {
+export function Mark({ brand, uid }) {
   switch (brand) {
     case 'spotify': return <svg aria-hidden="true" viewBox="0 0 100 100" className="brand-svg-spotify"><circle cx="50" cy="50" r="48" fill="#50ee95"/><path d="M20 36Q50 25 81 41M24 51Q50 42 76 56M29 65Q50 59 70 70" fill="none" stroke="#101312" strokeWidth="7" strokeLinecap="round"/></svg>;
     case 'youtube': return <svg aria-hidden="true" viewBox="0 0 100 100"><rect x="2" y="16" width="96" height="68" rx="19" fill="#e00"/><path d="M41 34V66L68 50Z" fill="#fff"/></svg>;
