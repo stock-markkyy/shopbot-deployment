@@ -40,6 +40,10 @@
     <h2>Listing settings</h2>
     <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Plan group<input name="family" maxlength="80" placeholder="Spotify Premium" value="{{ fields.family|default('') }}"></label>
+      <small>Use exactly the same group on related plans. Leave blank to list separately. Each plan keeps its own stock, price and checkout.</small>
+      <label>Variant label<input name="variant" maxlength="60" placeholder="3 months · Individual" value="{{ fields.variant|default('') }}"></label>
+      <label>Warranty terms<textarea name="warranty" maxlength="500" rows="3">{{ fields.warranty|default('') }}</textarea></label>
       <label>Website category
         <input type="text" name="website_category" list="website-categories" maxlength="48" autocomplete="off"
                value="{{ fields.website_category|default('') }}" placeholder="Automatic · {{ automatic }}" aria-describedby="category-hint">
