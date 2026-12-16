@@ -32,6 +32,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
+from web_admin.shop_countries import COUNTRIES
 from web_admin.storefront_auth import (
     TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hash_password, new_password, normalize_email, password_matches,
@@ -716,7 +717,36 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 return redirect(url_for("login"))
             flash("Display name updated.")
             return redirect(url_for("profile"))
-        return render_page("profile.html")
+        return render_page("profile.html", countries=COUNTRIES)
+
+    @app.post("/profile/country")
+    def profile_country():
+        if not g.account:
+            return redirect(url_for("login"))
+        check_csrf()
+        account = g.account
+        query = {"_id": account["_id"], "auth_version": account.get("auth_version")}
+        action = request.form.get("action")
+        pending = account.get("country_request")
+        if action == "cancel" and pending and request.form.get("requested") == pending:
+            query.update(country_request=pending, country_request_id=account.get("country_request_id"))
+            change = {"$unset": {"country_request": "", "country_request_id": "", "country_requested_at": ""},
+                      "$push": {"country_history": {"requested": pending, "previous": account.get("country"),
+                                  "status": "cancelled", "at": shop.utcnow()}}}
+        elif action == "request":
+            requested = request.form.get("country", "")
+            if pending or requested not in COUNTRIES or requested == account.get("country"):
+                flash("Choose a different country and cancel any pending request first.")
+                return redirect(url_for("profile"))
+            query.update(country_request={"$exists": False}, country=account.get("country"))
+            change = {"$set": {"country_request": requested, "country_request_id": secrets.token_urlsafe(18),
+                               "country_requested_at": shop.utcnow()}}
+        else:
+            flash("No matching pending request. Refresh and try again.")
+            return redirect(url_for("profile"))
+        result = db.storefront_accounts.update_one(query, change)
+        flash("Country request updated." if result.modified_count else "Your request changed. Refresh and try again.")
+        return redirect(url_for("profile"))
 
     @app.get("/wallet")
     def wallet():

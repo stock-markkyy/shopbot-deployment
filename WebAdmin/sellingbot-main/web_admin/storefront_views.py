@@ -22,7 +22,7 @@ PAGE_FIELDS = {
     "login": ("signup", "reset", "code_signin", "ready", "password_ready", "has_challenge", "checkout_product"),
     "set_password": (),
     "dashboard": ("now_ts", "ready", "checkout_product"),
-    "profile": (),
+    "profile": ("countries",),
     "wallet": ("ready", "now_ts", "checkout_product"),
     "deposit": ("minimum", "form_id"),
     "deposit_detail": ("checkout_product", "seconds_left", "expired"),
@@ -106,6 +106,8 @@ def page_response(view, context, data, *, category_kind, display_date):
     account, wallet = context["account"], context["wallet"]
     common["account"] = ({"email": account["_id"], "name": account.get("name") or "",
                           "linked": bool(account.get("telegram_user_id"))} if account else None)
+    if account and view == "profile":
+        common["account"].update(country=account.get("country"), country_request=account.get("country_request"))
     common["wallet"] = {"wallet_usdt": wallet.get("wallet_usdt") or 0} if wallet else None
     common["endpoint"] = request.endpoint
     common["messages"] = [str(message) for message in get_flashed_messages()]

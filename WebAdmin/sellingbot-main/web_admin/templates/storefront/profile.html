@@ -20,6 +20,21 @@
       <input type="text" id="profile-name" name="name" autocomplete="name" value="{{ account.name or '' }}" maxlength="80" required>
       <button class="button primary" type="submit">Save display name</button>
     </form>
+    <h2>Country</h2>
+    <p>Current country: {{ countries.get(account.country, 'Unconfirmed') }}</p>
+    <form class="fields profile-form" method="post" action="{{ url_for('profile_country') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      {% if account.country_request %}
+      <p>Pending change to {{ countries.get(account.country_request, account.country_request) }}</p>
+      <input type="hidden" name="requested" value="{{ account.country_request }}">
+      <button name="action" value="cancel" class="button secondary">Cancel request</button>
+      {% else %}
+      <label for="profile-country">Requested country</label>
+      <select id="profile-country" name="country" required><option value="">Choose country</option>
+      {% for code, name in countries.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+      <button name="action" value="request" class="button primary">Request country change</button>
+      {% endif %}
+    </form>
     <div class="button-row profile-security">
       <a class="button secondary" href="{{ url_for('reset_password') }}">Set or change password {{ ui.arrow() }}</a>
       {% if not wallet %}<a class="text-link" href="{{ url_for('wallet') }}">Wallet settings {{ ui.arrow() }}</a>{% endif %}

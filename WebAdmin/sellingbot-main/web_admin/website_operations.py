@@ -42,13 +42,20 @@ def dashboard(db,shop):
              ("Average · USDT",f"{revenue/max(1,n):,.2f}"),("Repeat buyers",sum(v>1 for v in buyers.values()))]
     q=request.args.get("customer","").strip()[:100]
     country_filter={"country_request":{"$exists":True}} if not q else {"_id":q.lower()}
-    customers=list(db.storefront_accounts.find(country_filter,{"country":1,"country_request":1}).limit(100))
+    country_page=shop.int_arg("country_page",1,minimum=1)
+    customers=list(db.storefront_accounts.find(country_filter,{"country":1,"country_request":1,"country_request_id":1}).sort("_id",1).skip((country_page-1)*25).limit(26))
+    history_page=shop.int_arg("history_page",1,minimum=1)
+    history=list(db.storefront_accounts.aggregate([
+        {"$match": {"country_history.0": {"$exists": True}}},
+        {"$project": {"country_history": 1}}, {"$unwind": "$country_history"},
+        {"$sort": {"country_history.at": -1, "_id": 1}},
+        {"$skip": (history_page-1)*25}, {"$limit": 26}]))
     case_page=shop.int_arg("page",1,minimum=1)
     cases=list(db.website_cases.find({}).sort("created",-1).skip((case_page-1)*25).limit(26))
     return render_template("website_operations.html",days=days,metrics=metrics,totals=totals,volume=volume,
         daily=sorted(daily.items(),reverse=True),statuses=statuses.most_common(), searches=counts.most_common(20),
-        misses=misses.most_common(20),families=plans.most_common(),customers=customers,countries=COUNTRIES,
-        q=q, cases=cases[:25],page=case_page,more=len(cases)>25,states=STATES,
+        misses=misses.most_common(20),families=plans.most_common(),customers=customers[:25],countries=COUNTRIES,
+        q=q, country_page=country_page, country_more=len(customers)>25, history=history[:25], history_page=history_page, history_more=len(history)>25, cases=cases[:25],page=case_page,more=len(cases)>25,states=STATES,
         config_ng=shop.get_setting(db,"website_naira",{}) or {},
         waiting=db.website_alerts.count_documents({"state":"waiting"}))
 
@@ -67,10 +74,17 @@ def update(db,shop,log):
             requested=f.get("requested","")
             if requested not in COUNTRIES or f.get("decision") not in ("approve","decline"):
                 raise ValueError
-            change={"$unset":{"country_request":""}}
-            if f["decision"]=="approve":
+            query={"_id":f["customer"],"country_request":requested,"country_request_id":f.get("request_id") or None}
+            account=db.storefront_accounts.find_one(query,{"country":1})
+            if not account:
+                raise ValueError
+            status="approved" if f["decision"]=="approve" else "declined"
+            change={"$unset":{"country_request":"","country_request_id":"","country_requested_at":""},
+                    "$push":{"country_history":{"requested":requested,"previous":account.get("country"),
+                                               "status":status,"at":shop.utcnow()}}}
+            if status=="approved":
                 change["$set"]={"country":requested}
-            if not db.storefront_accounts.update_one({"_id":f["customer"],"country_request":requested},change).matched_count:
+            if not db.storefront_accounts.update_one(query,change).matched_count:
                 raise ValueError
         elif action=="case":
             reply=f.get("reply","").strip()

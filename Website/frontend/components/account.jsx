@@ -95,7 +95,7 @@ export function Wallet({ context, ready, activity, transactions, now_ts, checkou
   </div>;
 }
 
-export function Profile({ context }) {
+export function Profile({ context, countries = {} }) {
   const { account, wallet, csrf_token } = context;
   return <div className="wrap page profile-page">
     <Heading title="Profile" />
@@ -106,6 +106,21 @@ export function Profile({ context }) {
       <Form className="fields profile-form" action="/profile" csrf={csrf_token}>
         <label htmlFor="profile-name">Display name</label><input id="profile-name" name="name" autoComplete="name" defaultValue={account.name} maxLength={80} required />
         <button className="button primary" type="submit">Save display name</button>
+      </Form>
+      <h2>Country</h2>
+      <p>Current country: {countries[account.country] || 'Unconfirmed'}</p>
+      <Form className="fields profile-form" action="/profile/country" csrf={csrf_token}>
+        {account.country_request ? <>
+          <p>Pending change to {countries[account.country_request] || account.country_request}</p>
+          <input type="hidden" name="requested" value={account.country_request} />
+          <button name="action" value="cancel" className="button secondary">Cancel request</button>
+        </> : <>
+          <label htmlFor="profile-country">Requested country</label>
+          <select id="profile-country" name="country" required defaultValue=""><option value="">Choose country</option>
+            {Object.entries(countries).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+          <button name="action" value="request" className="button primary">Request country change</button>
+        </>}
       </Form>
       <div className="button-row profile-security"><Action href="/password/reset">Set or change password</Action>
         {!wallet && <a className="text-link" href="/wallet">Wallet settings <Arrow /></a>}</div>
