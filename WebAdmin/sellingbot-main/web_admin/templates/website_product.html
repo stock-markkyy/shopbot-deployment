@@ -2,7 +2,7 @@
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=7"></script>
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=8"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
@@ -65,6 +65,23 @@
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}
+      <fieldset class="stacked-form" data-search-editor data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
+        <legend>Search &amp; sharing</legend>
+        <small class="muted">Leave optional fields empty for automatic text. Changes apply to this listing only.</small>
+        <label>Search title<input name="seo_title" maxlength="100" value="{{ fields.seo_title|default('') }}" placeholder="{{ product.name }}"></label>
+        <label>Search description<textarea rows="3" name="seo_description" maxlength="160" placeholder="What is included and who is this plan for?">{{ fields.seo_description|default('') }}</textarea></label>
+        <label>Product URL slug<input name="seo_slug" maxlength="75" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="{{ default_slug }}" value="{{ fields.seo_slug|default('') }}"></label>
+        <small class="muted">A permanent ID follows the slug so old product links can redirect after a rename.</small>
+        <label>Brand<input name="seo_brand" maxlength="48" value="{{ fields.seo_brand|default('') }}" placeholder="e.g. Canva"></label>
+        <label>Public plan and activation details<textarea rows="5" maxlength="3000" name="plan_details" placeholder="Duration, region, devices, activation and renewal. Never include private delivery details.">{{ fields.plan_details|default('') }}</textarea></label>
+        <label class="website-check"><input type="checkbox" name="seo_hidden" value="1" {% if fields.seo_hidden %}checked{% endif %}> Exclude product page from search and sitemap</label>
+        <small class="muted">The listing remains visible to shoppers. Turn off website visibility to hide it from the store.</small>
+        <h3>Search preview</h3>
+        <small data-search-url></small>
+        <strong data-search-title></strong>
+        <span data-search-description></span>
+        <small class="muted" data-search-checks aria-live="polite"></small>
+      </fieldset>
       <div><button type="submit" class="primary">Save listing</button></div>
     </form>
   </section>
