@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}SEO centre{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
+<link rel="stylesheet" href="{{ url_for('static', filename='website-seo.css') }}?v=1">
+{% endblock %}
+{% block content %}
+{% macro audit_url(key, number=1) %}{{ url_for('website_settings', view='seo', check=key, q=q, page=number) }}{% endmacro %}
+<header class="page-header">
+  <div><a href="{{ url_for('website_settings') }}">← Website Storefront</a>
+    <h1>SEO centre</h1><p>Review product pages before customers find them in search.</p></div>
+  <div class="seo-actions">
+    <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://stockmarkky.com/sitemap.xml">Sitemap ↗</a>
+    <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://search.google.com/search-console?resource_id=sc-domain%3Astockmarkky.com">Search Console ↗</a>
+  </div>
+</header>
+<nav class="seo-stats" aria-label="Catalogue totals">
+{% for key in ['all','review','ready','excluded'] %}
+  <a class="panel" href="{{ url_for('website_settings', view='seo', check=key) }}" {% if key == check %}aria-current="page"{% endif %}>{{ labels[key] }}<strong>{{ counts[key] }}</strong></a>
+{% endfor %}
+</nav>
+<section class="panel seo-list">
+  <h2>Product checks</h2>
+  <p class="muted">These checks use saved listings. Visit Search Console for indexing, clicks and ranking data. Hidden and excluded listings are skipped when comparing text.</p>
+  <form method="get" class="seo-actions" action="{{ url_for('website_settings') }}">
+    <input type="hidden" name="view" value="seo">
+    <input aria-label="Search listings" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="Product, title, brand or category">
+    <select name="check" aria-label="Filter by check">
+    {% for key, label in labels.items() %}<option value="{{ key }}" {% if key==check %}selected{% endif %}>{{ label }} ({{ counts[key] }})</option>{% endfor %}
+    </select><button type="submit">Filter</button><a href="{{ url_for('website_settings', view='seo') }}">Reset</a>
+  </form>
+  <p>{{ total }} matching {{ 'product' if total == 1 else 'products' }}</p>
+  {% for row in rows %}
+  <article class="seo-item">
+    <div>
+      <small>{{ row.group }} · {{ row.name }}</small>
+      <h3>{{ row.title }}</h3>
+      <p>{{ row.summary or 'The storefront generates a description from the product and category.' }}</p>
+      {% if row.automatic %}<small>Uses product name as title</small>{% endif %}
+    </div>
+    <div>
+      {% if row.reason %}<span class="badge">{{ row.reason }}</span>
+      {% elif row.issues %}{% for key, issue in row.issues.items() %}<a class="seo-warning" href="{{ audit_url(key) }}">{{ issue }}</a>{% endfor %}
+      {% else %}<span class="badge success-badge">Checks passed</span>{% endif %}
+    </div>
+    <div class="seo-actions">
+      <a class="website-action" aria-label="Edit SEO for {{ row.name }}" href="{{ url_for('website_product_form', product_id=row.id, _anchor='search-editor') }}">Edit SEO</a>
+      {% if row.published %}<a href="{{ public_url }}/product/{{ row.id|urlencode }}" target="_blank" rel="noopener noreferrer">View ↗</a>{% endif %}
+    </div>
+  </article>
+  {% else %}<p>No listings match this filter. Try another check or reset the search.</p>{% endfor %}
+  {% if pages > 1 %}<nav class="seo-actions" aria-label="Search results">
+    {% if page > 1 %}<a href="{{ audit_url(check, page-1) }}">← Previous</a>{% endif %}
+    Page {{ page }} of {{ pages }}
+    {% if page < pages %}<a href="{{ audit_url(check, page+1) }}">Next →</a>{% endif %}
+  </nav>{% endif %}
+</section>
+{% endblock %}
