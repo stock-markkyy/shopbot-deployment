@@ -8,6 +8,7 @@
 <header class="page-header">
   <div><p><a href="{{ url_for('website_settings', _anchor='website-products') }}">← Website Storefront</a></p><h1>{{ product.name }}</h1><span class="badge {{ 'success-badge' if not reason else '' }}">{{ reason or 'Visible online' }}</span></div>
   {% if preview_url %}<a class="website-action" href="{{ preview_url }}" target="_blank" rel="noopener noreferrer">Open product page ↗</a>{% endif %}
+  <a class="website-action" href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
 </header>
 <div class="website-editor-grid">
   <section class="panel">
@@ -65,7 +66,7 @@
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}
-      <fieldset class="stacked-form" data-search-editor data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
+      <fieldset id="search-editor" class="stacked-form" data-search-editor data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
         <legend>Search &amp; sharing</legend>
         <small class="muted">Leave optional fields empty for automatic text. Changes apply to this listing only.</small>
         <label>Search title<input name="seo_title" maxlength="100" value="{{ fields.seo_title|default('') }}" placeholder="{{ product.name }}"></label>
