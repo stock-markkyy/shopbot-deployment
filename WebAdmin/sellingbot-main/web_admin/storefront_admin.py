@@ -2,6 +2,8 @@
 
 import re
 from urllib.parse import quote
+from hashlib import sha256
+import unicodedata
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -43,7 +45,10 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         published = not unpublished_reason(product, listing)
         storefront_url = public_storefront_url()
         saved = submitted if submitted is not None else listing
-        return render_template("website_product.html", product=product, product_id=product_id, listing=listing,
+        base = unicodedata.normalize("NFKD", product["name"]).encode("ascii", "ignore").decode()
+        default_slug = re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
+        return render_template("website_product.html", default_slug=default_slug,
+                               seo_key=sha256(str(product_id).encode()).hexdigest()[:12], product=product, product_id=product_id, listing=listing,
                                automatic=automatic_category(product), categories=category_choices(),
                                brands=BRANDS, fields=saved, reason=unpublished_reason(product, listing),
                                preview_url=f"{storefront_url}/product/{quote(product_id, safe='')}" if published else ""), status
@@ -143,6 +148,16 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         uploaded = request.files.get("image")
         remove = request.form.get("remove_image") == "1"
         try:
+            if "seo_title" in request.form:
+                fields["seo_hidden"] = request.form.get("seo_hidden") == "1"
+                for key, limit in (("seo_title", 100), ("seo_description", 160), ("seo_brand", 48),
+                                   ("seo_slug", 75), ("plan_details", 3000)):
+                    value = request.form.get(key, "").strip()
+                    fields[key] = value if key == "plan_details" else " ".join(value.split())
+                    if len(value) > limit:
+                        raise ListingError(f"{key.replace('_', ' ').title()} is limited to {limit} characters.")
+                if fields["seo_slug"] and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", fields["seo_slug"]):
+                    raise ListingError("Use lowercase letters, numbers and single hyphens in the URL.")
             if "website_category" in request.form:
                 category = " ".join(request.form["website_category"].split())
                 fields["website_category"] = category
