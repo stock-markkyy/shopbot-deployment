@@ -87,4 +87,22 @@
     </form>
   </section>
 </div>
+<section class="panel" id="public-copy">
+ <h2>Storefront description &amp; FAQs</h2>
+ <p>Save this section separately. It only changes the public website. Leave the description blank to use the original product text.</p>
+ <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="content_action" value="copy"><input type="hidden" name="product" value="{{ product_id }}">
+  <label>Public description<textarea name="copy" rows="6" maxlength="3000" placeholder="Who is this for? Explain what the plan includes, duration, activation and restrictions.">{{ public_copy.get('copy','') }}</textarea></label>
+  <p>Use verified plan terms only. Never include credentials, codes or customer information. Blank FAQ lists use automatic buying questions.</p>
+  {% for i in range(6) %}
+  {% set pair = public_copy.get('faq',[])[i] or ['',''] %}
+  <details {% if pair[0] %}open{% endif %}><summary>Question {{ i+1 }} · {{ pair[0] or 'Add FAQ' }}</summary>
+   <label>Question<input name="q{{ i }}" maxlength="140" value="{{ pair[0] }}"></label>
+   <label>Answer<textarea name="a{{ i }}" maxlength="650" rows="3">{{ pair[1] }}</textarea></label>
+  </details>
+  {% endfor %}
+  <button type="submit">Save description &amp; FAQs</button>
+ </form>
+</section>
 {% endblock %}
