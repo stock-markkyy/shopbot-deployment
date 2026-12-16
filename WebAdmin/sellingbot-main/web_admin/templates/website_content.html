@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Website content{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static',filename='website-admin.css') }}?v=7">
+<link rel="stylesheet" href="{{ url_for('static',filename='website-seo.css') }}?v=1">{% endblock %}
+{% block content %}
+{% macro fields(action) %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="content_action" value="{{ action }}">{% endmacro %}
+<header class="page-header"><div><a href="{{ url_for('website_settings',view='seo') }}">← SEO centre</a><h1>Website content</h1></div>
+<nav class="seo-actions"><a href="#editor">Blog editor</a><a href="#reviews">Reviews</a><a href="#integrations">Integrations</a></nav></header>
+<div class="website-settings-grid">
+<section class="panel" id="editor">
+<div class="website-list-heading"><h2>{{ 'Edit guide' if slug else 'New guide' }}</h2><a href="{{ url_for('website_settings',view='content') }}">New article</a></div>
+{% set draft = submitted|default({}) %}
+<form class="stacked-form" method="post" action="{{ url_for('website_settings_save',article=slug) }}">
+{{ fields('article') }}<input type="hidden" name="editing" value="{{ slug }}">
+<label>Title<input name="title" required maxlength="110" value="{{ draft.get('title',article.get('title','')) }}"></label>
+<label>URL after /blog/<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" {% if slug %}readonly{% endif %} value="{{ draft.get('slug',slug) }}"></label>
+<label>Introduction<textarea name="intro" rows="3" maxlength="300" required>{{ draft.get('intro',article.get('intro','')) }}</textarea></label>
+<label>Article sections<textarea name="body" rows="14" maxlength="20000" required placeholder="Section heading&#10;Paragraph text&#10;&#10;Next heading&#10;Next paragraph">{% if submitted is defined %}{{ submitted.body }}{% else %}{% for heading,copy in article.get('sections',[]) %}{{ heading }}{{ '\n' }}{{ copy }}{% if not loop.last %}{{ '\n\n' }}{% endif %}{% endfor %}{% endif %}</textarea></label>
+<small>Use a heading on one line and the paragraph underneath. Separate sections with a blank line. Plain text only.</small>
+<label class="website-check"><input type="checkbox" name="publish" value="1" {% if (submitted is defined and submitted.get('publish')) or (submitted is undefined and article.published) %}checked{% endif %}> Published on website and sitemap</label>
+<button type="submit">Save article</button>
+</form></section>
+<div class="website-settings-side">
+<section class="panel"><h2>Buying guides</h2>
+{% for key,item in articles.items() %}<p><a href="{{ url_for('website_settings',view='content',article=key) }}">{{ item.title }}</a> · {% if item.published %}<a href="https://stockmarkky.com/blog/{{ key }}" target="_blank" rel="noopener">Live ↗</a>{% else %}Draft{% endif %}</p>{% endfor %}
+</section>
+<section class="panel" id="integrations"><h2>Integrations</h2>
+<form method="post" class="stacked-form" action="{{ url_for('website_settings_save') }}">{{ fields('integrations') }}
+<label>Google Analytics measurement ID<input name="ga" placeholder="G-XXXXXXXXXX" value="{{ integrations.ga|default('') }}"></label>
+<small>Optional analytics after consent. Counts public views and recently delivered purchases on the next public visit. Receipt pages and USDT revenue are excluded.</small>
+<label>Trustpilot profile URL<input type="url" name="trust" placeholder="https://www.trustpilot.com/review/stockmarkky.com" value="{{ integrations.trust|default('') }}"></label>
+<small>Links to your independent reviews. Clear a field to disable it. Use public values only.</small>
+<button type="submit">Save integrations</button></form></section>
+</div></div>
+<section class="panel" id="reviews"><h2>Customer reviews</h2>
+<nav class="seo-actions">{% for key in ['pending','approved','declined'] %}<a class="website-action" href="{{ url_for('website_settings',view='content',state=key,_anchor='reviews') }}">{{ key|capitalize }}</a>{% endfor %}</nav>
+<p>{{ state|capitalize }} reviews · Check for private details, spam and abuse. Apply the same standard to every rating.</p>
+{% for review in reviews %}<article class="seo-item"><div><strong>{{ review.name }} · {{ review.rating }}/5</strong><p>{{ review.text }}</p></div>
+<form class="seo-actions" method="post" action="{{ url_for('website_settings_save',_anchor='reviews') }}">{{ fields('review') }}<input type="hidden" name="review" value="{{ review._id }}">
+{% for key in ['approved','declined','pending'] %}{% if key != state %}<button name="state" value="{{ key }}">{{ {'approved':'Approve','declined':'Decline','pending':'Return to queue'}[key] }}</button>{% endif %}{% endfor %}</form></article>
+{% else %}<p>No reviews in this queue.</p>{% endfor %}
+{% if page>1 %}<a href="{{ url_for('website_settings',view='content',state=state,page=page-1,_anchor='reviews') }}">Previous</a>{% endif %}
+{% if more %}<a href="{{ url_for('website_settings',view='content',state=state,page=page+1,_anchor='reviews') }}">Next</a>{% endif %}
+</section>{% endblock %}

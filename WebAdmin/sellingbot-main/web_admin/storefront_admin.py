@@ -6,6 +6,7 @@ from urllib.parse import quote
 from hashlib import sha256
 import unicodedata
 
+from web_admin.storefront_content import content_page, save_content
 from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -48,13 +49,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         saved = submitted if submitted is not None else listing
         base = unicodedata.normalize("NFKD", product["name"]).encode("ascii", "ignore").decode()
         default_slug = re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
-        return render_template("website_product.html", default_slug=default_slug,
+        return render_template("website_product.html", default_slug=default_slug, public_copy=db.website_copy.find_one({"_id": product["_id"]}) or {},
                                seo_key=sha256(str(product_id).encode()).hexdigest()[:12], product=product, product_id=product_id, listing=listing,
                                automatic=automatic_category(product), categories=category_choices(),
                                brands=BRANDS, fields=saved, reason=unpublished_reason(product, listing),
                                preview_url=f"{storefront_url}/product/{quote(product_id, safe='')}" if published else ""), status
 
     def search_centre(products, metadata, q, page):
+        copies = {r["_id"]:r for r in db.website_copy.find({}, {"copy":1,"faq":1})}
         rows = []
         for product in products:
             listing = metadata.get(product["_id"], {})
@@ -62,7 +64,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             group = listing.get("website_category") or automatic_category(product)
             title = listing.get("seo_title") or name
             details = listing.get("plan_details") or ""
-            summary = (listing.get("seo_description") or product.get("description_en")
+            custom = copies.get(product["_id"], {})
+            summary = (listing.get("seo_description") or custom.get("copy") or product.get("description_en")
                        or product.get("description") or details)
             summary = " ".join(str(summary).split())
             if len(summary) > 160:
@@ -75,7 +78,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                              brand=listing.get("seo_brand") or BRANDS.get(listing.get("card_brand"), ""),
                              id=shop.public_api_product_id(product), reason=reason,
                              published=published,
-                             automatic=not listing.get("seo_title"), details=bool(details),
+                             automatic=not listing.get("seo_title"), details=bool(details), faq=bool(custom.get("faq")),
                              missing_alt=listing.get("image_version") and not listing.get("use_art")
                                          and not listing.get("image_alt")))
         eligible = [r for r in rows if not r["reason"]]
@@ -83,7 +86,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         descriptions = Counter(r["summary"].casefold() for r in eligible if r["summary"])
         labels = {"all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
                   "summary": "Generic description", "details": "Missing plan details",
-                  "alt": "Missing image text", "ready": "Checks passed", "excluded": "Excluded"}
+                  "alt": "Missing image text", "faq": "No custom FAQs", "ready": "Checks passed", "excluded": "Excluded"}
         counts = Counter()
         for row in rows:
             issues = {}
@@ -96,6 +99,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     issues["summary"] = labels["summary"]
                 if not row["details"]:
                     issues["details"] = labels["details"]
+                if not row["faq"]:
+                    issues["faq"] = labels["faq"]
                 if row["missing_alt"]:
                     issues["alt"] = labels["alt"]
             row["issues"] = issues
@@ -116,6 +121,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @login_required
     @owner_required
     def website_settings():
+        if request.args.get("view") == "content":
+            return content_page(db, shop)
         q = request.args.get("q", "").strip()[:100]
         page = shop.int_arg("page", 1, minimum=1)
         audit = request.args.get("view") == "seo"
@@ -153,6 +160,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @owner_required
     @csrf_required
     def website_settings_save():
+        if "content_action" in request.form:
+            return save_content(db, shop, log_admin_action)
         values = {}
         for key, limit, label in (("name", 48, "Store name"), ("headline", 72, "Homepage heading"), ("intro", 170, "Homepage description")):
             value = request.form.get(key, "").strip()
