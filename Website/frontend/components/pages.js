@@ -1,3 +1,4 @@
+import { Collection, Guides } from './discover';
 import { Dashboard, Profile, Wallet } from './account';
 import { GuestAccess, Login, SetPassword, loginTitle } from './auth';
 import { Checkout, Deposit, DepositDetail, GuestOrder, OrderDetail, Orders, guestOrderTitle } from './payments';
@@ -8,6 +9,8 @@ function screen(Component, title, soft = false) {
 }
 
 export const pages = {
+  collection: screen(Collection, data => data.collection),
+  guides: screen(Guides, 'Buying guides'),
   index: screen(Home, 'Digital subscriptions and products'),
   catalogue: screen(Catalogue, 'Shop'),
   product: screen(Product, ({ product }) => product.name),

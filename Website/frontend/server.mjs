@@ -54,7 +54,13 @@ const server = createServer(async (req, res) => {
       return;
     }
     const pathname = new URL(req.url, 'http://storefront.invalid').pathname;
-    if (flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
+    if (pathname === '/robots.txt') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('User-agent: *\nAllow: /\nSitemap: https://stockmarkky.com/sitemap.xml\n');
+      return;
+    }
+    if (pathname === '/sitemap.xml') delete req.headers.cookie;
+    if (pathname === '/sitemap.xml' || flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
       proxy(req, res);
       return;
     }

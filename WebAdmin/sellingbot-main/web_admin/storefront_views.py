@@ -4,6 +4,7 @@ from flask import get_flashed_messages, jsonify, request
 from markupsafe import Markup
 
 PRODUCT = (
+    "public_path", "category_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
     "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
     "image_height", "nord_art", "description", "stock", "price", "guest_price", "min", "max", "available",
@@ -15,6 +16,8 @@ METHOD = ("id", "label", "unit", "kind")
 INSTRUCTIONS = ("destination", "network_label", "instructions")
 
 PAGE_FIELDS = {
+    "guides": ("article", "guides"),
+    "collection": ("collection", "collection_path", "kind", "maintenance"),
     "index": ("count", "maintenance"),
     "catalogue": ("query", "count", "selected", "in_stock", "sort", "filtered", "maintenance"),
     "product": ("maintenance",),
@@ -66,7 +69,7 @@ def page_response(view, context, data, *, category_kind, display_date):
         if key in data:
             result[key] = [product(row) for row in data[key]]
     if "groups" in data:
-        result["groups"] = [{"name": name, "count": total, "kind": category_kind(name)}
+        result["groups"] = [{"name": name, "count": total, "kind": category_kind(name), "path": data.get("category_paths", {}).get(name)}
                             for name, total in data["groups"].items()]
     if "homepage" in data:
         result["homepage"] = select(data["homepage"], ("headline", "intro"))

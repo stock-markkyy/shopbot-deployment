@@ -125,11 +125,14 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
           {filtered && <><p>Try a different product name or browse all categories.</p><Action href={allProducts} data-clear-filters arrow={false}>Show all products</Action></>}
         </Empty>}
     </div>
+    {groups.some(g => g.path) && <nav className="result-line" aria-label="Category pages">
+      {groups.filter(g => g.path).map(g => <a key={g.path} className="text-link" href={g.path}>{g.name} <Arrow /></a>)}
+    </nav>}
   </div>;
 }
 
 export function Product({ product, related, maintenance, context }) {
-  const categoryUrl = query(allProducts, { group: product.group });
+  const categoryUrl = product.category_path || query(allProducts, { group: product.group });
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Shop', allProducts ], [product.group, categoryUrl]]} current={product.name} />
     <header className="product-heading"><Glyph kind={product.kind} size="large" />
@@ -140,6 +143,8 @@ export function Product({ product, related, maintenance, context }) {
         <ProductArt product={product} />
         <h2 id="product-details">Product details</h2>
         {product.description && <p className="multiline">{product.description}</p>}
+        {product.plan_details && <><h3>Plan and activation</h3><p className="multiline">{product.plan_details}</p></>}
+        {product.brand_path && <a className="text-link" href={product.brand_path}>Explore {product.brand_name} plans <Arrow /></a>}
         <Values entries={[
           product.term && ['Duration', product.term], ['Availability', <Stock available={product.available} />],
           product.available && ['Minimum quantity', product.min], ['Delivery', 'Digital delivery on your order page'],
@@ -173,7 +178,7 @@ export function Cart({ cart_items, maintenance, context }) {
       <article className="card cart-row" key={id}>
         <div className="cart-item">{product ? <>
           {product.image_url ? <img className="cart-image" src={product.image_url} width="58" height="50" alt="" loading="lazy" /> : <Glyph kind={product.kind} />}
-          <div><h2><a href={path('/product', product.id)}>{product.name}</a></h2>
+          <div><h2><a href={product.public_path || path('/product', product.id)}>{product.name}</a></h2>
             <p>{product.term && `${product.term} · `}{money(product.price)} USDT each</p></div>
         </> : <><Glyph /><div><h2>Unavailable product</h2><p>This listing is no longer available.</p></div></>}</div>
         <Form className="cart-item-form" action={path('/cart', id)} csrf={context.csrf_token}>

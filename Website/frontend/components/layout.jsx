@@ -84,7 +84,7 @@ function Footer({ context, guest }) {
     <div><Brand name={context.shop_name} /><p>Digital subscriptions and products.</p></div>
     <nav aria-label="Shop links"><h2>Shop</h2><a href="/catalogue">Browse products</a>
       {!guest && <><a href="/wallet">My wallet</a><a href="/orders">Order history</a></>}
-      <a href="/guest/orders">Find guest order</a>
+      <a href="/blog">Buying guides</a><a href="/guest/orders">Find guest order</a>
     </nav>
     <nav aria-label="Support links"><h2>Support</h2><a href="/help">Help centre</a>
       {context.bot_url && <a href={context.bot_url} rel="noopener noreferrer">Telegram bot <Arrow direction="up" /></a>}
@@ -92,7 +92,7 @@ function Footer({ context, guest }) {
   </div></footer>;
 }
 
-export function Storefront({ context, screen, data }) {
+export function Storefront({ context, screen, data, seo, nonce, verification }) {
   const guest = ['guest_order', 'guest_lookup'].includes(context.endpoint);
   const payment = paymentPages.includes(context.endpoint);
   const Screen = screen.Component;
@@ -105,7 +105,18 @@ export function Storefront({ context, screen, data }) {
   </main>;
   return <>
     <Head>
-      <title>{screen.title(data)} · {context.shop_name}</title>
+      <title>{seo?.title || screen.title(data) + ' · ' + context.shop_name}</title>
+      {verification && <meta name="google-site-verification" content={verification} />}
+      {(!seo || seo.hidden) && <meta name="robots" content="noindex, follow" />}
+      {seo?.canonical && <link rel="canonical" href={seo.canonical} />}
+      {seo?.description && <meta name="description" content={seo.description} />}
+      {seo?.canonical && <meta property="og:url" content={seo.canonical} />}
+      {seo?.canonical && <meta property="og:type" content={data.article ? 'article' : 'website'} />}
+      {seo?.canonical && <meta property="og:title" content={seo.title} />}
+      {seo?.description && <meta property="og:description" content={seo.description} />}
+      {seo?.image && <meta property="og:image" content={seo.image} />}
+      {seo?.canonical && <meta name="twitter:card" content="summary" />}
+      {seo?.json && !seo.hidden && <script nonce={nonce} type="application/ld+json" dangerouslySetInnerHTML={{ __html: seo.json }} />}
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
       <link rel="stylesheet" href="/assets/shop.css?v=34" />

@@ -33,6 +33,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
+from web_admin import storefront_seo as seo
 from web_admin.storefront_auth import (
     TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hash_password, new_password, normalize_email, password_matches,
@@ -318,7 +319,13 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         logo = media.get("logo_version") if brand == "custom" else None
         logo_url = url_for("product_image", product_id=product_id, version="logo-" + logo) if logo else ""
         url = url_for("product_image", product_id=product_id, version=version) if version else ""
-        return {"card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
+        brand_name = media.get("seo_brand") or listing_settings.BRANDS.get(brand) or next(
+            (label for label in listing_settings.BRANDS.values() if re.search(r"\b" + re.escape(label) + r"\b", name, re.I)), "")
+        return {"public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
+                "seo_title": media.get("seo_title", ""), "seo_description": media.get("seo_description", ""),
+                "seo_hidden": bool(media.get("seo_hidden")), "brand_name": brand_name,
+                "plan_details": media.get("plan_details", ""),
+                "card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
                 "id": product_id, "name": name, "group": group, "term": term, "kind": kind,
                 "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
@@ -333,7 +340,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         settings = listing_settings.listings_by_product(db, rows)
         products = (normalize_product(row, prices, settings.get(row["_id"])) for row in rows
                     if not settings.get(row["_id"], {}).get("hidden"))
-        return [product for product in products if product["price"] > 0]
+        visible = [product for product in products if product["price"] > 0]
+        seo.collections(visible)
+        return visible
 
     def product_groups(products):
         counts = {}
@@ -379,9 +388,45 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             products.sort(key=lambda product: product["name"].casefold())
         else:
             products.sort(key=lambda item: not item["available"])
-        return render_page("catalogue.html", products=products, groups=groups, query=query, count=len(all_products),
+        return render_page("catalogue.html", products=products, groups=groups, category_paths={p["group"]: p["category_path"] for p in all_products if not p["seo_hidden"]}, query=query, count=len(all_products),
                                selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/sitemap.xml")
+    def sitemap():
+        # Never base discovery on account pricing or a customer's wallet.
+        g.wallet = None
+        return app.response_class(seo.sitemap(listed_products()), mimetype="application/xml")
+
+    @app.get("/blog")
+    @app.get("/blog/<article>")
+    def guides(article=None):
+        if article and article not in seo.GUIDES:
+            abort(404)
+        return render_page("guides.html", article=article, guides=seo.GUIDES)
+
+    @app.get("/category/<slug>")
+    @app.get("/brand/<slug>")
+    def collection(slug):
+        groups = seo.collections(listed_products())
+        entry = groups.get(request.path)
+        if not entry:
+            abort(404)
+        return render_page("collection.html", collection=entry["name"], kind=entry["kind"],
+                           collection_path=entry["path"], products=entry["products"],
+                           maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/products/<slug>")
+    def product_by_slug(slug):
+        products = listed_products()
+        product = next((item for item in products if item["public_path"] == request.path), None)
+        if product is None:
+            suffix = slug.rsplit("-", 1)[-1]
+            old = next((item for item in products if seo.key(item["id"]) == suffix), None)
+            if old:
+                return redirect(old["public_path"], 301)
+            abort(404)
+        return product_screen(products, product)
 
     @app.get("/product/<product_id>")
     def product_detail(product_id):
@@ -389,6 +434,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         product = next((item for item in products if item["id"] == product_id), None)
         if product is None:
             abort(404)
+        if next_frontend:
+            return redirect(product["public_path"], 301)
+        return product_screen(products, product)
+
+    def product_screen(products, product):
+        product_id = product["id"]
         related = [item for item in products if item["group"] == product["group"] and item["id"] != product_id]
         return render_page("product.html", product=product, related=related[:4],
                                maintenance=shop.get_setting(db, "maintenance_mode", False))

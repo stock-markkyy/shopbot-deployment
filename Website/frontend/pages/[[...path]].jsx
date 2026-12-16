@@ -1,4 +1,5 @@
 import { Storefront } from '../components/layout';
+import { metadata } from '../components/seo';
 import { pages } from '../components/pages';
 
 export async function getServerSideProps({ req, res, resolvedUrl }) {
@@ -31,17 +32,22 @@ export async function getServerSideProps({ req, res, resolvedUrl }) {
     const { view, context, data } = await upstream.json();
     if (!pages[view]) throw new Error('Unknown storefront view');
     res.statusCode = upstream.status;
-    return { props: { ...props, view, context, data } };
+    const seo = metadata(view, data, context.shop_name, pages[view].title(data),
+      ['q', 'stock', 'sort', 'group'].some(key => url.searchParams.has(key)));
+    if (seo.hidden || upstream.status >= 400) res.setHeader('X-Robots-Tag', 'noindex, follow');
+    const verification = view === 'index' ? process.env.GOOGLE_SITE_VERIFICATION || null : null;
+    return { props: { ...props, view, context, data, seo, verification } };
   } catch {
     res.statusCode = 503;
+    res.setHeader('X-Robots-Tag', 'noindex');
     return { props: {
       ...props, view: 'error', data: { code: 503 }, context: { shop_name: 'Stock Markkyy' },
     } };
   }
 }
 
-export default function Page({ view, context, data }) {
+export default function Page({ view, context, data, seo, nonce, verification }) {
   if (!view) return null;
   const screen = pages[view];
-  return <Storefront context={context} screen={screen} data={data} />;
+  return <Storefront nonce={nonce} seo={seo} verification={verification} context={context} screen={screen} data={data} />;
 }

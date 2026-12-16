@@ -69,7 +69,7 @@ export function Tile({ product }) {
       <h3>{name}</h3>
       <div className="row price">
         <b>{money(product.price)} <small>USDT</small></b>
-        <a className="go product-open" href={path('/product', id)} aria-label={'View ' + name}><Diagonal /></a>
+        <a className="go product-open" href={product.public_path || path('/product', id)} aria-label={'View ' + name}><Diagonal /></a>
       </div>
     </div>
   </article>;
@@ -89,7 +89,7 @@ export function Deck({ products, featured }) {
   if (!first) return null;
   return <div className="stage" data-deck-stage>
     <div className="deck" data-deck>
-      <a className="pass" data-deck-pass href={path('/product', first.id)} aria-live="polite">
+      <a className="pass" data-deck-pass href={first.public_path || path('/product', first.id)} aria-live="polite">
         <strong data-pass-title><ProductMark product={first} uid="hero" /><span>{first.name}</span></strong>
         <small data-pass-group>{first.group}</small>
         <div className="row"><b data-pass-price>{money(first.price)} <i>USDT</i></b><small data-pass-term>{term(first)}</small></div>
@@ -105,7 +105,7 @@ export function Deck({ products, featured }) {
     <div hidden data-deck-slides>
       {slides.map((p, i) => {
         const { brand, tone, accent } = identity(p);
-        return <div key={p.id} className="deck-slide-data" data-href={path('/product', p.id)} data-title={p.name}
+        return <div key={p.id} className="deck-slide-data" data-href={p.public_path || path('/product', p.id)} data-title={p.name}
           data-group={p.group} data-price={money(p.price)} data-term={term(p)} data-tone={p.card_colour || tone} data-accent={accent}>
           <ProductMark product={p} uid={'deck-' + i} />
         </div>;
