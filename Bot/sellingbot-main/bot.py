@@ -510,7 +510,10 @@ async def clear_input_flows_on_new_command_or_navigation(update: Update, context
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
+    user = update.effective_user
+    if user is None:
+        return
+    user_id = user.id
     if await db.is_blocked(user_id):
         return
     if await handle_product_request_input(update, context):
@@ -599,7 +602,10 @@ async def _ensure_unique_index_safely(collection, keys, *, name: str, duplicate_
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Routes photo messages for manual payment screenshots."""
-    user_id = update.effective_user.id
+    user = update.effective_user
+    if user is None:
+        return
+    user_id = user.id
     if await db.is_blocked(user_id):
         return
     if await handle_report_photo(update, context):
