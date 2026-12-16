@@ -255,7 +255,9 @@ for (const form of document.querySelectorAll('form[method="post"]')) {
     pendingButton = event.submitter;
     form.setAttribute('aria-busy', 'true');
     if (pendingButton) {
-      pendingButton.disabled = true;
+      // Disabled submitters lose their name/value before the browser builds FormData.
+      // pendingForm already prevents a second submission.
+      if (!pendingButton.name) pendingButton.disabled = true;
       pendingButton.classList.add('submitting');
     }
   });
