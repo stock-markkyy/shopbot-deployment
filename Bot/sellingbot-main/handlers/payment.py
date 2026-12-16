@@ -1878,6 +1878,41 @@ async def complete_wallet_load(bot, user_id: int, pending: dict):
 
 # ───────────────────── PAYMENT REMINDERS / EXPIRY ─────────────────────
 
+def _start_payment_worker(application, coro, *, finish_on_shutdown=False):
+    """Own post_init tasks, which Telegram cannot track before Application.start."""
+    workers = application.bot_data.setdefault("payment_workers", {})
+    task = asyncio.create_task(coro, name=coro.__qualname__)
+    workers[task] = finish_on_shutdown
+
+    def finished(done):
+        workers.pop(done, None)
+        if not done.cancelled() and (error := done.exception()) is not None:
+            logger.error("Payment worker %s failed", done.get_name(), exc_info=error)
+
+    task.add_done_callback(finished)
+    return task
+
+
+async def stop_payment_workers(application):
+    """Cancel polling loops and let already confirmed order/credit jobs finish."""
+    workers = application.bot_data.pop("payment_workers", {})
+    for task, finish_on_shutdown in workers.items():
+        if not finish_on_shutdown:
+            task.cancel()
+    if workers:
+        await asyncio.gather(*workers, return_exceptions=True)
+
+
+def _schedule_payment_message(context_or_application, coro):
+    # Startup recovery receives the Application, normal handlers receive a context.
+    create_task = getattr(context_or_application, "create_task", None)
+    if not callable(create_task):
+        return asyncio.create_task(coro)
+    if not context_or_application.running:
+        return _start_payment_worker(context_or_application, coro)
+    return create_task(coro)
+
+
 def schedule_payment_timer_task(context_or_application, ref_id: str):
     """Update the original payment message countdown in-place."""
     if not ref_id:
@@ -1885,12 +1920,8 @@ def schedule_payment_timer_task(context_or_application, ref_id: str):
     existing = _payment_timer_tasks.get(ref_id)
     if existing and not existing.done():
         return
-    create_task = getattr(context_or_application, "create_task", None)
     coro = _payment_timer_worker(context_or_application, ref_id)
-    if callable(create_task):
-        _payment_timer_tasks[ref_id] = create_task(coro)
-    else:
-        _payment_timer_tasks[ref_id] = asyncio.create_task(coro)
+    _payment_timer_tasks[ref_id] = _schedule_payment_message(context_or_application, coro)
 
 
 async def _payment_timer_worker(context_or_application, ref_id: str):
@@ -1951,12 +1982,8 @@ def schedule_payment_notice_task(context_or_application, ref_id: str):
     existing = _payment_notice_tasks.get(ref_id)
     if existing and not existing.done():
         return
-    create_task = getattr(context_or_application, "create_task", None)
     coro = _payment_notice_worker(context_or_application, ref_id)
-    if callable(create_task):
-        _payment_notice_tasks[ref_id] = create_task(coro)
-    else:
-        _payment_notice_tasks[ref_id] = asyncio.create_task(coro)
+    _payment_notice_tasks[ref_id] = _schedule_payment_message(context_or_application, coro)
 
 
 async def _payment_notice_worker(context_or_application, ref_id: str):
@@ -2172,7 +2199,7 @@ async def start_pending_stock_recovery_watcher(application):
     global _pending_stock_recovery_task
     if _pending_stock_recovery_task and not _pending_stock_recovery_task.done():
         return
-    _pending_stock_recovery_task = application.create_task(_pending_stock_recovery_watcher(application))
+    _pending_stock_recovery_task = _start_payment_worker(application, _pending_stock_recovery_watcher(application))
     logger.info("✅ Pending-stock recovery watcher started.")
 
 
@@ -2197,7 +2224,7 @@ async def start_stale_unpaid_expiry_watcher(application):
     global _stale_unpaid_expiry_task
     if _stale_unpaid_expiry_task and not _stale_unpaid_expiry_task.done():
         return
-    _stale_unpaid_expiry_task = application.create_task(_stale_unpaid_expiry_watcher(application))
+    _stale_unpaid_expiry_task = _start_payment_worker(application, _stale_unpaid_expiry_watcher(application))
     logger.info("✅ Stale unpaid order/payment expiry watcher started.")
 
 async def _stale_unpaid_expiry_watcher(application):
@@ -2228,7 +2255,7 @@ async def start_usdt_global_watcher(application):
     if _usdt_global_watcher_task and not _usdt_global_watcher_task.done():
         return
 
-    _usdt_global_watcher_task = application.create_task(_usdt_global_watcher(application))
+    _usdt_global_watcher_task = _start_payment_worker(application, _usdt_global_watcher(application))
     logger.info("✅ Global BEP20 auto-verification watcher started.")
 
 
@@ -2334,7 +2361,8 @@ async def resume_pending_usdt_payments(application):
             continue
         if ref_id in _usdt_tasks and not _usdt_tasks[ref_id].done():
             continue
-        _usdt_tasks[ref_id] = application.create_task(
+        _usdt_tasks[ref_id] = _start_payment_worker(
+            application,
             _poll_usdt(application, int(user_id), ref_id, float(unique_usdt), await _get_usdt_wallet_for_pending(pending), network=_usdt_network_for_pending(pending))
         )
         started += 1
@@ -2347,13 +2375,17 @@ async def resume_pending_usdt_payments(application):
             continue
 
         if pending.get("pay_type") == "wallet":
-            application.create_task(complete_wallet_load(application.bot, int(user_id), pending))
+            _start_payment_worker(
+                application, complete_wallet_load(application.bot, int(user_id), pending), finish_on_shutdown=True
+            )
             recovered += 1
             continue
 
         order = await db.get_order(ref_id)
         if order and order.get("status") not in {"delivered", "pending_stock", "expired"}:
-            application.create_task(complete_order(application.bot, int(user_id), ref_id))
+            _start_payment_worker(
+                application, complete_order(application.bot, int(user_id), ref_id), finish_on_shutdown=True
+            )
             recovered += 1
 
     if started or expired or recovered:
@@ -2370,7 +2402,7 @@ async def start_binance_global_watcher(application):
     if _binance_global_watcher_task and not _binance_global_watcher_task.done():
         return
 
-    _binance_global_watcher_task = application.create_task(_binance_global_watcher(application))
+    _binance_global_watcher_task = _start_payment_worker(application, _binance_global_watcher(application))
     logger.info("✅ Global Binance Pay auto-verification watcher started.")
 
 

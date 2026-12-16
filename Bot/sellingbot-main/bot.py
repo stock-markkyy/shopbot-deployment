@@ -74,7 +74,7 @@ from handlers.payment import (
     resume_pending_usdt_payments, resume_pending_payment_notices, start_usdt_global_watcher,
     resume_pending_binance_payments, start_binance_global_watcher,
     recover_stuck_wallet_orders, recover_pending_stock_orders,
-    start_pending_stock_recovery_watcher, start_stale_unpaid_expiry_watcher,
+    start_pending_stock_recovery_watcher, start_stale_unpaid_expiry_watcher, stop_payment_workers,
 )
 from handlers.wallet import (
     cmd_wallet, cmd_load_wallet, cmd_wallet_history,
@@ -803,6 +803,12 @@ async def log_runtime_error(update: object, context: ContextTypes.DEFAULT_TYPE) 
 
 
 class CoordinatedApplication(Application):
+    async def shutdown(self):
+        # post_stop is skipped when polling fails to start after post_init.
+        if not self.running:
+            await stop_payment_workers(self)
+        await super().shutdown()
+
     async def process_update(self, update):
         started_at = time.monotonic()
         loading_finished = start_loading_indicator(self, update)
