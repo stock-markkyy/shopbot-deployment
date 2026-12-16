@@ -30,7 +30,8 @@
         {% if current_admin_role == 'owner' and stock_upload_rejection_count %}<span class="nav-badge stock-rejection-badge stock-rejection-alert" title="{{ stock_upload_rejection_count }} rejected stock-manager upload log(s)">R{{ stock_upload_rejection_count }}</span>{% endif %}
       </a>
       {% endif %}
-      {% if can_access('website_settings') %}<a href="{{ url_for('website_settings') }}" {% if request.endpoint in ['website_settings', 'website_product_form'] %}aria-current="page"{% endif %}>Website Storefront</a>{% endif %}
+      {% if can_access('website_settings') %}<a href="{{ url_for('website_settings') }}" {% if request.endpoint in ['website_settings', 'website_product_form'] and request.args.get('view') != 'seo' %}aria-current="page"{% endif %}>Website Storefront</a>
+      <a href="{{ url_for('website_settings', view='seo') }}" {% if request.endpoint == 'website_settings' and request.args.get('view') == 'seo' %}aria-current="page"{% endif %}>SEO centre</a>{% endif %}
       {% if can_access('product_requests') %}<a href="{{ url_for('product_requests') }}">Product Requests</a>{% endif %}
       {% if current_admin_role == 'owner' %}<a href="{{ url_for('supplier_apis') }}">Vendor APIs</a>{% endif %}
       {% if can_access('users') %}<a href="{{ url_for('users') }}">Users</a>{% endif %}

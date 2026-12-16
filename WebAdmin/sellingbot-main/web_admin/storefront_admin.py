@@ -1,6 +1,7 @@
 """Owner controls for website listings, homepage presentation, and support contacts."""
 
 import re
+from collections import Counter
 from urllib.parse import quote
 from hashlib import sha256
 import unicodedata
@@ -53,15 +54,77 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                                brands=BRANDS, fields=saved, reason=unpublished_reason(product, listing),
                                preview_url=f"{storefront_url}/product/{quote(product_id, safe='')}" if published else ""), status
 
+    def search_centre(products, metadata, q, page):
+        rows = []
+        for product in products:
+            listing = metadata.get(product["_id"], {})
+            name = str(product.get("name") or "")
+            group = listing.get("website_category") or automatic_category(product)
+            title = listing.get("seo_title") or name
+            details = listing.get("plan_details") or ""
+            summary = (listing.get("seo_description") or product.get("description_en")
+                       or product.get("description") or details)
+            summary = " ".join(str(summary).split())
+            if len(summary) > 160:
+                summary = re.sub(r"\s+\S*$", "", summary[:156]) + "…"
+            reason = unpublished_reason(product, listing)
+            published = not reason
+            if published and listing.get("seo_hidden"):
+                reason = "Excluded from search"
+            rows.append(dict(name=name, group=group, title=title, summary=summary,
+                             brand=listing.get("seo_brand") or BRANDS.get(listing.get("card_brand"), ""),
+                             id=shop.public_api_product_id(product), reason=reason,
+                             published=published,
+                             automatic=not listing.get("seo_title"), details=bool(details),
+                             missing_alt=listing.get("image_version") and not listing.get("use_art")
+                                         and not listing.get("image_alt")))
+        eligible = [r for r in rows if not r["reason"]]
+        titles = Counter(r["title"].casefold() for r in eligible)
+        descriptions = Counter(r["summary"].casefold() for r in eligible if r["summary"])
+        labels = {"all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
+                  "summary": "Generic description", "details": "Missing plan details",
+                  "alt": "Missing image text", "ready": "Checks passed", "excluded": "Excluded"}
+        counts = Counter()
+        for row in rows:
+            issues = {}
+            if not row["reason"]:
+                if titles[row["title"].casefold()] > 1:
+                    issues["duplicate"] = "Repeated title"
+                if descriptions[row["summary"].casefold()] > 1:
+                    issues["duplicate"] = "Repeated title and description" if "duplicate" in issues else "Repeated description"
+                if not row["summary"]:
+                    issues["summary"] = labels["summary"]
+                if not row["details"]:
+                    issues["details"] = labels["details"]
+                if row["missing_alt"]:
+                    issues["alt"] = labels["alt"]
+            row["issues"] = issues
+            row["state"] = "excluded" if row["reason"] else ("review" if issues else "ready")
+            counts.update(["all", row["state"], *issues])
+        check = request.args.get("check", "all")
+        if check not in labels:
+            check = "all"
+        matches = [r for r in rows if check in ("all", r["state"]) or check in r["issues"]]
+        matches = [r for r in matches if q.casefold() in " ".join(
+            r[k] for k in ("name", "title", "group", "brand")).casefold()]
+        selected, pages = shop.paginate(matches, page, shop.PAGE_SIZE)
+        return render_template("website_seo.html", rows=selected, q=q, check=check, labels=labels,
+                               counts=counts, page=min(page, pages), pages=pages, total=len(matches),
+                               public_url=public_storefront_url().rstrip("/"))
+
     @app.get("/website")
     @login_required
     @owner_required
     def website_settings():
         q = request.args.get("q", "").strip()[:100]
         page = shop.int_arg("page", 1, minimum=1)
-        products = list(db.products.find({}, PRODUCT_FIELDS))
+        audit = request.args.get("view") == "seo"
+        projection = {**PRODUCT_FIELDS, "description": 1, "description_en": 1} if audit else PRODUCT_FIELDS
+        products = list(db.products.find({}, projection))
         products.sort(key=lambda row: str(row.get("name", "")).casefold())
         metadata = listings_by_product(db, products)
+        if audit:
+            return search_centre(products, metadata, q, page)
         rows = []
         for product in products:
             listing = metadata.get(product["_id"], {})
