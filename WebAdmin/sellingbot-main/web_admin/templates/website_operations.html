@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Sales & operations{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static',filename='website-admin.css') }}?v=7"><link rel="stylesheet" href="{{ url_for('static',filename='website-seo.css') }}?v=1">{% endblock %}
+{% block content %}
+{% macro form(key) %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="operation" value="{{ key }}">{% endmacro %}
+{% macro table(title,rows) %}
+<section class="panel"><h2>{{ title }}</h2>
+{% for name,value in rows %}<p class="website-list-heading"><span>{{ name }}</span><strong>{{ value }}</strong></p>{% else %}<p>No records for this period.</p>{% endfor %}
+</section>{% endmacro %}
+<header class="page-header"><div><a href="{{ url_for('website_settings') }}">← Website Storefront</a><h1>Sales &amp; operations</h1>
+<p>Website orders placed in the last {{ days }} calendar days, including today (UTC). Sales exclude revoked deliveries. Repeat buyers have multiple deliveries in this period.</p></div></header>
+<nav class="seo-actions">{% for n in [1,7,30,90] %}<a class="website-action" href="{{ url_for('website_settings',view='operations',days=n) }}">{{ 'Today' if n==1 else n|string+' days' }}</a>{% endfor %}
+<a href="#naira">Naira</a><a href="#country">Countries</a><a href="#case">Replacement requests</a></nav>
+<div class="seo-stats">{% for label,value in metrics %}<div class="panel">{{ label }}<strong>{{ value }}</strong></div>{% endfor %}</div>
+<div class="website-settings-grid">
+<div class="website-settings-side">
+<section class="panel"><h2>Best sellers</h2>{% for name,qty in volume.most_common(20) %}<p>{{ name }} · {{ qty }} units · {{ "%.2f"|format(totals[name]) }} USDT</p>{% else %}<p>No delivered sales yet.</p>{% endfor %}</section>
+{{ table('Order status',statuses) }}{{ table('Daily sales · USDT',daily) }}
+{{ table('Searches in the store',searches) }}{{ table('Searches without matches',misses) }}
+</div>
+<div class="website-settings-side">
+<section class="panel" id="naira"><h2>Naira estimates</h2><p>Only customers who confirmed Nigeria see estimates. All payments remain in USDT.</p>
+<form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">{{ form('naira') }}
+<label>NGN per USDT<input name="rate" type="number" min="0" step="0.0001" max="10000000" value="{{ config_ng.rate|default('') }}"></label>
+<label class="website-check"><input type="checkbox" name="enabled" value="1" {% if config_ng.enabled %}checked{% endif %}> Show estimates</label>
+<button>Save rate</button></form></section>
+<section class="panel" id="country"><h2>Customer countries</h2>
+<form class="stacked-form" method="get" action="{{ url_for('website_settings') }}"><input type="hidden" name="view" value="operations">
+<label>Find account by email<input type="email" value="{{ q }}" name="customer"></label><button>Find account</button></form>
+<a href="{{ url_for('website_settings',view='operations',_anchor='country') }}">Pending changes</a>
+{% for customer in customers %}<p>{{ customer._id }} · {{ countries.get(customer.country,'Unconfirmed') }}</p>
+{% if customer.country_request %}<form class="seo-actions" method="post" action="{{ url_for('website_settings_save') }}">{{ form('country') }}
+<input type="hidden" name="customer" value="{{ customer._id }}"><input type="hidden" name="requested" value="{{ customer.country_request }}">
+Change to {{ countries[customer.country_request] }} <button name="decision" value="approve">Approve</button><button name="decision" value="decline">Decline</button></form>{% endif %}
+{% else %}<p>No matching accounts or requests.</p>{% endfor %}</section>
+{{ table('Plan groups',families) }}
+<section class="panel"><h2>Requested email alerts</h2><strong>{{ waiting }} waiting</strong></section>
+</div></div>
+<section class="panel" id="case"><h2>Website replacement requests</h2>
+<p>Updates appear on the receipt. Use the existing replacement process to deliver stock. Only mark a replacement sent after fulfilment.</p>
+{% for case in cases %}<details><summary>{{ case.name }} · {{ case._id }} · {{ case.state }}</summary>
+<p>{{ case.email }} · {{ case.created }}</p><p>{{ case.issue }}</p>
+<form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">{{ form('case') }}
+<input type="hidden" name="order" value="{{ case._id }}">
+<label>Status<select name="state">{% for state in states %}<option {% if state==case.state %}selected{% endif %}>{{ state }}</option>{% endfor %}</select></label>
+<label>Customer update<textarea name="reply" maxlength="800">{{ case.reply|default('') }}</textarea></label><button>Save update</button></form></details>
+{% else %}<p>No requests yet.</p>{% endfor %}
+{% if page>1 %}<a href="{{ url_for('website_settings',view='operations',page=page-1,_anchor='case') }}">Previous</a>{% endif %}
+{% if more %}<a href="{{ url_for('website_settings',view='operations',page=page+1,_anchor='case') }}">Next</a>{% endif %}
+</section>{% endblock %}

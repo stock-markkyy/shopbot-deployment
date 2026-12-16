@@ -6,6 +6,7 @@ from urllib.parse import quote
 from hashlib import sha256
 import unicodedata
 
+from web_admin import website_operations
 from web_admin.storefront_content import content_page, save_content
 from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -121,6 +122,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @login_required
     @owner_required
     def website_settings():
+        if request.args.get("view")=="operations":
+            return website_operations.dashboard(db,shop)
         if request.args.get("view") == "content":
             return content_page(db, shop)
         q = request.args.get("q", "").strip()[:100]
@@ -160,6 +163,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @owner_required
     @csrf_required
     def website_settings_save():
+        if "operation" in request.form:
+            return website_operations.update(db,shop,log_admin_action)
         if "content_action" in request.form:
             return save_content(db, shop, log_admin_action)
         values = {}
@@ -220,6 +225,11 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         uploaded = request.files.get("image")
         remove = request.form.get("remove_image") == "1"
         try:
+            for key,limit in (("family",80),("variant",60),("warranty",500)):
+                if key in request.form:
+                    fields[key] = " ".join(request.form[key].split())
+                    if len(fields[key])>limit:
+                        raise ListingError("Plan information exceeds the character limit.")
             if "seo_title" in request.form:
                 fields["seo_hidden"] = request.form.get("seo_hidden") == "1"
                 for key, limit in (("seo_title", 100), ("seo_description", 160), ("seo_brand", 48),
