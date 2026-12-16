@@ -6,6 +6,7 @@ import json
 from urllib.parse import unquote
 import re
 import time
+import secrets
 
 from web_admin.api_security import rate_limit
 from flask import jsonify, abort, flash, g, redirect, request, session, url_for
@@ -73,6 +74,19 @@ def register(app, shop, render, listed, csrf, guest, owns):
     def country():
         csrf()
         email = member()
+        account = g.account
+        pending = account.get("country_request")
+        query = {"_id":email,"auth_version":account.get("auth_version")}
+        if request.form.get("action") == "cancel":
+            if pending and request.form.get("requested") == pending and (request.form.get("request_id") or None) == account.get("country_request_id"):
+                result = db.storefront_accounts.update_one(
+                    dict(query,country_request=pending,country_request_id=account.get("country_request_id")),
+                    {"$unset":{"country_request":"","country_request_id":"","country_requested_at":""},
+                     "$push":{"country_history":{"requested":pending,"previous":account.get("country"),"status":"cancelled","at":shop.utcnow()}}})
+                flash("Request cancelled." if result.modified_count else "Request changed. Refresh and try again.")
+            else:
+                flash("No matching pending request.")
+            return redirect("/profile")
         value = request.form.get("country","")
         if value not in COUNTRIES:
             abort(400)
@@ -80,8 +94,10 @@ def register(app, shop, render, listed, csrf, guest, owns):
             db.storefront_accounts.update_one({"_id":email,"country":{"$in":[None,""]}},{"$set":{"country":value}})
             flash("Country saved.")
         elif value != g.account["country"]:
-            db.storefront_accounts.update_one({"_id":email},{"$set":{"country_request":value}})
-            flash("Country change requested. Support will review it.")
+            result = db.storefront_accounts.update_one(
+                dict(query,country=account["country"],country_request={"$exists":False}),
+                {"$set":{"country_request":value,"country_request_id":secrets.token_urlsafe(18),"country_requested_at":shop.utcnow()}})
+            flash("Country change requested. Support will review it." if result.modified_count else "A request is already pending or your country changed. Refresh and try again.")
         return redirect("/profile")
 
     @app.get("/browse-data")

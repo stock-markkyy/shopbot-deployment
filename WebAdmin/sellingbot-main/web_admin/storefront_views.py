@@ -117,6 +117,8 @@ def page_response(view, context, data, *, category_kind, display_date):
                           "linked": bool(account.get("telegram_user_id")),
                           "email_wallet": bool(account.get("web_wallet_id")),
                           "activating": bool(account.get("web_wallet_pending"))} if account else None)
+    if account and view == "profile":
+        common["account"].update(country_request=account.get("country_request"),country_request_id=account.get("country_request_id"))
     common["wallet"] = {"wallet_usdt": wallet.get("wallet_usdt") or 0} if wallet else None
     common["endpoint"] = request.endpoint
     common["messages"] = [str(message) for message in get_flashed_messages()]

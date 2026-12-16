@@ -117,8 +117,13 @@ export function Profile({ countries,suggested,context }) {
       </Form>
       </section>
     <section className="card plan-tools"><h2>Country preferences</h2>
-      <Form className="fields" action="/country" csrf={csrf_token}><Country countries={countries} value={context.country} suggested={suggested} />
-      <button className="button secondary">{context.country?'Request country change':'Confirm country'}</button></Form>
+      {account.country_request ? <Form className="fields" action="/country" csrf={csrf_token}>
+        <p>Pending change to {countries[account.country_request] || account.country_request}</p>
+        <input type="hidden" name="requested" value={account.country_request} />
+        <input type="hidden" name="request_id" value={account.country_request_id || ''} />
+        <button name="action" value="cancel" className="button secondary">Cancel request</button>
+      </Form> : <Form className="fields" action="/country" csrf={csrf_token}><Country countries={countries} value={context.country} suggested={suggested} />
+      <button className="button secondary">{context.country?'Request country change':'Confirm country'}</button></Form>}
       {context.country && <small>Changes require support approval.</small>}</section>
     <section className="card profile-security"><Glyph kind="privacy" /><h2>Sign-in &amp; security</h2>
       <p>Use your account email to set a new password.</p><div className="button-row"><Action href="/password/reset">Set or change password</Action>
