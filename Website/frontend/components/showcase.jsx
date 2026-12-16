@@ -52,7 +52,9 @@ export function ProductMark({ product, uid }) {
 export function Tile({ product }) {
   const { brand, scene } = identity(product);
   const { name, group, term, available, image_url, id } = product;
-  return <article className={'product-card tile' + (image_url ? ' has-listing-image' : '')}
+  const title = product.choices > 1 ? product.family + ' · ' + product.choices + ' plans' : name;
+  return <a className={'product-card tile' + (image_url ? ' has-listing-image' : '')}
+    href={product.public_path || path('/product', id)} aria-label={'View ' + title}
     ref={cardTint(product)} data-brand={brand} data-product-tile data-group={group}
     data-search={[name, group, term, product.family, product.variant].join(' ').toLowerCase()}>
     <div className="cover">
@@ -66,13 +68,13 @@ export function Tile({ product }) {
       <div className="row meta"><span>{group}</span>
         <div className="meta-pills">{term && <i>{term}</i>}{!available && <i className="meta-soldout">Sold out</i>}</div>
       </div>
-      <h3>{product.choices>1 ? product.family+' · '+product.choices+' plans' : name}</h3>
+      <h3>{title}</h3>
       <div className="row price">
         <b>{money(product.price)} <small>USDT</small>{product.ngn && <small className="estimate">≈ ₦{Math.round(product.ngn*product.price).toLocaleString('en-US')}</small>}</b>
-        <a className="go product-open" href={product.public_path || path('/product', id)} aria-label={'View ' + name}><Diagonal /></a>
+        <span className="go product-open" aria-hidden="true"><Diagonal /></span>
       </div>
     </div>
-  </article>;
+  </a>;
 }
 
 export function Diagonal() {

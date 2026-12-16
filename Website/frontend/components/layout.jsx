@@ -45,7 +45,7 @@ function Header({ context, guest }) {
     <div className="wrap header-inner">
       <Brand name={context.shop_name} />
       <nav className="site-nav" aria-label="Main navigation">
-        <a href="/catalogue" aria-current={['index', 'catalogue', 'product_detail', 'checkout'].includes(endpoint) ? 'page' : undefined}>Shop</a>
+        <a href="/catalogue" aria-current={endpoint === 'catalogue' ? 'page' : undefined}>Shop</a>
         {guest ? <a href="/guest/orders" aria-current="page">Find order</a> : <>
           <a href="/wallet" aria-current={['wallet', 'deposit', 'deposit_detail'].includes(endpoint) ? 'page' : undefined}>Wallet</a>
           <a href="/orders" aria-current={['orders', 'order_detail'].includes(endpoint) ? 'page' : undefined}>Orders</a>
@@ -127,7 +127,7 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
       <link rel="preload" href="/assets/shop-sans.woff" as="font" type="font/woff" crossOrigin="anonymous" />
-      <link rel="stylesheet" href="/assets/shop.css?v=34" />
+      <link rel="stylesheet" href="/assets/shop.css?v=35" />
       <link rel="stylesheet" href="/assets/shopping.css?v=1" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>

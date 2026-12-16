@@ -233,7 +233,7 @@ code,.reference{font-family:ui-monospace,Consolas,monospace;font-size:.85em;over
 .go{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 22%,white);color:var(--tone);transition:.3s;flex:none}
 :root[data-theme="dark"] .go{background:color-mix(in srgb,var(--c) 12%,transparent);color:var(--c)}
 .go svg{width:20px;height:20px}
-.go::after{content:"";position:absolute;inset:0;border-radius:24px}
+a.go::after{content:"";position:absolute;inset:0;border-radius:24px}
 .tile:hover .go,.tile:focus-visible .go{background:var(--c);color:#090b0c;transform:rotate(45deg)}
 .more{border:1px dashed #91bbaa;border-radius:24px;display:grid;place-content:center;justify-items:center;gap:18px;font-size:1.35rem;font-weight:700;letter-spacing:-.04em;min-height:220px;color:var(--ink);background:radial-gradient(ellipse at bottom,#dcf7eb,white);transition:border-color .25s,transform .25s}
 .more svg{stroke:#04774f}
