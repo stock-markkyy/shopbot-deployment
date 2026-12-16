@@ -1,3 +1,4 @@
+import { Library } from './shopping';
 import { Collection, Guides } from './discover';
 import { Dashboard, Profile, Wallet } from './account';
 import { GuestAccess, Login, SetPassword, loginTitle } from './auth';
@@ -9,6 +10,7 @@ function screen(Component, title, soft = false) {
 }
 
 export const pages = {
+  library: screen(Library, data => data.compare?'Compare plans':'Saved & recent'),
   collection: screen(Collection, data => data.collection),
   guides: screen(Guides, 'Buying guides'),
   index: screen(Home, 'Digital subscriptions and products'),

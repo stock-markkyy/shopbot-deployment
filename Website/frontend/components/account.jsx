@@ -1,3 +1,4 @@
+import { Country } from './shopping';
 import { Action, Arrow, DepositRows, Empty, Form, Glyph, Heading, OrderRows, Submit, Values, money, path } from './ui';
 
 function ConnectWallet({ context, ready, overview = false, checkout }) {
@@ -102,7 +103,7 @@ export function Wallet({ context, ready, activity, transactions, now_ts, checkou
   </div>;
 }
 
-export function Profile({ context }) {
+export function Profile({ countries,suggested,context }) {
   const { account, wallet, csrf_token } = context;
   return <div className="wrap page profile-page member-profile">
     <Heading title="Profile" />
@@ -115,6 +116,10 @@ export function Profile({ context }) {
         <button className="button primary" type="submit">Save display name</button>
       </Form>
       </section>
+    <section className="card plan-tools"><h2>Country preferences</h2>
+      <Form className="fields" action="/country" csrf={csrf_token}><Country countries={countries} value={context.country} suggested={suggested} />
+      <button className="button secondary">{context.country?'Request country change':'Confirm country'}</button></Form>
+      {context.country && <small>Changes require support approval.</small>}</section>
     <section className="card profile-security"><Glyph kind="privacy" /><h2>Sign-in &amp; security</h2>
       <p>Use your account email to set a new password.</p><div className="button-row"><Action href="/password/reset">Set or change password</Action>
         {!wallet && <a className="text-link" href="/wallet">Wallet settings <Arrow /></a>}</div>

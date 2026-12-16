@@ -1,3 +1,4 @@
+import { Estimate,PlanTools,Suggestions } from './shopping';
 import { Deck, Diagonal, Tile, ProductMark, cardTint, identity } from './showcase';
 import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Stock, Submit, Values, money, path, query } from './ui';
 
@@ -10,6 +11,7 @@ function Search({ home = false, value }) {
     <span className="search-mark" aria-hidden="true" />
     <label className="sr-only" htmlFor={id}>Search products</label>
     <input id={id} data-home-search={home || undefined} type="search" maxLength={100} name="q" placeholder="Search products" defaultValue={value} />
+    <Suggestions id={id} />
     <button type="submit" className="button primary">Search</button>
   </>;
 }
@@ -131,7 +133,7 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
   </div>;
 }
 
-export function Product({ product, related, maintenance, context, faq=[], reviews=[] }) {
+export function Product({ product, saved, waiting, variants, related, maintenance, context, faq=[], reviews=[] }) {
   const questions = faq.length ? faq : [
     ...(product.term ? [['How long is this plan?', 'The listed duration is ' + product.term + '. Check the activation instructions for when it starts.']] : []),
     ['Where do I find my purchase?', 'Open Orders after signing in. For guest checkout, use the receipt sent to your checkout email.'],
@@ -150,6 +152,7 @@ export function Product({ product, related, maintenance, context, faq=[], review
         {product.description && <p className="multiline">{product.description}</p>}
         {product.plan_details && <><h3>Plan and activation</h3><p className="multiline">{product.plan_details}</p></>}
         {product.brand_path && <a className="text-link" href={product.brand_path}>Explore {product.brand_name} plans <Arrow /></a>}
+        {product.warranty && <p>Warranty · {product.warranty}</p>}
         <Values entries={[
           product.term && ['Duration', product.term], ['Availability', <Stock available={product.available} />],
           product.available && ['Minimum quantity', product.min], ['Delivery', 'Digital delivery on your order page'],
@@ -157,6 +160,8 @@ export function Product({ product, related, maintenance, context, faq=[], review
       </section>
       <aside className="card sticky-panel">
         <h2>Plan price</h2><p className="large-price"><strong>{money(product.price)}</strong><small>USDT</small></p>
+        <Estimate amount={product.price} rate={product.ngn} />
+        <PlanTools product={product} context={context} saved={saved} waiting={waiting} variants={variants} />
         {maintenance || !product.available ? <p className="notice">{maintenance ? 'Checkout is paused for maintenance.' : 'This plan is currently sold out.'}</p> : <>
           <Form action={path('/cart', product.id)} csrf={context.csrf_token} className="fields cart-add">
             <input type="hidden" name="action" value="add" /><Quantity id="product-quantity" product={product} value={product.min} />
@@ -204,7 +209,7 @@ export function Cart({ cart_items, maintenance, context }) {
           <button className="text-link" name="action" value="remove" type="submit" formNoValidate>Remove</button>
         </Form>
         <div className="cart-item-action">{available ? <>
-          <strong>{money(product.price * quantity)} <small>USDT</small></strong>
+          <strong>{money(product.price * quantity)} <small>USDT</small><Estimate amount={product.price*quantity} rate={product.ngn}/></strong>
           {!maintenance && <Action href={path('/checkout', id)} variant="primary">Checkout</Action>}
         </> : product?.available ? <span className="state attention">Update quantity</span> : <span className="state negative">Unavailable</span>}</div>
       </article>

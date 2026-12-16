@@ -60,7 +60,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (pathname === '/sitemap.xml') delete req.headers.cookie;
-    if (pathname === '/sitemap.xml' || flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
+    if (pathname === '/browse-data' || pathname === '/sitemap.xml' || flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
       proxy(req, res);
       return;
     }

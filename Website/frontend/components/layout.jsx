@@ -50,6 +50,7 @@ function Header({ context, guest }) {
           <a href="/wallet" aria-current={['wallet', 'deposit', 'deposit_detail'].includes(endpoint) ? 'page' : undefined}>Wallet</a>
           <a href="/orders" aria-current={['orders', 'order_detail'].includes(endpoint) ? 'page' : undefined}>Orders</a>
         </>}
+        <a href="/saved">Saved</a>
         <a href="/help" aria-current={endpoint === 'help_center' ? 'page' : undefined}>Help</a>
       </nav>
       <div className="nav-actions">
@@ -85,6 +86,7 @@ function Footer({ context, guest }) {
     <div><Brand name={context.shop_name} /><p>Digital subscriptions and products.</p></div>
     <nav aria-label="Shop links"><h2>Shop</h2><a href="/catalogue">Browse products</a>
       {!guest && <><a href="/wallet">My wallet</a><a href="/orders">Order history</a></>}
+      <a href="/compare">Compare plans</a><a href="/saved">Saved &amp; recent</a>
       <a href="/blog">Buying guides</a><a href="/guest/orders">Find guest order</a>
     </nav>
     <nav aria-label="Support links"><h2>Support</h2><a href="/help">Help centre</a>
@@ -103,6 +105,8 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
     {context.messages?.length > 0 && <div className="wrap notices" role="status">
       {context.messages.map((message, index) => <p className="notice" key={index}>{message}</p>)}
     </div>}
+    {context.account && !context.country && context.endpoint!=='profile' && <div className="wrap notices"><a className="notice" href="/profile">Confirm your country in Profile →</a></div>}
+    {context.ngn && <div className="wrap notices"><p className="notice">Naira prices are estimates. Payment remains in USDT.</p></div>}
     <Screen {...data} context={context} />
   </main>;
   return <>
@@ -119,10 +123,12 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       {seo?.image && <meta property="og:image" content={seo.image} />}
       {seo?.canonical && <meta name="twitter:card" content="summary" />}
       {seo?.json && !seo.hidden && <script nonce={nonce} type="application/ld+json" dangerouslySetInnerHTML={{ __html: seo.json }} />}
+      {context.csrf_token && <meta name="shop-form" content={context.csrf_token} />}
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
       <link rel="preload" href="/assets/shop-sans.woff" as="font" type="font/woff" crossOrigin="anonymous" />
       <link rel="stylesheet" href="/assets/shop.css?v=34" />
+      <link rel="stylesheet" href="/assets/shopping.css?v=1" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>
     <Header context={context} guest={guest} />
@@ -130,8 +136,9 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
     {context.endpoint !== 'help_center' && <Support inFlow={payment} />}
     {context.ga && <Analytics id={context.ga} canonical={!seo?.hidden && seo?.canonical} nonce={nonce}
       purchase={data.purchase} product={context.endpoint==='product_by_slug' ? data.product : null} />}
+    <nav className="shop-dock" aria-label="Mobile shortcuts">{[['/','Home'],['/catalogue','Shop'],['/saved','Saved'],['/compare','Compare'],[context.account?'/dashboard':'/login',context.account?'Account':'Sign in']].map(([href,label])=><a href={href} key={href}>{label}</a>)}</nav>
     <Footer context={context} guest={guest} />
     <p className="sr-only" aria-live="polite" id="shop-feedback" />
-    <Script src="/assets/shop.js?v=9" strategy="afterInteractive" />
+    <Script src="/assets/shop.js?v=10" strategy="afterInteractive" />
   </>;
 }

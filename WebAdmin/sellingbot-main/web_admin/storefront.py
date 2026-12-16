@@ -33,7 +33,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
-from web_admin import storefront_seo as seo
+from web_admin import storefront_seo as seo, shop_features as tools
 from web_admin.storefront_auth import (
     TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
     PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hash_password, new_password, normalize_email, password_matches,
@@ -260,13 +260,15 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
         integrations = shop.get_setting(db, "storefront_integrations", {}) or {}
-        return {"ga": integrations.get("ga",""), "trust": integrations.get("trust",""), "shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
+        return {"country":(g.account or {}).get("country",""), "ngn":tools.rate(db,shop), "ga": integrations.get("ga",""), "trust": integrations.get("trust",""), "shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind,
                 "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH,
                 "cart_count": len(session.get("cart", {}))}
 
     def render_page(template, **data):
+        if request.endpoint in ("signup","profile"):
+            data["countries"] = tools.COUNTRIES
         if next_frontend and request.method == "GET" and request.headers.get("X-Storefront-View") == "next":
             return page_response(template.removesuffix(".html"), common_context(), data,
                                  category_kind=_product_kind, display_date=_display_date)
@@ -322,7 +324,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         url = url_for("product_image", product_id=product_id, version=version) if version else ""
         brand_name = media.get("seo_brand") or listing_settings.BRANDS.get(brand) or next(
             (label for label in listing_settings.BRANDS.values() if re.search(r"\b" + re.escape(label) + r"\b", name, re.I)), "")
-        return {"public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
+        return {"family":media.get("family",""),"variant":media.get("variant",""),"warranty":media.get("warranty",""),
+                "ngn":tools.rate(db,shop), "public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
                 "seo_title": media.get("seo_title", ""), "seo_description": media.get("seo_description", ""),
                 "seo_hidden": bool(media.get("seo_hidden")), "brand_name": brand_name,
                 "plan_details": media.get("plan_details", ""),
@@ -364,7 +367,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         featured = next((item for item in products if item["key"] == pinned), None)
         if not featured:
             featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
-        return render_page("index.html", products=ordered[:6], featured=featured,
+        return render_page("index.html", products=tools.collapse(ordered)[:6], featured=featured,
                                groups=product_groups(products), count=len(products),
                                homepage=homepage,
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
@@ -381,7 +384,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         groups = product_groups(all_products)
         products = [item for item in all_products
                     if (not selected or item["group"] == selected)
-                    and query.casefold() in f"{item['name']} {item['group']}".casefold()
+                    and query.casefold() in tools.search_text(item)
                     and (not in_stock or item["available"])]
         if sort.startswith("price"):
             products.sort(key=lambda product: product["price"], reverse=sort == "price-desc")
@@ -389,7 +392,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             products.sort(key=lambda product: product["name"].casefold())
         else:
             products.sort(key=lambda item: not item["available"])
-        return render_page("catalogue.html", products=products, groups=groups, category_paths={p["group"]: p["category_path"] for p in all_products if not p["seo_hidden"]}, query=query, count=len(all_products),
+        return render_page("catalogue.html", products=tools.collapse(products) if not query else products, groups=groups, category_paths={p["group"]: p["category_path"] for p in all_products if not p["seo_hidden"]}, query=query, count=len(all_products),
                                selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
@@ -449,7 +452,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             product["seo_description"] = product["seo_description"] or product["plan_details"]
         reviews = list(db.website_reviews.find({"product":product_id, "state":"approved"},
                         {"_id":0, "rating":1, "text":1}).sort("created",-1).limit(20))
-        return render_page("product.html", product=product, related=seo.recommendations(products, product),
+        family = tools.families(products).get(product["family"],[])
+        customer = g.account or {}
+        return render_page("product.html", variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden")} for x in family],
+                           saved=product_id in customer.get("wishlist",[]),
+                           waiting=bool(customer and db.website_alerts.find_one({"_id":tools.digest(customer["_id"],"stock",product_id)})),
+                           product=product, related=seo.recommendations(products, product),
                            faq=custom.get("faq", []), reviews=reviews,
                            maintenance=shop.get_setting(db, "maintenance_mode", False))
 
@@ -494,7 +502,15 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         created = order.get("created_at")
         recent = isinstance(created, datetime) and 0 <= time.time()-created.replace(tzinfo=timezone.utc).timestamp() < 86400
         website = order.get("guest_order") or str(order.get("api_client_order_id","")).startswith("web-")
-        return {"can_review": not db.website_reviews.find_one({"_id":order["order_id"]},{"_id":1}),
+        email = order.get("guest_email") or (g.account or {}).get("_id")
+        case = db.website_cases.find_one({"_id":order["order_id"]},{"_id":0,"state":1,"reply":1})
+        alert = db.website_alerts.find_one({"_id":tools.digest(email,"expiry",order["order_id"])},{"date":1})
+        original = listing_settings.lookup_product(db,shop,pid)
+        meta = db.storefront_listings.find_one({"_id":original["_id"]},{"warranty":1,"hidden":1}) if original else {}
+        meta = meta or {}
+        care = dict(case=case, reminder=(alert or {}).get("date"), warranty=meta.get("warranty",""),
+                    reorder=pid if original and not listing_settings.unpublished_reason(original,meta) else None)
+        return {"care":care, "can_review": not db.website_reviews.find_one({"_id":order["order_id"]},{"_id":1}),
                 "purchase": {"transaction_id":token,"items":[{"item_id":pid,"quantity":order["quantity"]}]}
                             if website and recent else None}
 
@@ -647,6 +663,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if mode not in auth_endpoint:
             abort(400)
         endpoint = auth_endpoint[mode]
+        country = request.form.get("country","")
+        if mode=="signup" and country not in tools.COUNTRIES:
+            flash("Please confirm your country.")
+            return redirect(url_for(endpoint))
         email = normalize_email(request.form.get("email", ""))
         name = " ".join(request.form.get("name", "").split())
         if email is None or (mode == "signup" and (not 1 <= len(name) <= 80 or not name.isprintable())):
@@ -669,7 +689,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             app.logger.warning("Could not send storefront account email (%s)", type(error).__name__)
             flash("The email could not be sent. Try again in a moment.")
             return redirect(url_for(endpoint))
-        session["account_challenge"] = {"mode": mode, "name": name}
+        session["account_challenge"] = {"mode": mode, "name": name, "country":country}
         flash("Check your inbox for your six-digit code.")
         return redirect(url_for(endpoint))
 
@@ -711,6 +731,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             profile = {"created_at": now}
             if mode == "signup":
                 profile["name"] = pending["name"]
+                if pending.get("country") in tools.COUNTRIES:
+                    profile["country"] = pending["country"]
                 if record.get("password_hash"):
                     profile["password_hash"] = record["password_hash"]
                     profile["auth_version"] = secrets.token_urlsafe(18)
@@ -1403,6 +1425,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         delivered = order.get("status") == "delivered" and not order.get("delivery_revoked")
         items = (order.get("items") or []) if delivered else []
         return render_page("order_detail.html", order=order, items=items, **receipt(order,order.get("api_product_id")))
+
+    tools.register(app,shop,render_page,listed_products,check_csrf,guest,guest_owns)
 
     @app.errorhandler(403)
     @app.errorhandler(404)

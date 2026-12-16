@@ -30,6 +30,14 @@ export async function getServerSideProps({ req, res, resolvedUrl }) {
       throw new Error('Storefront view response unavailable');
     }
     const { view, context, data } = await upstream.json();
+    if (data.countries && !context.country) {
+      try {
+        const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').pop().trim();
+        const geo = await import('geoip-country');
+        const country = geo.default.lookup(ip)?.country;
+        if (country && data.countries[country]) data.suggested = country;
+      } catch { /* A manual selection is always available. */ }
+    }
     if (!pages[view]) throw new Error('Unknown storefront view');
     res.statusCode = upstream.status;
     const seo = metadata(view, data, context.shop_name, pages[view].title(data),

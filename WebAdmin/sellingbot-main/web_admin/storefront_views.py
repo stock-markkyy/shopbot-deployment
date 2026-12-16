@@ -3,7 +3,7 @@
 from flask import get_flashed_messages, jsonify, request
 from markupsafe import Markup
 
-PRODUCT = (
+PRODUCT = ("ngn","family","variant","choices","warranty",
     "public_path", "category_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
     "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
@@ -16,25 +16,26 @@ METHOD = ("id", "label", "unit", "kind")
 INSTRUCTIONS = ("destination", "network_label", "instructions")
 
 PAGE_FIELDS = {
+    "library": ("compare","options","alerts","cases"),
     "guides": ("article", "guides"),
     "collection": ("collection", "collection_path", "kind", "maintenance"),
     "index": ("count", "maintenance"),
     "catalogue": ("query", "count", "selected", "in_stock", "sort", "filtered", "maintenance"),
-    "product": ("maintenance","faq","reviews"),
+    "product": ("maintenance","faq","reviews","variants","saved","waiting"),
     "cart": ("maintenance",),
     "help": ("telegram_url", "email_url"),
-    "login": ("signup", "reset", "code_signin", "ready", "password_ready", "has_challenge", "checkout_product"),
+    "login": ("countries","signup", "reset", "code_signin", "ready", "password_ready", "has_challenge", "checkout_product"),
     "set_password": (),
     "dashboard": ("now_ts", "ready", "checkout_product"),
-    "profile": (),
+    "profile": ("countries",),
     "wallet": ("ready", "now_ts", "checkout_product"),
     "deposit": ("minimum", "form_id"),
     "deposit_detail": ("checkout_product", "seconds_left", "expired"),
     "guest_access": ("ref_id", "has_challenge"),
-    "guest_order": ("seconds_left","can_review","purchase"),
+    "guest_order": ("seconds_left","can_review","purchase","care"),
     "checkout": ("ticket", "guest_ticket", "maintenance", "initial_quantity", "cart_quantity"),
     "orders": ("page", "total_pages", "q", "status", "order_filters"),
-    "order_detail": ("can_review","purchase"),
+    "order_detail": ("can_review","purchase","care"),
     "error": ("code",),
 }
 
@@ -69,7 +70,7 @@ def page_response(view, context, data, *, category_kind, display_date):
     for key in ("product", "featured"):
         if key in data:
             result[key] = product(data[key])
-    for key in ("products", "related"):
+    for key in ("products", "related", "recent"):
         if key in data:
             result[key] = [product(row) for row in data[key]]
     if "groups" in data:
@@ -110,7 +111,7 @@ def page_response(view, context, data, *, category_kind, display_date):
     if "items" in data:
         result["items"] = [str(item) for item in data["items"]]
 
-    common = select(context, ("ga", "trust", "shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
+    common = select(context, ("country","ngn","ga", "trust", "shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
     account, wallet = context["account"], context["wallet"]
     common["account"] = ({"email": account["_id"], "name": account.get("name") or "",
                           "linked": bool(account.get("telegram_user_id")),

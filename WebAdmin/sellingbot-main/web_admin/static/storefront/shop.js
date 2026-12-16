@@ -52,6 +52,8 @@ for (const checkout of document.querySelectorAll('[data-unit-price]')) {
     const valid = quantity.checkValidity();
     const short = valid && sum - balance > 0.00000001;
     total.textContent = valid ? format.format(sum) : '—';
+    const estimate = checkout.querySelector('[data-rate]');
+    if (estimate) estimate.textContent = valid ? '≈ ₦'+Math.round(sum*Number(estimate.dataset.rate)).toLocaleString('en-US') : '';
     submit.disabled = !valid || short;
     if (warning) warning.hidden = !short;
   }
@@ -155,6 +157,7 @@ if (catalogue) {
       const next = parsed.querySelector('[data-results]');
       if (!next) throw new Error('Catalogue results unavailable');
       if (request.signal.aborted) return;
+      if (observer) results.querySelectorAll('[data-scene]').forEach(host => observer.unobserve(host));
       results.replaceWith(next);
       renderCoverScenes(next);
       bindTileTilt(next);
@@ -305,13 +308,25 @@ const sceneBuilders = [
   () => repeatArt(26, (j) => `<path d="M-20 ${56 + j * 5} C160 ${-160 + j * 11} 360 ${320 + j * 8} 550 ${50 + j * 5}" fill="none" stroke="currentColor" stroke-width="2"/>`),
 ];
 
+const stars = repeatArt(75, (j) => `<circle cx="${(j * 143) % 529}" cy="${(j * j * 17) % 247}" r="${(j % 4) * 0.45}" fill="white" opacity=".55"/>`);
+const scenes = new Map();
+function drawScene(host) {
+  if (host.dataset.rendered) return;
+  const idx = Math.abs(Number(host.dataset.scene) || 0) % sceneBuilders.length;
+  if (!scenes.has(idx)) scenes.set(idx, `<svg class="scene" aria-hidden="true" viewBox="0 0 530 250" fill="currentColor"><g opacity=".55">${sceneBuilders[idx]()}</g>${stars}</svg>`);
+  host.innerHTML = scenes.get(idx);
+  host.dataset.rendered = '1';
+}
+const observer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const entry of entries) if (entry.isIntersecting) {
+    drawScene(entry.target);
+    observer.unobserve(entry.target);
+  }
+}, { rootMargin: '300px' }) : null;
 function renderCoverScenes(scope = document) {
-  const stars = repeatArt(75, (j) => `<circle cx="${(j * 143) % 529}" cy="${(j * j * 17) % 247}" r="${(j % 4) * 0.45}" fill="white" opacity=".55"/>`);
   for (const host of scope.querySelectorAll('[data-scene]')) {
-    if (host.dataset.rendered) continue;
-    const idx = Math.abs(Number(host.dataset.scene) || 0) % sceneBuilders.length;
-    host.innerHTML = `<svg class="scene" aria-hidden="true" viewBox="0 0 530 250" fill="currentColor"><g opacity=".55">${sceneBuilders[idx]()}</g>${stars}</svg>`;
-    host.dataset.rendered = '1';
+    if (observer) observer.observe(host);
+    else drawScene(host);
   }
 }
 
@@ -348,7 +363,7 @@ if (heroStage) {
     href: el.dataset.href,
     title: el.dataset.title,
     group: el.dataset.group,
-    price: el.dataset.price,
+    price: el.dataset.price, estimate: el.dataset.estimate,
     term: el.dataset.term,
     tone: el.dataset.tone || '#00784d',
     accent: el.dataset.accent || '#60fba4',
@@ -381,7 +396,7 @@ if (heroStage) {
       }
       pass.querySelector('[data-pass-title]').replaceChildren(...(mark ? [mark, label] : [label]));
       pass.querySelector('[data-pass-group]').textContent = slide.group;
-      pass.querySelector('[data-pass-term]').textContent = slide.term;
+      pass.querySelector('[data-pass-term]').textContent = [slide.term, slide.estimate].filter(Boolean).join(' · ');
       const currency = document.createElement('i');
       currency.textContent = 'USDT';
       pass.querySelector('[data-pass-price]').replaceChildren(slide.price + ' ', currency);

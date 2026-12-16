@@ -1,0 +1,27 @@
+.plan-tools,.plan-tools .fields{display:grid;gap:16px;min-width:0;overflow-wrap:anywhere}
+.plan-tools{margin:18px 0}
+.plan-tools.page{margin-inline:auto;gap:24px}
+.plan-tools :is(input,textarea,select),select#country{display:block;width:100%;min-width:0;max-width:100%;font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--edge);border-radius:14px;padding:12px;margin-block:6px}
+.variant-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;border:1px solid var(--edge);font-size:.92rem;transition:background .18s ease}
+.variant-row b{text-align:right}
+.variant-row small,.estimate,.quick-results small{display:block;font-size:.78rem;color:var(--muted);margin-top:4px}
+.variant-row:hover,.variant-row[aria-current],.quick-results a:hover,.quick-results a:focus-visible{background:var(--blue-soft);border-color:var(--primary)}
+.compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}
+.compare-grid>*{min-width:0}
+.compare-grid .card{align-content:start}
+.compare-grid h2{font-size:1.15rem}
+.home-search:has(.quick-results){position:relative;overflow:visible;z-index:25}
+.shop-head:has(.quick-results),.shop-controls:has(.quick-results){position:relative;z-index:24;overflow:visible}
+.quick-results{position:absolute;inset:calc(100% + 8px) 0 auto;padding:6px;background:var(--surface);border:1px solid var(--edge);box-shadow:0 14px 36px #0002;border-radius:18px;max-height:45vh;overflow:auto;text-align:left}
+.quick-results a{display:flex;gap:12px;align-items:center;padding:10px;border-radius:12px;color:var(--ink);white-space:normal;font-size:.9rem}
+.quick-results b,.quick-results img{display:grid;place-items:center;width:30px;height:30px;flex-shrink:0;object-fit:cover;border-radius:10px;background:var(--soft)}
+.shop-dock{display:none}
+@media(max-width:760px){
+ body:has(.shop-dock){padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+ .shop-dock{display:flex;position:fixed;inset:auto 0 0;z-index:40;background:var(--surface);border-top:1px solid var(--edge);padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -6px 22px #0001}
+ .shop-dock a{flex:1;display:grid;place-items:center;font-size:clamp(.7rem,3vw,.88rem);font-weight:600;min-height:46px;border-radius:13px}
+ .shop-dock a:is(:active,:focus-visible){color:var(--primary);background:var(--blue-soft)}
+ .plan-tools .button-row{flex-wrap:wrap}
+ .product-card .estimate{font-size:.7rem}
+}
+@media(prefers-reduced-motion:reduce){.variant-row{transition:none}}

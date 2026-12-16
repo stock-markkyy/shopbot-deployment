@@ -43,6 +43,13 @@ export function metadata(view, data, name, fallback, filtered) {
         description: shorten(description), url: site + path,
         ...(image && { image: site + image }),
         ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }) };
+      const variants = (data.variants || []).filter(v => !v.seo_hidden);
+      if (variants.length > 1) {
+        entity.isVariantOf = {
+          '@type':'ProductGroup', name:p.family, productGroupID:p.family,
+          hasVariant:variants.map(v => ({ '@type':'Product', name:v.name, sku:v.id, url:site+v.public_path }))
+        };
+      }
       break;
     }
     case 'guides': {

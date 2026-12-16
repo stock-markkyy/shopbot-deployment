@@ -10,6 +10,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "geoip-country": "5.0.202612121227",
     "next": "16.5.1",
     "react": "19.2.7",
     "react-dom": "19.2.7"

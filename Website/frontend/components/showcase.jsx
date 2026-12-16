@@ -54,7 +54,7 @@ export function Tile({ product }) {
   const { name, group, term, available, image_url, id } = product;
   return <article className={'product-card tile' + (image_url ? ' has-listing-image' : '')}
     ref={cardTint(product)} data-brand={brand} data-product-tile data-group={group}
-    data-search={[name, group, term].join(' ').toLowerCase()}>
+    data-search={[name, group, term, product.family, product.variant].join(' ').toLowerCase()}>
     <div className="cover">
       {image_url ? <img className="cover-photo" src={image_url} width={product.image_width}
         height={product.image_height} alt="" loading="lazy" decoding="async" /> : <>
@@ -66,9 +66,9 @@ export function Tile({ product }) {
       <div className="row meta"><span>{group}</span>
         <div className="meta-pills">{term && <i>{term}</i>}{!available && <i className="meta-soldout">Sold out</i>}</div>
       </div>
-      <h3>{name}</h3>
+      <h3>{product.choices>1 ? product.family+' · '+product.choices+' plans' : name}</h3>
       <div className="row price">
-        <b>{money(product.price)} <small>USDT</small></b>
+        <b>{money(product.price)} <small>USDT</small>{product.ngn && <small className="estimate">≈ ₦{Math.round(product.ngn*product.price).toLocaleString('en-US')}</small>}</b>
         <a className="go product-open" href={product.public_path || path('/product', id)} aria-label={'View ' + name}><Diagonal /></a>
       </div>
     </div>
@@ -106,7 +106,7 @@ export function Deck({ products, featured }) {
       {slides.map((p, i) => {
         const { brand, tone, accent } = identity(p);
         return <div key={p.id} className="deck-slide-data" data-href={p.public_path || path('/product', p.id)} data-title={p.name}
-          data-group={p.group} data-price={money(p.price)} data-term={term(p)} data-tone={p.card_colour || tone} data-accent={accent}>
+          data-group={p.group} data-estimate={p.ngn ? '≈ ₦'+Math.round(p.ngn*p.price).toLocaleString('en-US') : undefined} data-price={money(p.price)} data-term={term(p)} data-tone={p.card_colour || tone} data-accent={accent}>
           <ProductMark product={p} uid={'deck-' + i} />
         </div>;
       })}

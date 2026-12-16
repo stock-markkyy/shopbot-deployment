@@ -41,6 +41,8 @@ def create_app(*, start_worker=True):
         return redirect_storefront_path("", path)
 
     if start_worker:
+        from web_admin.shop_features import worker
+        threading.Thread(target=worker, args=(storefront,shop), daemon=True, name="website-alerts").start()
         threading.Thread(target=retry_guest_orders, args=(storefront,), daemon=True,
                          name="website-order-retries").start()
     return storefront

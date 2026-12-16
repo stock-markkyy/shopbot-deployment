@@ -1,10 +1,11 @@
+import { Estimate,Care } from './shopping';
 import {
   Action, Arrow, Breadcrumbs, DepositState, Empty, Form, Glyph, Heading, OrderRows, OrderState,
   Quantity, Stock, Submit, Values, money, path, query,
 } from './ui';
 
-function Total({ children, amount }) {
-  return <div className="total"><span>{children}</span><strong><output data-order-total>{money(amount)}</output> <small>USDT</small></strong></div>;
+function Total({ children, amount,rate }) {
+  return <div className="total"><span>{children}</span><strong><output data-order-total>{money(amount)}</output> <small>USDT</small><Estimate amount={amount} rate={rate} /></strong></div>;
 }
 
 export function Checkout({ product, ticket, guest_ticket, guest_methods, maintenance, initial_quantity, cart_quantity, context }) {
@@ -44,7 +45,7 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
             <h3>Pay with your wallet</h3>
             <Form action={checkoutPath} className="fields" data-unit-price={product.price} data-balance={wallet.wallet_usdt} csrf={csrf_token}>
               <input type="hidden" name="ticket" value={ticket} /><Quantity id="quantity" product={product} value={initial_quantity} stepper />
-              <Total amount={walletTotal}>Total</Total>
+              <Total rate={context.ngn} amount={walletTotal}>Total</Total>
               <p className="notice" data-funds-warning hidden={!walletShort}>Your wallet balance is below the order total.</p>
               <Submit wide data-order-pay disabled={walletShort}>Pay from wallet</Submit>
             </Form>
@@ -60,7 +61,7 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
               <label htmlFor="guest-method">Payment method</label><select id="guest-method" name="method" required>
                 {guest_methods.map(method => <option key={method.id} value={method.id}>{method.label}</option>)}
               </select>
-              <Total amount={product.guest_price * initial_quantity}>Order total</Total>
+              <Total rate={context.ngn} amount={product.guest_price * initial_quantity}>Order total</Total>
               <Submit wide data-order-pay>Continue to payment</Submit>
             </Form>
           </div>}
@@ -231,7 +232,7 @@ function Review({ action, context }) {
   </section>;
 }
 
-export function GuestOrder({ can_review, row, order, items, seconds_left, context }) {
+export function GuestOrder({ care, can_review, row, order, items, seconds_left, context }) {
   const method = row.web_method;
   const action = path('/guest/orders', row.ref_id);
   return <div className="wrap page">
@@ -248,6 +249,7 @@ export function GuestOrder({ can_review, row, order, items, seconds_left, contex
         <a className="text-link action-link" href="/help">Get order help <Arrow /></a>
       </aside>
     </div>
+    <Care care={care} order={order} context={context} guest />
     {can_review && <Review context={context} action={action} />}
   </div>;
 }
@@ -275,7 +277,7 @@ export function Orders({ orders, q, status, order_filters, page, total_pages }) 
   </div>;
 }
 
-export function OrderDetail({ order, items, context, can_review }) {
+export function OrderDetail({ care, order, items, context, can_review }) {
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Orders', '/orders' ]]} current={`Order ${order.order_id}`} />
     <Heading title={order.product_name}><OrderState status={order.status} revoked={order.delivery_revoked} /></Heading>
@@ -296,6 +298,7 @@ export function OrderDetail({ order, items, context, can_review }) {
           <a className="text-link" href="/help#support-contact">Contact support <Arrow direction="up" /></a></div>
       </aside>
     </div>
+    <Care care={care} order={order} context={context} />
     {can_review && <Review context={context} action={path('/orders', order.order_id)} />}
   </div>;
 }
