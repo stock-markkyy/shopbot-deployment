@@ -67,3 +67,28 @@
   for (const input of [category, tint, mode]) input.addEventListener('input', draw);
   draw();
 })();
+
+(() => {
+  const editor = document.querySelector('[data-search-editor]');
+  if (!editor) return;
+  const form = editor.closest('form');
+  const value = name => form.elements.namedItem(name).value.trim();
+  function refresh() {
+    const title = value('seo_title') || editor.dataset.name;
+    const summary = value('seo_description');
+    const slug = value('seo_slug') || editor.dataset.defaultSlug;
+    editor.querySelector('[data-search-url]').textContent =
+      'stockmarkky.com/products/' + slug + '-' + editor.dataset.key;
+    editor.querySelector('[data-search-title]').textContent = title + ' · Stock Markky';
+    editor.querySelector('[data-search-description]').textContent =
+      summary || 'Automatic description from product details';
+    const hints = [summary.length + '/160 description characters'];
+    if (!form.elements.visible.checked) hints.push('Not published');
+    if (form.elements.seo_hidden.checked) hints.push('Excluded from search');
+    if (!value('plan_details')) hints.push('Check activation instructions');
+    if (!value('image_alt')) hints.push('Check image description');
+    editor.querySelector('[data-search-checks]').textContent = hints.join(' · ');
+  }
+  form.addEventListener('input', refresh);
+  refresh();
+})();
