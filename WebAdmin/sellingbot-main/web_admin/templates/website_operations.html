@@ -31,8 +31,18 @@
 {% for customer in customers %}<p>{{ customer._id }} · {{ countries.get(customer.country,'Unconfirmed') }}</p>
 {% if customer.country_request %}<form class="seo-actions" method="post" action="{{ url_for('website_settings_save') }}">{{ form('country') }}
 <input type="hidden" name="customer" value="{{ customer._id }}"><input type="hidden" name="requested" value="{{ customer.country_request }}">
-Change to {{ countries[customer.country_request] }} <button name="decision" value="approve">Approve</button><button name="decision" value="decline">Decline</button></form>{% endif %}
-{% else %}<p>No matching accounts or requests.</p>{% endfor %}</section>
+<input type="hidden" name="request_id" value="{{ customer.country_request_id or '' }}">
+Change to {{ countries.get(customer.country_request, customer.country_request) }} <button name="decision" value="approve">Approve</button><button name="decision" value="decline">Decline</button></form>{% endif %}
+{% else %}<p>No matching accounts or requests.</p>{% endfor %}
+{% if country_page>1 %}<a href="{{ url_for('website_settings',view='operations',days=days,history_page=history_page,customer=q,country_page=country_page-1,_anchor='country') }}">Previous requests</a>{% endif %}
+{% if country_more %}<a href="{{ url_for('website_settings',view='operations',days=days,history_page=history_page,customer=q,country_page=country_page+1,_anchor='country') }}">Next requests</a>{% endif %}
+</section>
+<section class="panel" id="country-history"><h2>Country request history</h2>
+{% for row in history %}<p>{{ row._id }} · {{ countries.get(row.country_history.previous,'Unconfirmed') }} → {{ countries.get(row.country_history.requested,row.country_history.requested) }} · {{ row.country_history.status }} · {{ row.country_history.at }}</p>
+{% else %}<p>No recorded decisions yet.</p>{% endfor %}
+{% if history_page>1 %}<a href="{{ url_for('website_settings',view='operations',days=days,customer=q,country_page=country_page,history_page=history_page-1,_anchor='country-history') }}">Previous history</a>{% endif %}
+{% if history_more %}<a href="{{ url_for('website_settings',view='operations',days=days,customer=q,country_page=country_page,history_page=history_page+1,_anchor='country-history') }}">Next history</a>{% endif %}
+</section>
 {{ table('Plan groups',families) }}
 <section class="panel"><h2>Requested email alerts</h2><strong>{{ waiting }} waiting</strong></section>
 </div></div>
