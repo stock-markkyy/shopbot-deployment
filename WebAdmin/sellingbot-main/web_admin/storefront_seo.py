@@ -65,11 +65,47 @@ def collections(products):
     return result
 
 
-def sitemap(products):
+def sitemap(products, guides=GUIDES):
     published = [p for p in products if not p['seo_hidden']]
     groups = collections(products)
-    paths = ['/', '/catalogue', '/help', '/blog', *('/blog/' + k for k in GUIDES)]
+    paths = ['/', '/catalogue', '/help', '/blog', *('/blog/' + k for k in guides)]
     paths.extend(path for path, g in groups.items() if any(not p['seo_hidden'] for p in g['products']))
     paths.extend(p['public_path'] for p in published)
     urls = ''.join('<url><loc>' + escape(ORIGIN + path) + '</loc></url>' for path in sorted(set(paths)))
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>'
+
+
+def published_guides(db, article=None, compact=False):
+    result = dict(GUIDES) if article is None else ({article: GUIDES[article]} if article in GUIDES else {})
+    query = {"_id": article} if article is not None else {}
+    fields = ("title","intro") if compact else ("title","intro","sections")
+    for row in db.website_articles.find(query, {"sections":0} if compact else None):
+        name = row["_id"]
+        if row.get("published"):
+            result[name] = {field: row[field] for field in fields}
+        else:
+            result.pop(name, None)
+    return result
+
+
+def buying_copy(product):
+    brand = product["brand_name"].casefold()
+    hints = {
+        "nordvpn": "Check the device limit and supported operating systems before choosing a VPN for several devices.",
+        "spotify": "Check the account region and whether you can keep your existing playlists before choosing a music plan.",
+        "capcut": "For video editing, check the credit allowance, export options and whether projects stay in your own workspace.",
+        "chatgpt": "Check the activation method and whether the plan works with your existing account before ordering.",
+        "lovable": "For app development, compare project limits, credits and workspace ownership before selecting a plan.",
+        "youtube": "Compare the plan tier with the features you use, such as background play, music and offline viewing.",
+        "canva": "Check whether the subscription uses a team workspace and how you can export your designs.",
+    }
+    duration = " for " + product["term"] if product["term"] else ""
+    hint = hints.get(brand, "Check the activation method, device limits and country restrictions before buying.")
+    return f'{product["name"]} is a digital listing in {product["group"]}{duration}. {hint}'
+
+
+def recommendations(products, product):
+    def rank(p):
+        same_brand = bool(product["brand_name"]) and p["brand_name"] == product["brand_name"]
+        return (not same_brand, p["group"] != product["group"], not p["available"], p["name"].casefold())
+    return sorted((p for p in products if p["id"] != product["id"] and not p["seo_hidden"]), key=rank)[:4]

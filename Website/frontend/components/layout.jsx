@@ -1,3 +1,4 @@
+import { Analytics } from './analytics';
 import Head from 'next/head';
 import Script from 'next/script';
 import { Arrow, Form, Glyph, money } from './ui';
@@ -87,6 +88,7 @@ function Footer({ context, guest }) {
       <a href="/blog">Buying guides</a><a href="/guest/orders">Find guest order</a>
     </nav>
     <nav aria-label="Support links"><h2>Support</h2><a href="/help">Help centre</a>
+      {context.trust && <a href={context.trust} target="_blank" rel="noopener noreferrer">Reviews on Trustpilot ↗</a>}
       {context.bot_url && <a href={context.bot_url} rel="noopener noreferrer">Telegram bot <Arrow direction="up" /></a>}
     </nav>
   </div></footer>;
@@ -119,12 +121,15 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       {seo?.json && !seo.hidden && <script nonce={nonce} type="application/ld+json" dangerouslySetInnerHTML={{ __html: seo.json }} />}
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
+      <link rel="preload" href="/assets/shop-sans.woff" as="font" type="font/woff" crossOrigin="anonymous" />
       <link rel="stylesheet" href="/assets/shop.css?v=34" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>
     <Header context={context} guest={guest} />
     {main}
     {context.endpoint !== 'help_center' && <Support inFlow={payment} />}
+    {context.ga && <Analytics id={context.ga} canonical={!seo?.hidden && seo?.canonical} nonce={nonce}
+      purchase={data.purchase} product={context.endpoint==='product_by_slug' ? data.product : null} />}
     <Footer context={context} guest={guest} />
     <p className="sr-only" aria-live="polite" id="shop-feedback" />
     <Script src="/assets/shop.js?v=9" strategy="afterInteractive" />

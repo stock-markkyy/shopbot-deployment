@@ -20,7 +20,7 @@ PAGE_FIELDS = {
     "collection": ("collection", "collection_path", "kind", "maintenance"),
     "index": ("count", "maintenance"),
     "catalogue": ("query", "count", "selected", "in_stock", "sort", "filtered", "maintenance"),
-    "product": ("maintenance",),
+    "product": ("maintenance","faq","reviews"),
     "cart": ("maintenance",),
     "help": ("telegram_url", "email_url"),
     "login": ("signup", "reset", "code_signin", "ready", "password_ready", "has_challenge", "checkout_product"),
@@ -31,10 +31,10 @@ PAGE_FIELDS = {
     "deposit": ("minimum", "form_id"),
     "deposit_detail": ("checkout_product", "seconds_left", "expired"),
     "guest_access": ("ref_id", "has_challenge"),
-    "guest_order": ("seconds_left",),
+    "guest_order": ("seconds_left","can_review","purchase"),
     "checkout": ("ticket", "guest_ticket", "maintenance", "initial_quantity", "cart_quantity"),
     "orders": ("page", "total_pages", "q", "status", "order_filters"),
-    "order_detail": (),
+    "order_detail": ("can_review","purchase"),
     "error": ("code",),
 }
 
@@ -53,7 +53,11 @@ def page_response(view, context, data, *, category_kind, display_date):
             return None
         item = select(row, PRODUCT)
         item["stock"] = min(row["stock"], row["max"])
-        item["description"] = Markup(str(row.get("description") or "")).striptags()
+        if view == "product" and row is data.get("product"):
+            item["description"] = Markup(str(row.get("description") or "")).striptags()
+        else:
+            for field in ("seo_title","seo_description","plan_details","description"):
+                item.pop(field, None)
         return item
 
     def dated(row, fields):
@@ -106,7 +110,7 @@ def page_response(view, context, data, *, category_kind, display_date):
     if "items" in data:
         result["items"] = [str(item) for item in data["items"]]
 
-    common = select(context, ("shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
+    common = select(context, ("ga", "trust", "shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
     account, wallet = context["account"], context["wallet"]
     common["account"] = ({"email": account["_id"], "name": account.get("name") or "",
                           "linked": bool(account.get("telegram_user_id")),

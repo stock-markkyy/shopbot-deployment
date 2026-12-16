@@ -18,11 +18,11 @@ function ProductArt({ product, featured = false }) {
   if (product.image_url) {
     return <img className={featured ? 'featured-upload' : 'product-visual listing-upload'}
       src={product.image_url} width={product.image_width} height={product.image_height} alt={product.image_alt}
-      fetchPriority={featured ? 'high' : undefined} />;
+      fetchPriority="high" />;
   }
   if (product.nord_art && !product.card_brand && !product.card_colour) {
     return <img className={featured ? undefined : 'product-visual'} src="/assets/shop-nordvpn.webp" width="1392" height="928"
-      alt="Nord VPN 3M shown on a laptop screen" fetchPriority={featured ? 'high' : undefined} />;
+      alt="Nord VPN 3M shown on a laptop screen" fetchPriority="high" />;
   }
   if (!featured) {
     const { brand, scene } = identity(product);
@@ -131,7 +131,12 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
   </div>;
 }
 
-export function Product({ product, related, maintenance, context }) {
+export function Product({ product, related, maintenance, context, faq=[], reviews=[] }) {
+  const questions = faq.length ? faq : [
+    ...(product.term ? [['How long is this plan?', 'The listed duration is ' + product.term + '. Check the activation instructions for when it starts.']] : []),
+    ['Where do I find my purchase?', 'Open Orders after signing in. For guest checkout, use the receipt sent to your checkout email.'],
+    ['What should I check before paying?', 'Confirm the supported country, account type and device limits with support if the listing does not specify them.'],
+  ];
   const categoryUrl = product.category_path || query(allProducts, { group: product.group });
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Shop', allProducts ], [product.group, categoryUrl]]} current={product.name} />
@@ -162,8 +167,20 @@ export function Product({ product, related, maintenance, context }) {
         <a className="text-link" href="/help">Need help? <Arrow direction="up" /></a>
       </aside>
     </div>
+    <section className="store-section card">
+      <h2>Questions about {product.name}</h2>
+      {questions.map(([question,answer],i)=><details className="store-section" key={i}>
+        <summary><strong>{question}</strong></summary><p className="multiline">{answer}</p></details>)}
+      <div className="button-row"><a className="text-link" href="/blog">Buying guides <Arrow /></a></div>
+    </section>
+    <section className="store-section card"><h2>Customer reviews</h2>
+      {reviews.length ? reviews.map((r,i)=><article key={i} className="store-section">
+        <strong>{r.rating} / 5 · Verified purchase</strong><p className="multiline">{r.text}</p></article>) :
+        <p>No published reviews yet. After delivery, open your receipt to review this plan.</p>}
+      {context.trust && <a className="text-link" href={context.trust} target="_blank" rel="noopener noreferrer">Read store reviews on Trustpilot ↗</a>}
+    </section>
     {related.length > 0 && <section className="store-section">
-      <div className="section-heading"><h2>More in {product.group}</h2><a className="text-link" href={categoryUrl}>View category <Arrow /></a></div>
+      <div className="section-heading"><h2>Explore other plans</h2><a className="text-link" href={categoryUrl}>View category <Arrow /></a></div>
       <ProductGrid products={related} />
     </section>}
   </div>;

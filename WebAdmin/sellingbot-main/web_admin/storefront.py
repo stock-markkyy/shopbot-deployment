@@ -259,7 +259,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def common_context():
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
-        return {"shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
+        integrations = shop.get_setting(db, "storefront_integrations", {}) or {}
+        return {"ga": integrations.get("ga",""), "trust": integrations.get("trust",""), "shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind,
                 "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH,
@@ -327,7 +328,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "plan_details": media.get("plan_details", ""),
                 "card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
                 "id": product_id, "name": name, "group": group, "term": term, "kind": kind,
-                "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
+                "db_key": row["_id"], "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
                 "description": row.get("description_en") or row.get("description") or "",
@@ -396,14 +397,15 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def sitemap():
         # Never base discovery on account pricing or a customer's wallet.
         g.wallet = None
-        return app.response_class(seo.sitemap(listed_products()), mimetype="application/xml")
+        return app.response_class(seo.sitemap(listed_products(), seo.published_guides(db, compact=True)), mimetype="application/xml")
 
     @app.get("/blog")
     @app.get("/blog/<article>")
     def guides(article=None):
-        if article and article not in seo.GUIDES:
+        published = seo.published_guides(db, article, compact=not article)
+        if article and article not in published:
             abort(404)
-        return render_page("guides.html", article=article, guides=seo.GUIDES)
+        return render_page("guides.html", article=article, guides=published if article else {k: dict(title=v["title"], intro=v["intro"]) for k,v in published.items()})
 
     @app.get("/category/<slug>")
     @app.get("/brand/<slug>")
@@ -440,9 +442,61 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     def product_screen(products, product):
         product_id = product["id"]
-        related = [item for item in products if item["group"] == product["group"] and item["id"] != product_id]
-        return render_page("product.html", product=product, related=related[:4],
-                               maintenance=shop.get_setting(db, "maintenance_mode", False))
+        custom = db.website_copy.find_one({"_id": product["db_key"]}) or {}
+        product["description"] = custom.get("copy") or product["description"]
+        if not product["description"]:
+            product["description"] = seo.buying_copy(product)
+            product["seo_description"] = product["seo_description"] or product["plan_details"]
+        reviews = list(db.website_reviews.find({"product":product_id, "state":"approved"},
+                        {"_id":0, "rating":1, "text":1}).sort("created",-1).limit(20))
+        return render_page("product.html", product=product, related=seo.recommendations(products, product),
+                           faq=custom.get("faq", []), reviews=reviews,
+                           maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    def save_review(order, pid, destination):
+        check_csrf()
+        if (not pid or not order or order.get("status")!="delivered" or order.get("delivery_revoked")
+                or order.get("is_replacement")):
+            abort(403)
+        rating = request.form.get("rating","")
+        text = " ".join(request.form.get("review","").split())
+        if rating not in ("1","2","3","4","5") or not 5 <= len(text) <= 600:
+            flash("Choose 1 to 5 stars and write 5 to 600 characters.")
+        else:
+            try:
+                db.website_reviews.insert_one({"_id":order["order_id"], "product":pid,
+                    "name":order["product_name"], "rating":int(rating), "text":text,
+                    "state":"pending","created":shop.utcnow()})
+                flash("Thanks. Your review is waiting for moderation.")
+            except DuplicateKeyError:
+                flash("A review was already submitted for this order.")
+        return redirect(destination)
+
+    @app.post("/orders/<order_id>/review")
+    def review_wallet(order_id):
+        if not g.wallet:
+            abort(403)
+        order = db.orders.find_one({**own_orders(),"order_id":order_id,"guest_order":{"$ne":True}})
+        return save_review(order, (order or {}).get("api_product_id"), url_for("order_detail",order_id=order_id))
+
+    @app.post("/guest/orders/<ref_id>/review")
+    def review_guest(ref_id):
+        row = guest.find_payment(db,ref_id)
+        if not guest_owns(row) or row.get("status")!="completed":
+            abort(403)
+        order = db.orders.find_one({"_id":ref_id,"guest_order":True})
+        return save_review(order,row.get("guest_product_id"),url_for("guest_order",ref_id=ref_id))
+
+    def receipt(order, pid):
+        if not order or not pid or order.get("status")!="delivered" or order.get("delivery_revoked") or order.get("is_replacement"):
+            return {}
+        token = hashlib.sha256(("web-sale-"+order["order_id"]).encode()).hexdigest()[:32]
+        created = order.get("created_at")
+        recent = isinstance(created, datetime) and 0 <= time.time()-created.replace(tzinfo=timezone.utc).timestamp() < 86400
+        website = order.get("guest_order") or str(order.get("api_client_order_id","")).startswith("web-")
+        return {"can_review": not db.website_reviews.find_one({"_id":order["order_id"]},{"_id":1}),
+                "purchase": {"transaction_id":token,"items":[{"item_id":pid,"quantity":order["quantity"]}]}
+                            if website and recent else None}
 
     def save_cart(lines):
         if lines:
@@ -1125,7 +1179,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         order = db.orders.find_one({"_id": ref_id, "guest_order": True}) if row["status"] == "completed" else None
         items = (order.get("items") or []) if order and order.get("status") == "delivered" and not order.get("delivery_revoked") else []
         seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
-        return render_page("guest_order.html", row=row, order=order, items=items, seconds_left=seconds_left)
+        return render_page("guest_order.html", row=row, order=order, items=items, seconds_left=seconds_left, **receipt(order,row.get("guest_product_id")))
 
     @app.post("/guest/orders/<ref_id>/access")
     def guest_access(ref_id):
@@ -1348,7 +1402,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         delivered = order.get("status") == "delivered" and not order.get("delivery_revoked")
         items = (order.get("items") or []) if delivered else []
-        return render_page("order_detail.html", order=order, items=items)
+        return render_page("order_detail.html", order=order, items=items, **receipt(order,order.get("api_product_id")))
 
     @app.errorhandler(403)
     @app.errorhandler(404)

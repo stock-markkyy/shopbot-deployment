@@ -217,7 +217,21 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
 
 export const guestOrderTitle = ({ row }) => row.status === 'completed' ? 'Order receipt' : 'Order payment';
 
-export function GuestOrder({ row, order, items, seconds_left, context }) {
+function Review({ action, context }) {
+  return <section className="store-section card">
+    <h2>Review your purchase</h2>
+    <p>Your rating and review can appear publicly after moderation. Keep order references, personal details and access codes private.</p>
+    <Form className="fields" csrf={context.csrf_token} action={action + '/review'}>
+      <label>Rating<select name="rating" defaultValue="" required><option value="" disabled>Choose stars</option>
+        {[5,4,3,2,1].map(n=><option key={n} value={n}>{n} out of 5</option>)}</select></label>
+      <label>Your experience<textarea required name="review" minLength={5} maxLength={600} rows={4} /></label>
+      <Submit>Submit review</Submit>
+    </Form>
+    {context.trust && <a className="text-link" href={context.trust} rel="noopener noreferrer" target="_blank">Share your experience on Trustpilot ↗</a>}
+  </section>;
+}
+
+export function GuestOrder({ can_review, row, order, items, seconds_left, context }) {
   const method = row.web_method;
   const action = path('/guest/orders', row.ref_id);
   return <div className="wrap page">
@@ -234,6 +248,7 @@ export function GuestOrder({ row, order, items, seconds_left, context }) {
         <a className="text-link action-link" href="/help">Get order help <Arrow /></a>
       </aside>
     </div>
+    {can_review && <Review context={context} action={action} />}
   </div>;
 }
 
@@ -260,7 +275,7 @@ export function Orders({ orders, q, status, order_filters, page, total_pages }) 
   </div>;
 }
 
-export function OrderDetail({ order, items }) {
+export function OrderDetail({ order, items, context, can_review }) {
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Orders', '/orders' ]]} current={`Order ${order.order_id}`} />
     <Heading title={order.product_name}><OrderState status={order.status} revoked={order.delivery_revoked} /></Heading>
@@ -281,5 +296,6 @@ export function OrderDetail({ order, items }) {
           <a className="text-link" href="/help#support-contact">Contact support <Arrow direction="up" /></a></div>
       </aside>
     </div>
+    {can_review && <Review context={context} action={path('/orders', order.order_id)} />}
   </div>;
 }

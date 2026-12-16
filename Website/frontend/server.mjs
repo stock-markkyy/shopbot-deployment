@@ -69,7 +69,8 @@ const server = createServer(async (req, res) => {
       req.storefrontNonce = nonce;
       res.setHeader('Content-Security-Policy', [
         "default-src 'self'", `script-src 'self' 'nonce-${nonce}'`, "style-src 'self'",
-        "img-src 'self'", "frame-ancestors 'none'", "base-uri 'none'",
+        "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com",
+        "img-src 'self' https://*.google-analytics.com https://www.googletagmanager.com", "frame-ancestors 'none'", "base-uri 'none'",
         "form-action 'self' https://oauth.telegram.org",
       ].join('; '));
       res.setHeader('Referrer-Policy', 'no-referrer');
