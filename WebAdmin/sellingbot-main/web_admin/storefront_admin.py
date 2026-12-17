@@ -7,7 +7,7 @@ from hashlib import sha256
 import unicodedata
 
 from web_admin import website_operations
-from web_admin.product_defaults import apply_defaults, brand_for
+from web_admin.product_defaults import apply_defaults, brand_for, SAFETY_OPTIONS
 from web_admin.pass_copy import session_risk
 from web_admin.storefront_content import content_page, save_content
 from flask import abort, flash, redirect, render_template, request, url_for
@@ -53,7 +53,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     description=custom.get("copy") or product.get("description_en") or product.get("description") or "")
         for key in ("seo_title", "seo_description", "image_alt", "plan_details", "variant", "warranty"):
             item[key] = listing.get(key) or ""
-        item["faq"] = apply_defaults(item, custom.get("faq"), product.get("description_en") or product.get("description"))
+        item["faq"] = apply_defaults(item, custom.get("faq"), product.get("description_en") or product.get("description"), custom)
         return item
 
     def with_description(product):
@@ -80,7 +80,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             for field in ("copy", "seo_description", "plan_details", "faq"):
                 suggestions.pop(field, None)
         return render_template("website_product.html", default_slug=default_slug, public_copy=draft or custom,
-                               live_faq=effective["faq"], has_saved_faq=bool(custom.get("faq")),
+                               safety_options=SAFETY_OPTIONS, live_faq=effective["faq"], has_saved_faq=bool(custom.get("faq")),
                                suggestions=suggestions, safety=effective.get("safety_notice"),
                                seo_key=sha256(str(product_id).encode()).hexdigest()[:12], product=product, product_id=product_id, listing=listing,
                                automatic=automatic_category(product), categories=category_choices(),
@@ -319,6 +319,11 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 draft["faq"] = [pair for pair in draft["faq"] if pair[0]]
                 if session_risk(draft["copy"], draft["faq"]):
                     raise ListingError("Remove requests for private session data from the description and FAQs.")
+                for key, options in SAFETY_OPTIONS.items():
+                    if key in request.form:
+                        if request.form[key] not in options:
+                            raise ListingError("Choose one of the listed safety FAQ options.")
+                        draft[key] = request.form[key]
                 if "faq_locked" in request.form and not request.form.get("discard_faq"):
                     draft["faq"] = previous.get("faq", [])
             effective = public_text(source, fields, draft or previous)
@@ -339,11 +344,11 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             del update["$set"]["website_category"]
             update.setdefault("$unset", {})["website_category"] = ""
         db.storefront_listings.update_one({"_id": product["_id"]}, update, upsert=True)
-        if draft is not None and any(draft[k] != previous.get(k, default) for k, default in (("copy",""),("faq",[]))):
+        if draft is not None and any(value != previous.get(k, [] if k == "faq" else "") for k, value in draft.items()):
             db.website_copy.update_one({"_id":product["_id"]}, {"$set":draft}, upsert=True)
         log_admin_action(db, "website_listing_updated", product["name"])
         if effective.get("safety_notice"):
-            flash("Listing saved. The safety notice remains public. Custom descriptions and FAQs are withheld.", "warning")
+            flash("Listing saved. Your chosen wording is saved. The safety notice remains public. Other saved questions are withheld.", "warning")
         else:
             flash("Website listing saved. Open the product page to check your changes.", "success")
         return redirect(url_for("website_product_form", product_id=product_id))

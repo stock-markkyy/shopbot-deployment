@@ -8,10 +8,12 @@
 <nav class="seo-actions"><a href="#editor">Blog editor</a><a href="#reviews">Reviews</a><a href="#integrations">Integrations</a></nav></header>
 <div class="website-settings-grid">
 <section class="panel" id="editor">
+<p>Each public product gets a buying guide automatically, including when it sells out. Hidden, search-excluded and safety-flagged products are skipped. Automatic guides follow product edits.</p>
 <div class="website-list-heading"><h2>{{ 'Edit guide' if slug else 'New guide' }}</h2><a href="{{ url_for('website_settings',view='content') }}">New article</a></div>
 {% set draft = submitted|default({}) %}
 <form class="stacked-form" method="post" action="{{ url_for('website_settings_save',article=slug) }}">
 {{ fields('article') }}<input type="hidden" name="editing" value="{{ slug }}">
+{% if article.automatic or article.edited_guide %}<p>Saving this guide keeps your wording when the product changes. Uncheck Published and save to hide this guide from the blog and sitemap.</p>{% endif %}
 <label>Title<input name="title" required maxlength="110" value="{{ draft.get('title',article.get('title','')) }}"></label>
 <label>URL after /blog/<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="80" {% if slug %}readonly{% endif %} value="{{ draft.get('slug',slug) }}"></label>
 <label>Introduction<textarea name="intro" rows="3" maxlength="300" required>{{ draft.get('intro',article.get('intro','')) }}</textarea></label>
@@ -22,7 +24,7 @@
 </form></section>
 <div class="website-settings-side">
 <section class="panel"><h2>Buying guides</h2>
-{% for key,item in articles.items() %}<p><a href="{{ url_for('website_settings',view='content',article=key) }}">{{ item.title }}</a> · {% if item.published %}<a href="https://stockmarkky.com/blog/{{ key }}" target="_blank" rel="noopener">Live ↗</a>{% else %}Draft{% endif %}</p>{% endfor %}
+{% for key,item in articles.items() %}<p><a href="{{ url_for('website_settings',view='content',article=key) }}">{{ item.title }}</a> · {% if item.automatic %}Automatic · {% elif item.edited_guide %}Edited · {% endif %} {% if item.published %}<a href="https://stockmarkky.com/blog/{{ key }}" target="_blank" rel="noopener">Live ↗</a>{% else %}Draft{% endif %}</p>{% endfor %}
 </section>
 <section class="panel" id="integrations"><h2>Integrations</h2>
 <form method="post" class="stacked-form" action="{{ url_for('website_settings_save') }}">{{ fields('integrations') }}

@@ -146,3 +146,10 @@
   form.addEventListener('input', refresh);
   refresh();
 })();
+
+document.querySelectorAll('[data-safety-choice]').forEach(select => {
+  const preview = document.getElementById(select.name);
+  const refresh = () => { preview.textContent = select.selectedOptions[0].textContent; };
+  select.addEventListener('change', refresh);
+  refresh();
+});

@@ -1,5 +1,9 @@
 """Owner-managed public copy. Only explicitly published material is shown."""
 import re
+from .product_guides import product_guides, is_product_guide
+from .product_defaults import brand_for
+from .pass_copy import session_risk
+from .storefront_listings import PRODUCT_FIELDS, listings_by_product, unpublished_reason
 from flask import request, redirect, url_for, flash, render_template
 
 SETTINGS = "storefront_integrations"
@@ -47,9 +51,38 @@ GUIDES = {
 }
 
 
+def automatic_articles(db, shop, slug=None):
+    from .storefront import PRODUCT_CATEGORIES, _product_kind, _plan_term
+    rows = list(db.products.find({}, {**PRODUCT_FIELDS, "description_en": 1, "description": 1,
+                                      "min_order_quantity": 1, "max_order_quantity": 1}))
+    settings = listings_by_product(db, rows)
+    products = []
+    for row in rows:
+        listing = settings.get(row["_id"], {})
+        if unpublished_reason(row, listing) or listing.get("seo_hidden"):
+            continue
+        name = row["name"]
+        group = listing.get("website_category") or str(row.get("shop_group") or "").strip() or PRODUCT_CATEGORIES[_product_kind(name)]
+        product = {k: listing.get(k, "") for k in ("variant", "warranty", "plan_details", "seo_description")}
+        product.update(name=name, group=group, term=_plan_term(name), db_key=row["_id"],
+                       brand_name=listing.get("seo_brand") or brand_for(name, listing.get("card_brand")),
+                       description=row.get("description_en") or row.get("description") or "",
+                       min=shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1),
+                       max=shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1))
+        products.append(product)
+    return product_guides(db, products, slug)
+
+
 def content_page(db, shop, **extra):
     articles = {key: dict(value, published=True) for key, value in GUIDES.items()}
-    articles.update({r["_id"]: r for r in db.website_articles.find({})})
+    articles.update(automatic_articles(db, shop))
+    for row in db.website_articles.find({}):
+        key = row["_id"]
+        if is_product_guide(key):
+            if key not in articles:
+                continue
+            row["edited_guide"] = True
+        articles[key] = row
     slug = request.args.get("article", "")
     state = request.args.get("state", "pending")
     if state not in ("pending", "approved", "declined"):
@@ -90,6 +123,10 @@ def save_content(db, shop, log):
                 sections.append([heading.strip(),copy.strip()])
             if len(sections)>25 or len(form["body"])>20000:
                 raise ValueError("Use up to 25 sections and 20,000 characters.")
+            if session_risk(title, intro, sections):
+                raise ValueError("Remove private session requests from the article.")
+            if is_product_guide(slug) and (form.get("editing") != slug or slug not in automatic_articles(db, shop, slug)):
+                raise ValueError("This URL is reserved for a public product guide.")
             doc = dict(title=title, intro=intro, sections=sections, published=form.get("publish")=="1")
             if form.get("editing")==slug:
                 db.website_articles.update_one({"_id":slug},{"$set":doc},upsert=True)

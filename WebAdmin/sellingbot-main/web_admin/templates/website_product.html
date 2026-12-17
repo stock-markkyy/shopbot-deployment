@@ -2,7 +2,7 @@
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=10"></script>
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=11"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
@@ -111,8 +111,19 @@
  <div class="stacked-form">
   {% if safety %}
     <input type="hidden" name="faq_locked" value="1">
-    <p class="warning">Read-only FAQ shown to shoppers</p>
-    <strong>{{ live_faq[0][0] }}</strong><p>{{ live_faq[0][1] }}</p>
+    <h3>Edit safety FAQ</h3>
+    <p>Choose a question and answer, then save all changes. Every option warns shoppers to keep session data private.</p>
+    {% for key, options in safety_options.items() %}
+    <label>{{ 'Question' if key == 'safety_question' else 'Answer' }}
+      <select name="{{ key }}" data-safety-choice style="width:100%">
+        {% for value, text in options.items() %}
+        <option value="{{ value }}" {% if public_copy.get(key,'default') == value %}selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+    <small>Shopper preview</small>
+    <div aria-live="polite"><strong id="safety_question">{{ live_faq[0][0] }}</strong><p id="safety_answer">{{ live_faq[0][1] }}</p></div>
     {% if has_saved_faq %}
       <p>Your saved questions are withheld. Review their accuracy before using a different activation method.</p>
       <label class="website-check"><input type="checkbox" name="discard_faq" value="1"> Discard my saved FAQ list when I save</label>
