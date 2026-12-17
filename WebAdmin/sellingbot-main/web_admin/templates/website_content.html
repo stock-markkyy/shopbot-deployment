@@ -29,9 +29,13 @@
 <label>Google Analytics measurement ID<input name="ga" placeholder="G-XXXXXXXXXX" value="{{ integrations.ga|default('') }}"></label>
 <small>Optional analytics after consent. Counts public views and recently delivered purchases on the next public visit. Receipt pages and USDT revenue are excluded.</small>
 <label>Trustpilot profile URL<input type="url" name="trust" placeholder="https://www.trustpilot.com/review/stockmarkky.com" value="{{ integrations.trust|default('') }}"></label>
-<small>Links to your independent reviews. Clear a field to disable it. Use public values only.</small>
+<small>Use the public profile for stockmarkky.com. Once connected, every delivered order can invite honest feedback, regardless of rating. Clear the URL to remove the link.</small>
 <button type="submit">Save integrations</button></form></section>
 </div></div>
+<section class="panel"><h2>Brand mentions</h2>
+<p>Use the same name and website on your public profiles and when a partner asks how to describe your store.</p>
+<label>Store introduction<textarea readonly rows="3">Stock Markky is an online store for digital subscriptions and software. Shoppers can compare plans, check current stock and find digital purchases in Orders. https://stockmarkky.com/about</textarea></label>
+<p>Ask customers for honest feedback after delivery. Keep order details private. Independent reviewers choose their own words and ratings.</p></section>
 <section class="panel" id="reviews"><h2>Customer reviews</h2><p class="panel-hint">Only approved reviews appear on product pages. Choose a status below to see its reviews.</p>
 <nav class="seo-actions">{% for key in ['pending','approved','declined'] %}<a class="website-action" href="{{ url_for('website_settings',view='content',state=key,_anchor='reviews') }}">{{ key|capitalize }}</a>{% endfor %}</nav>
 <p>{{ state|capitalize }} reviews · Check for private details, spam and abuse. Apply the same standard to every rating.</p>

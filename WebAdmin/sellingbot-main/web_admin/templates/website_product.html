@@ -2,13 +2,14 @@
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=8"></script>
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=9"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
   <div><p><a href="{{ url_for('website_settings', _anchor='website-products') }}">← Storefront &amp; listings</a></p><h1>{{ product.name }}</h1><span class="badge {{ 'success-badge' if not reason else '' }}">{{ reason or 'Visible online' }}</span></div>
   {% if preview_url %}<a class="website-action" href="{{ preview_url }}" target="_blank" rel="noopener noreferrer">Open product page ↗</a>{% endif %}
   <a class="website-action" href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
+  {% if safety %}<p role="alert">Review activation safety. Remove requests for private session data from the source product. Shoppers see a safety warning.</p>{% endif %}
 </header>
 <nav class="panel-jumps" aria-label="Edit product">
   <a href="#listing-settings">Plan &amp; artwork</a><a href="#search-editor">SEO &amp; activation</a><a href="#public-copy">Description &amp; FAQs</a>
@@ -76,9 +77,9 @@
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}
-      <fieldset id="search-editor" class="stacked-form" data-search-editor data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
+      <fieldset id="search-editor" class="stacked-form" data-search-editor data-suggestions='{{ suggestions|tojson }}' data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
         <legend>SEO &amp; activation</legend>
-        <small class="muted">The search title and description suggest how this product appears in search results. Leave them blank for automatic text.</small>
+        <small class="muted">Automatic fields follow product changes. Type a correction to keep your own text, or clear it and save to restore automatic text. Google may choose a different snippet.</small>
         <label>Search title<input name="seo_title" maxlength="100" value="{{ fields.seo_title|default('') }}" placeholder="{{ product.name }}"></label>
         <label>Search description<textarea rows="3" name="seo_description" maxlength="160" placeholder="What is included and who is this plan for?">{{ fields.seo_description|default('') }}</textarea></label>
         <label>Product URL name (slug)<input name="seo_slug" maxlength="75" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="{{ default_slug }}" value="{{ fields.seo_slug|default('') }}"></label>
@@ -99,7 +100,7 @@
 </div>
 <section class="panel" id="public-copy">
  <h2>Storefront description &amp; FAQs</h2>
- <p>This is the text shoppers read on the product page. Save it separately with the button at the bottom. Leave it blank to use the default product description.</p>
+ <p>This is the text shoppers read on the product page. Save it separately with the button at the bottom. Editing any question saves the FAQ list together. Clear both parts of a question to remove it.</p>
  <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="content_action" value="copy"><input type="hidden" name="product" value="{{ product_id }}">

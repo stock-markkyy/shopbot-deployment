@@ -8,7 +8,7 @@
 {% macro audit_url(key, number=1) %}{{ url_for('website_settings', view='seo', check=key, q=q, page=number) }}{% endmacro %}
 <header class="page-header">
   <div><a href="{{ url_for('website_settings') }}">← Storefront &amp; listings</a>
-    <h1>SEO centre</h1><p>Check which product pages need clearer titles, plan details or descriptions.</p></div>
+    <h1>SEO centre</h1><p>Every product gets a search title, summary, image text, plan guidance and FAQs automatically. Use Edit SEO to make corrections.</p></div>
   <div class="seo-actions">
     <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://stockmarkky.com/sitemap.xml">Sitemap ↗</a>
     <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://search.google.com/search-console?resource_id=sc-domain%3Astockmarkky.com">Search Console ↗</a>
@@ -23,6 +23,10 @@
 </nav>
 <section class="panel seo-list">
   <h2 id="product-checks">Product checks</h2>
+  <details><summary>How to check what Google has indexed</summary>
+    <p>Open Search Console and select stockmarkky.com. In URL inspection, paste the full address of the <a href="https://stockmarkky.com/">homepage</a>, <a href="https://stockmarkky.com/about">About page</a> or a product from View. Check the last crawl and the canonical URL Google chose. Request indexing if the page has changed.</p>
+    <p>In Sitemaps, check that https://stockmarkky.com/sitemap.xml was read successfully. New public products appear there automatically. Under Performance, compare queries for “Stock Markky” and “stockmarkky”.</p>
+  </details>
   <p class="muted">“Checks passed” means the listing passed this panel’s checks. Google decides which pages to index and show. Open Search Console to check indexing, clicks and rankings. Excluded pages are skipped when checking for duplicate text.</p>
   <form method="get" class="seo-actions" action="{{ url_for('website_settings') }}">
     <input type="hidden" name="view" value="seo">
@@ -37,8 +41,8 @@
     <div>
       <small>{{ row.group }} · {{ row.name }}</small>
       <h3>{{ row.title }}</h3>
-      <p>{{ row.summary or 'The storefront generates a description from the product and category.' }}</p>
-      {% if row.automatic %}<small>Uses product name as title</small>{% endif %}
+      <p>{{ row.summary or 'Check the product and remove any request for private session data.' }}</p>
+      <small>{{ "Automatic" if row.automatic else "Includes manual edits" }}</small>
     </div>
     <div>
       {% if row.reason %}<span class="badge">{{ row.reason }}</span>

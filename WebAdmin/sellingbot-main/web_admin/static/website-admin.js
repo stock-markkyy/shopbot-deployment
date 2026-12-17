@@ -72,7 +72,59 @@
   const editor = document.querySelector('[data-search-editor]');
   if (!editor) return;
   const form = editor.closest('form');
-  const value = name => form.elements.namedItem(name).value.trim();
+  const defaults = JSON.parse(editor.dataset.suggestions);
+  const value = name => form.elements.namedItem(name).value.trim() || defaults[name];
+  const copyForm = document.querySelector('#public-copy form');
+  // Only persist edits. Saving artwork or toggling visibility must keep future defaults live.
+  function automatic(inputs, values, anchor, group = false) {
+    const controls = document.createElement('small');
+    controls.className = 'muted';
+    const status = document.createElement('span');
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'website-action';
+    reset.textContent = group ? 'Restore automatic FAQs' : 'Use automatic';
+    controls.append(status, ' ', reset);
+    anchor.after(controls);
+    const same = () => inputs.every((input, i) => input.value.trim() === values[i].trim());
+    const empty = () => inputs.every(input => !input.value.trim());
+    // Preserve existing explicit overrides even when they match today's automatic text.
+    let manual = !empty();
+    function update() {
+      reset.hidden = !manual;
+      status.textContent = manual ? 'Edited' : 'Automatic';
+      if (group) inputs.forEach((input, i) => {
+        if (i % 2) return;
+        input.closest('details').querySelector('summary').textContent =
+          'Question ' + (i / 2 + 1) + ' · ' + (input.value.trim() || 'Add FAQ');
+      });
+    }
+    function restore() {
+      inputs.forEach((input,i) => { input.value = values[i]; });
+      manual = false;
+      update();
+    }
+    if (!manual) restore();
+    else update();
+    reset.addEventListener('click', () => { restore(); refresh(); });
+    for (const input of inputs) input.addEventListener('input', () => {
+      manual = !empty() && !same();
+      update();
+    });
+    inputs[0].form.addEventListener('formdata', event => {
+      if (!manual && (same() || empty())) {
+        for (const input of inputs) event.formData.set(input.name, '');
+      }
+    });
+  }
+  for (const [name, text] of Object.entries(defaults)) {
+    if (name === 'faq' || !text) continue;
+    const input = (name === 'copy' ? copyForm : form).elements.namedItem(name);
+    automatic([input], [text], input.closest('label'));
+  }
+  const faq = [...copyForm.querySelectorAll('details input, details textarea')];
+  const pairs = defaults.faq.flat();
+  automatic(faq, faq.map((_, i) => pairs[i] || ''), copyForm.querySelector('p'), true);
   function refresh() {
     const title = value('seo_title') || editor.dataset.name;
     const summary = value('seo_description');

@@ -7,6 +7,7 @@ from hashlib import sha256
 import unicodedata
 
 from web_admin import website_operations
+from web_admin.product_defaults import apply_defaults, brand_for
 from web_admin.storefront_content import content_page, save_content
 from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -19,7 +20,7 @@ from web_admin.storefront_listings import (
 
 
 def register_website_routes(app, shop, login_required, owner_required, csrf_required, log_admin_action):
-    from web_admin.storefront import PRODUCT_CATEGORIES, _product_kind
+    from web_admin.storefront import PRODUCT_CATEGORIES, _product_kind, _plan_term
 
     db = app.db
 
@@ -43,6 +44,17 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             abort(404)
         return product
 
+    def public_text(product, listing, custom):
+        name = str(product.get("name") or "")
+        item = dict(name=name, term=_plan_term(name),
+                    group=listing.get("website_category") or automatic_category(product),
+                    brand_name=listing.get("seo_brand") or brand_for(name, listing.get("card_brand")),
+                    description=custom.get("copy") or product.get("description_en") or product.get("description") or "")
+        for key in ("seo_title", "seo_description", "image_alt", "plan_details", "variant", "warranty"):
+            item[key] = listing.get(key) or ""
+        item["faq"] = apply_defaults(item, custom.get("faq"))
+        return item
+
     def listing_editor(product, product_id, status=200, submitted=None):
         listing = db.storefront_listings.find_one({"_id": product["_id"]}, LISTING_FIELDS) or {}
         published = not unpublished_reason(product, listing)
@@ -50,7 +62,18 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         saved = submitted if submitted is not None else listing
         base = unicodedata.normalize("NFKD", product["name"]).encode("ascii", "ignore").decode()
         default_slug = re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
-        return render_template("website_product.html", default_slug=default_slug, public_copy=db.website_copy.find_one({"_id": product["_id"]}) or {},
+        custom = db.website_copy.find_one({"_id": product["_id"]}) or {}
+        source = db.products.find_one({"_id": product["_id"]}, {"description":1, "description_en":1}) or {}
+        source.update(product)
+        effective = public_text(source, saved, custom)
+        suggestions = {"seo_slug": default_slug}
+        for key in ("seo_title", "seo_description", "plan_details", "image_alt"):
+            suggestions[key] = (public_text(source, {**saved, key:""}, custom) if saved.get(key) else effective)[key]
+        suggestions["seo_brand"] = brand_for(product["name"], saved.get("card_brand"))
+        suggestions["copy"] = public_text(source, saved, {})["description"][:3000]
+        suggestions["faq"] = public_text(source, saved, {"copy":custom.get("copy")})["faq"]
+        return render_template("website_product.html", default_slug=default_slug, public_copy=custom,
+                               suggestions=suggestions, safety=effective.get("safety_notice"),
                                seo_key=sha256(str(product_id).encode()).hexdigest()[:12], product=product, product_id=product_id, listing=listing,
                                automatic=automatic_category(product), categories=category_choices(),
                                brands=BRANDS, fields=saved, reason=unpublished_reason(product, listing),
@@ -63,31 +86,24 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             listing = metadata.get(product["_id"], {})
             name = str(product.get("name") or "")
             group = listing.get("website_category") or automatic_category(product)
-            title = listing.get("seo_title") or name
-            details = listing.get("plan_details") or ""
             custom = copies.get(product["_id"], {})
-            summary = (listing.get("seo_description") or custom.get("copy") or product.get("description_en")
-                       or product.get("description") or details)
-            summary = " ".join(str(summary).split())
-            if len(summary) > 160:
-                summary = re.sub(r"\s+\S*$", "", summary[:156]) + "…"
+            item = public_text(product, listing, custom)
+            automatic = not (custom.get("copy") or custom.get("faq") or any(listing.get(key) for key in
+                ("seo_title", "seo_description", "image_alt", "plan_details", "seo_brand", "seo_slug")))
             reason = unpublished_reason(product, listing)
             published = not reason
             if published and listing.get("seo_hidden"):
                 reason = "Excluded from search"
-            rows.append(dict(name=name, group=group, title=title, summary=summary,
-                             brand=listing.get("seo_brand") or BRANDS.get(listing.get("card_brand"), ""),
-                             id=shop.public_api_product_id(product), reason=reason,
-                             published=published,
-                             automatic=not listing.get("seo_title"), details=bool(details), faq=bool(custom.get("faq")),
-                             missing_alt=listing.get("image_version") and not listing.get("use_art")
-                                         and not listing.get("image_alt")))
+            rows.append(dict(name=name, group=group, title=item["seo_title"], summary=item["seo_description"],
+                             brand=item["brand_name"], id=shop.public_api_product_id(product), reason=reason,
+                             published=published, automatic=automatic, details=bool(item["plan_details"]),
+                             faq=bool(item["faq"]), safety=item.get("safety_notice"), missing_alt=not item["image_alt"]))
         eligible = [r for r in rows if not r["reason"]]
         titles = Counter(r["title"].casefold() for r in eligible)
         descriptions = Counter(r["summary"].casefold() for r in eligible if r["summary"])
         labels = {"all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
                   "summary": "Generic description", "details": "Missing plan details",
-                  "alt": "Missing image text", "faq": "No custom FAQs", "ready": "Checks passed", "excluded": "Excluded"}
+                  "alt": "Missing image text", "safety": "Review activation safety", "faq": "Missing FAQs", "ready": "Checks passed", "excluded": "Excluded"}
         counts = Counter()
         for row in rows:
             issues = {}
@@ -96,7 +112,9 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     issues["duplicate"] = "Repeated title"
                 if descriptions[row["summary"].casefold()] > 1:
                     issues["duplicate"] = "Repeated title and description" if "duplicate" in issues else "Repeated description"
-                if not row["summary"]:
+                if row["safety"]:
+                    issues["safety"] = labels["safety"]
+                elif not row["summary"]:
                     issues["summary"] = labels["summary"]
                 if not row["details"]:
                     issues["details"] = labels["details"]
