@@ -7,13 +7,13 @@
 {% block content %}
 {% macro audit_url(key, number=1) %}{{ url_for('website_settings', view='seo', check=key, q=q, page=number) }}{% endmacro %}
 <header class="page-header">
-  <div><a href="{{ url_for('website_settings') }}">← Website Storefront</a>
-    <h1>SEO centre</h1><p>Review product pages before customers find them in search.</p></div>
+  <div><a href="{{ url_for('website_settings') }}">← Storefront &amp; listings</a>
+    <h1>SEO centre</h1><p>Check which product pages need clearer titles, plan details or descriptions.</p></div>
   <div class="seo-actions">
     <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://stockmarkky.com/sitemap.xml">Sitemap ↗</a>
     <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://search.google.com/search-console?resource_id=sc-domain%3Astockmarkky.com">Search Console ↗</a>
   </div>
-  <a class="website-action" href="{{ url_for('website_settings',view='content') }}">Blog, reviews &amp; integrations</a>
+  <a class="website-action" href="{{ url_for('website_settings',view='content') }}">Blog &amp; reviews</a>
   <a class="website-action" href="{{ url_for('website_settings',view='operations') }}">Sales &amp; operations</a>
 </header>
 <nav class="seo-stats" aria-label="Catalogue totals">
@@ -22,8 +22,8 @@
 {% endfor %}
 </nav>
 <section class="panel seo-list">
-  <h2>Product checks</h2>
-  <p class="muted">These checks use saved listings. Visit Search Console for indexing, clicks and ranking data. Hidden and excluded listings are skipped when comparing text.</p>
+  <h2 id="product-checks">Product checks</h2>
+  <p class="muted">“Checks passed” means the listing passed this panel’s checks. Google decides which pages to index and show. Open Search Console to check indexing, clicks and rankings. Excluded pages are skipped when checking for duplicate text.</p>
   <form method="get" class="seo-actions" action="{{ url_for('website_settings') }}">
     <input type="hidden" name="view" value="seo">
     <input aria-label="Search listings" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="Product, title, brand or category">
@@ -47,6 +47,7 @@
     </div>
     <div class="seo-actions">
       <a class="website-action" aria-label="Edit SEO for {{ row.name }}" href="{{ url_for('website_product_form', product_id=row.id, _anchor='search-editor') }}">Edit SEO</a>
+      <a class="website-action" href="{{ url_for('website_product_form', product_id=row.id, _anchor='public-copy') }}">Description &amp; FAQs</a>
       {% if row.published %}<a href="{{ public_url }}/product/{{ row.id|urlencode }}" target="_blank" rel="noopener noreferrer">View ↗</a>{% endif %}
     </div>
   </article>

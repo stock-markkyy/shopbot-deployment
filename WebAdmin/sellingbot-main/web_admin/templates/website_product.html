@@ -6,13 +6,16 @@
 {% endblock %}
 {% block content %}
 <header class="page-header">
-  <div><p><a href="{{ url_for('website_settings', _anchor='website-products') }}">← Website Storefront</a></p><h1>{{ product.name }}</h1><span class="badge {{ 'success-badge' if not reason else '' }}">{{ reason or 'Visible online' }}</span></div>
+  <div><p><a href="{{ url_for('website_settings', _anchor='website-products') }}">← Storefront &amp; listings</a></p><h1>{{ product.name }}</h1><span class="badge {{ 'success-badge' if not reason else '' }}">{{ reason or 'Visible online' }}</span></div>
   {% if preview_url %}<a class="website-action" href="{{ preview_url }}" target="_blank" rel="noopener noreferrer">Open product page ↗</a>{% endif %}
   <a class="website-action" href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
 </header>
+<nav class="panel-jumps" aria-label="Edit product">
+  <a href="#listing-settings">Plan &amp; artwork</a><a href="#search-editor">SEO &amp; activation</a><a href="#public-copy">Description &amp; FAQs</a>
+</nav>
 <div class="website-editor-grid">
   <section class="panel">
-    <h2>Card preview</h2>
+    <h2>Artwork preview</h2><p class="panel-hint">Check the colour, logo and image here. Open the product page after saving to see the finished pass.</p>
     <div class="website-card-preview" data-card-preview>
       <div class="art-preview" data-art>
         <div class="logo-box">
@@ -37,13 +40,16 @@
     </div>
   </section>
   <section class="panel">
-    <h2>Listing settings</h2>
+    <h2 id="listing-settings">Plan &amp; artwork</h2>
+    <p class="panel-hint">Choose “Save listing” to apply these changes and the search settings below. The <a href="#public-copy">description and FAQs</a> have their own save button.</p>
     <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Plan group<input name="family" maxlength="80" placeholder="Spotify Premium" value="{{ fields.family|default('') }}"></label>
       <small>Use exactly the same group on related plans. Leave blank to list separately. Each plan keeps its own stock, price and checkout.</small>
-      <label>Variant label<input name="variant" maxlength="60" placeholder="3 months · Individual" value="{{ fields.variant|default('') }}"></label>
+      <label>Plan option (variant label)<input name="variant" maxlength="60" placeholder="3 months · Individual" value="{{ fields.variant|default('') }}"></label>
+      <small>Use a short name that distinguishes this option from others in the group.</small>
       <label>Warranty terms<textarea name="warranty" maxlength="500" rows="3">{{ fields.warranty|default('') }}</textarea></label>
+      <small>Enter the coverage period and any limits. Leave blank if you cannot confirm the warranty.</small>
       <label>Website category
         <input type="text" name="website_category" list="website-categories" maxlength="48" autocomplete="off"
                value="{{ fields.website_category|default('') }}" placeholder="Automatic · {{ automatic }}" aria-describedby="category-hint">
@@ -66,22 +72,22 @@
       <label>Card colour<input type="color" name="card_colour" value="{{ fields.card_colour or '#00784d' }}"></label>
       <label class="website-check"><input type="checkbox" name="use_art" value="1" {% if fields.use_art %}checked{% endif %}> Show logo instead of full product image</label>
       <label>Product image<input type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-describedby="website-image-formats"></label>
-      <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. The image appears above the product details.</small>
+      <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. On branded passes, the logo can appear on the pass and the image under Plan details.</small>
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}
       <fieldset id="search-editor" class="stacked-form" data-search-editor data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
-        <legend>Search &amp; sharing</legend>
-        <small class="muted">Leave optional fields empty for automatic text. Changes apply to this listing only.</small>
+        <legend>SEO &amp; activation</legend>
+        <small class="muted">The search title and description suggest how this product appears in search results. Leave them blank for automatic text.</small>
         <label>Search title<input name="seo_title" maxlength="100" value="{{ fields.seo_title|default('') }}" placeholder="{{ product.name }}"></label>
         <label>Search description<textarea rows="3" name="seo_description" maxlength="160" placeholder="What is included and who is this plan for?">{{ fields.seo_description|default('') }}</textarea></label>
-        <label>Product URL slug<input name="seo_slug" maxlength="75" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="{{ default_slug }}" value="{{ fields.seo_slug|default('') }}"></label>
+        <label>Product URL name (slug)<input name="seo_slug" maxlength="75" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="{{ default_slug }}" value="{{ fields.seo_slug|default('') }}"></label>
         <small class="muted">A permanent ID follows the slug so old product links can redirect after a rename.</small>
-        <label>Brand<input name="seo_brand" maxlength="48" value="{{ fields.seo_brand|default('') }}" placeholder="e.g. Canva"></label>
+        <label>Brand for search and brand pages<input name="seo_brand" maxlength="48" value="{{ fields.seo_brand|default('') }}" placeholder="e.g. Canva"></label>
         <label>Public plan and activation details<textarea rows="5" maxlength="3000" name="plan_details" placeholder="Duration, region, devices, activation and renewal. Never include private delivery details.">{{ fields.plan_details|default('') }}</textarea></label>
         <label class="website-check"><input type="checkbox" name="seo_hidden" value="1" {% if fields.seo_hidden %}checked{% endif %}> Exclude product page from search and sitemap</label>
-        <small class="muted">The listing remains visible to shoppers. Turn off website visibility to hide it from the store.</small>
-        <h3>Search preview</h3>
+        <small class="muted">This asks search engines to skip the page and removes it from the sitemap. To hide it from shoppers too, clear “Show this product on the website” above.</small>
+        <h3>Search preview</h3><small>Search engines may display different text.</small>
         <small data-search-url></small>
         <strong data-search-title></strong>
         <span data-search-description></span>
@@ -93,7 +99,7 @@
 </div>
 <section class="panel" id="public-copy">
  <h2>Storefront description &amp; FAQs</h2>
- <p>Save this section separately. It only changes the public website. Leave the description blank to use the original product text.</p>
+ <p>This is the text shoppers read on the product page. Save it separately with the button at the bottom. Leave it blank to use the default product description.</p>
  <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="content_action" value="copy"><input type="hidden" name="product" value="{{ product_id }}">

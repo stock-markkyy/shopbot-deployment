@@ -1,0 +1,16 @@
+{% if item.page == 'products' %}
+  {% if current_admin_role == 'owner' and product_stock_alert.count %}<span class="nav-badge stock-alert-badge stock-alert-{{ product_stock_alert.severity }}" title="{{ product_stock_alert.out_of_stock }} out of stock, {{ product_stock_alert.low_stock }} low stock">{{ product_stock_alert.count }}</span>{% endif %}
+  {% if current_admin_role == 'owner' and stock_upload_rejection_count %}<span class="nav-badge stock-rejection-badge stock-rejection-alert" title="{{ stock_upload_rejection_count }} rejected stock-manager upload log(s)">R{{ stock_upload_rejection_count }}</span>{% endif %}
+{% elif item.page == 'orders' %}
+  {% if pending_refund_request_count %}<span class="nav-badge refund-request-badge refund-request-alert" title="{{ pending_refund_request_count }} refund request{{ '' if pending_refund_request_count == 1 else 's' }} pending">R{{ pending_refund_request_count }}</span>{% endif %}
+{% elif item.page == 'pending_orders' %}
+  {% if pending_stock_order_count %}<span class="nav-badge">{{ pending_stock_order_count }}</span>{% endif %}
+{% elif item.page == 'payments' %}
+  {% if pending_payment_review_count %}<span class="nav-badge">{{ pending_payment_review_count }}</span>{% endif %}
+{% elif item.page == 'replacements' %}
+  {% if pending_replacement_report_count %}<span class="nav-badge">{{ pending_replacement_report_count }}</span>{% endif %}
+{% elif item.page == 'admins_panel' %}
+  {% if pending_payout_request_count %}<span class="nav-badge">{{ pending_payout_request_count }}</span>{% endif %}
+{% elif item.page == 'polls' %}
+  {% if poll_results_unread_count %}<span class="nav-badge" title="{{ poll_results_unread_count }} poll result(s) to review">{{ poll_results_unread_count }}</span>{% endif %}
+{% endif %}

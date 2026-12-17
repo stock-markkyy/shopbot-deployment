@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="{{ url_for('static',filename='website-seo.css') }}?v=1">{% endblock %}
 {% block content %}
 {% macro fields(action) %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="content_action" value="{{ action }}">{% endmacro %}
-<header class="page-header"><div><a href="{{ url_for('website_settings',view='seo') }}">← SEO centre</a><h1>Website content</h1></div>
+<header class="page-header"><div><a href="{{ url_for('website_settings',view='seo') }}">← SEO centre</a><h1>Blog &amp; reviews</h1><p>Write buying guides, moderate customer reviews or connect analytics and Trustpilot.</p></div>
 <nav class="seo-actions"><a href="#editor">Blog editor</a><a href="#reviews">Reviews</a><a href="#integrations">Integrations</a></nav></header>
 <div class="website-settings-grid">
 <section class="panel" id="editor">
@@ -32,7 +32,7 @@
 <small>Links to your independent reviews. Clear a field to disable it. Use public values only.</small>
 <button type="submit">Save integrations</button></form></section>
 </div></div>
-<section class="panel" id="reviews"><h2>Customer reviews</h2>
+<section class="panel" id="reviews"><h2>Customer reviews</h2><p class="panel-hint">Only approved reviews appear on product pages. Choose a status below to see its reviews.</p>
 <nav class="seo-actions">{% for key in ['pending','approved','declined'] %}<a class="website-action" href="{{ url_for('website_settings',view='content',state=key,_anchor='reviews') }}">{{ key|capitalize }}</a>{% endfor %}</nav>
 <p>{{ state|capitalize }} reviews · Check for private details, spam and abuse. Apply the same standard to every rating.</p>
 {% for review in reviews %}<article class="seo-item"><div><strong>{{ review.name }} · {{ review.rating }}/5</strong><p>{{ review.text }}</p></div>

@@ -3,15 +3,19 @@
 {% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=5">{% endblock %}
 {% block content %}
 <header class="page-header">
-  <div><h1>Website Storefront</h1><p>Manage the homepage, product listings, and customer support.</p></div>
+  <div><h1>Storefront &amp; listings</h1><p>Change what customers see on the website. Set prices and quantities in <a href="{{ url_for('products') }}">Products &amp; stock</a>.</p></div>
   <a class="website-action" href="{{ public_url }}" target="_blank" rel="noopener noreferrer">Open storefront ↗</a>
-  <a class="website-action" href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
-  <a class="website-action" href="{{ url_for('website_settings',view='content') }}">Blog, reviews &amp; integrations</a>
-  <a class="website-action" href="{{ url_for('website_settings',view='operations') }}">Sales &amp; operations</a>
 </header>
+<nav class="panel-jumps" aria-label="Storefront sections">
+  <a href="#homepage">Homepage</a><a href="#website-support">Support email</a>
+  <a href="#website-products">Product listings</a>
+  <a href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
+  <a href="{{ url_for('website_settings', view='content') }}">Blog &amp; reviews</a>
+  <a href="{{ url_for('website_settings', view='operations') }}">Sales &amp; operations</a>
+</nav>
 <div class="website-settings-grid">
-  <section class="panel">
-    <h2>Homepage</h2>
+  <section class="panel" id="homepage">
+    <h2>Homepage</h2><p class="panel-hint">The heading and description appear at the top of the shop. The featured product appears first in the rotating banner.</p>
     <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Store name<input name="name" maxlength="48" value="{{ configuration.name|default('') }}" placeholder="Use the current store name"></label>
@@ -36,14 +40,14 @@
     </section>
     <aside class="panel website-quick-links">
       <h2>Website payments</h2>
-      <a href="{{ url_for('payment_settings_form', _anchor='website-payments') }}"><strong>Payment Settings</strong><small>Set up deposit methods.</small><span aria-hidden="true">↗</span></a>
-      <a href="{{ url_for('payments') }}"><strong>Payment Reviews</strong><small>Review submitted transfers.</small><span aria-hidden="true">↗</span></a>
+      <a href="{{ url_for('payment_settings_form', _anchor='website-payments') }}"><strong>Payment Settings</strong><small>Choose how customers can add funds.</small><span aria-hidden="true">↗</span></a>
+      <a href="{{ url_for('payments') }}"><strong>Payment Reviews</strong><small>Check payments awaiting a decision.</small><span aria-hidden="true">↗</span></a>
     </aside>
   </div>
 </div>
 <section class="panel" aria-labelledby="website-products">
   <div class="website-list-heading">
-    <div><h2 id="website-products">Products</h2><p>Edit website categories, images and visibility.</p></div>
+    <div><h2 id="website-products">Product listings</h2><p>Choose Edit listing to change the pass, product description, FAQs, visibility or search text.</p></div>
     <form class="search-form" method="get" action="{{ url_for('website_settings') }}#website-products" role="search">
       <label class="sr-only" for="website-search">Search products</label>
       <input id="website-search" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Search products or categories">

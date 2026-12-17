@@ -7,10 +7,10 @@
 <section class="panel"><h2>{{ title }}</h2>
 {% for name,value in rows %}<p class="website-list-heading"><span>{{ name }}</span><strong>{{ value }}</strong></p>{% else %}<p>No records for this period.</p>{% endfor %}
 </section>{% endmacro %}
-<header class="page-header"><div><a href="{{ url_for('website_settings') }}">← Website Storefront</a><h1>Sales &amp; operations</h1>
+<header class="page-header"><div><a href="{{ url_for('website_settings') }}">← Storefront &amp; listings</a><h1>Sales &amp; operations</h1>
 <p>Website orders placed in the last {{ days }} calendar days, including today (UTC). Sales exclude revoked deliveries. Repeat buyers have multiple deliveries in this period.</p></div></header>
 <nav class="seo-actions">{% for n in [1,7,30,90] %}<a class="website-action" href="{{ url_for('website_settings',view='operations',days=n) }}">{{ 'Today' if n==1 else n|string+' days' }}</a>{% endfor %}
-<a href="#naira">Naira</a><a href="#country">Countries</a><a href="#case">Replacement requests</a></nav>
+<a href="#naira">Naira rate</a><a href="#country">Customer countries</a><a href="#country-history">Country history</a><a href="#case">Replacement requests</a></nav>
 <div class="seo-stats">{% for label,value in metrics %}<div class="panel">{{ label }}<strong>{{ value }}</strong></div>{% endfor %}</div>
 <div class="website-settings-grid">
 <div class="website-settings-side">
@@ -19,12 +19,12 @@
 {{ table('Searches in the store',searches) }}{{ table('Searches without matches',misses) }}
 </div>
 <div class="website-settings-side">
-<section class="panel" id="naira"><h2>Naira estimates</h2><p>Only customers who confirmed Nigeria see estimates. All payments remain in USDT.</p>
+<section class="panel" id="naira"><h2>Naira estimates</h2><p>Enter the naira equivalent of 1 USDT. Customers who confirm Nigeria see an estimated local price. Checkout amounts stay in USDT.</p>
 <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">{{ form('naira') }}
 <label>NGN per USDT<input name="rate" type="number" min="0" step="0.0001" max="10000000" value="{{ config_ng.rate|default('') }}"></label>
 <label class="website-check"><input type="checkbox" name="enabled" value="1" {% if config_ng.enabled %}checked{% endif %}> Show estimates</label>
 <button>Save rate</button></form></section>
-<section class="panel" id="country"><h2>Customer countries</h2>
+<section class="panel" id="country"><h2>Customer countries</h2><p class="panel-hint">Search by account email or review pending requests below. Approving a change updates the country on that account.</p>
 <form class="stacked-form" method="get" action="{{ url_for('website_settings') }}"><input type="hidden" name="view" value="operations">
 <label>Find account by email<input type="email" value="{{ q }}" name="customer"></label><button>Find account</button></form>
 <a href="{{ url_for('website_settings',view='operations',_anchor='country') }}">Pending changes</a>
@@ -44,7 +44,7 @@ Change to {{ countries.get(customer.country_request, customer.country_request) }
 {% if history_more %}<a href="{{ url_for('website_settings',view='operations',days=days,customer=q,country_page=country_page,history_page=history_page+1,_anchor='country-history') }}">Next history</a>{% endif %}
 </section>
 {{ table('Plan groups',families) }}
-<section class="panel"><h2>Requested email alerts</h2><strong>{{ waiting }} waiting</strong></section>
+<section class="panel"><h2>Restock email requests</h2><strong>{{ waiting }} waiting</strong></section>
 </div></div>
 <section class="panel" id="case"><h2>Website replacement requests</h2>
 <p>Updates appear on the receipt. Use the existing replacement process to deliver stock. Only mark a replacement sent after fulfilment.</p>

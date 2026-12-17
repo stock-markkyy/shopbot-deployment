@@ -7,7 +7,7 @@
   <div>
     <h1>Products & Stock</h1>
     {% if show_prices or show_status_controls %}
-      <p>Manage product prices, stock, enabled status, and product display order.</p>
+      <p>Choose Manage to add or remove stock. Edit prices and availability here. {% if can_access('website_settings') %}For product passes and descriptions, open <a href="{{ url_for('website_settings', _anchor='website-products') }}">Storefront &amp; listings</a>.{% endif %}</p>
     {% else %}
       <p>Stock manager view: only products assigned to you are shown. Product prices and product-detail controls are hidden. You can only add or remove your own stock.</p>
     {% endif %}

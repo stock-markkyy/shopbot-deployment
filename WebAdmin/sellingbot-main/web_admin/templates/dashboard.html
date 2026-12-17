@@ -4,29 +4,41 @@
 <div class="page-header">
   <div>
     <h1>Dashboard</h1>
-    <p>Live overview of your shop, payments, stock, users, and admin activity.</p>
+    <p>Review pending work below or use the <a href="{{ url_for('help_page') }}">Admin Map</a> to find a task.</p>
   </div>
   <div class="dashboard-actions" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+    <span class="maintenance-state">{{ 'Maintenance on' if maintenance else 'Maintenance off' }}</span>
     <form method="post" action="{{ url_for('set_maintenance') }}" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% if maintenance %}
-        <input type="hidden" name="mode" value="off"><button class="success" type="submit">Turn maintenance OFF</button>
+        <input type="hidden" name="mode" value="off"><button class="success" type="submit">End maintenance</button>
       {% else %}
-        <input type="hidden" name="mode" value="on"><button class="danger" type="submit">Turn maintenance ON</button>
+        <input type="hidden" name="mode" value="on"><button class="danger" type="submit">Start maintenance</button>
       {% endif %}
     </form>
   </div>
 </div>
 
-<section class="grid cards">
-  <a class="card" href="{{ url_for('users') }}"><span>Users</span><strong>{{ stats.users_total }}</strong><small>{{ stats.users_blocked }} blocked</small></a>
-  <a class="card" href="{{ url_for('products') }}"><span>Products</span><strong>{{ stats.products_enabled }}/{{ stats.products_total }}</strong><small>{{ stats.total_stock }} stock units</small></a>
-  <a class="card" href="{{ url_for('orders') }}"><span>Orders</span><strong>{{ stats.orders_total }}</strong><small>{{ stats.orders_delivered }} delivered</small></a>
-  <a class="card" href="{{ url_for('pending_orders') }}"><span>Pending stock orders</span><strong>{{ pending_stock }}</strong><small>paid orders waiting</small></a>
+<nav class="panel-jumps" aria-label="Common tasks">
+  <a href="{{ url_for('products') }}">Manage stock</a>
+  <a href="{{ url_for('website_settings', _anchor='website-products') }}">Edit website products</a>
+  <a href="{{ url_for('website_settings', view='operations') }}">View website sales</a>
+  <a href="{{ url_for('website_settings', view='content', _anchor='reviews') }}">Review customer feedback</a>
+</nav>
+<h2 class="work-heading">Pending work</h2>
+<section class="grid cards work-cards">
+  <a class="card" href="{{ url_for('pending_orders') }}"><span>Waiting for stock</span><strong>{{ pending_stock }}</strong><small>paid orders awaiting delivery</small></a>
   <a class="card" href="{{ url_for('orders', filter='status:refund_requested') }}"><span>Refund requests</span><strong>{{ pending_refunds }}</strong><small>manual refunds pending</small></a>
-  <a class="card" href="{{ url_for('payments') }}"><span>Payment review</span><strong>{{ pending_payments }}</strong><small>manual submissions</small></a>
+  <a class="card" href="{{ url_for('payments') }}"><span>Payment reviews</span><strong>{{ pending_payments }}</strong><small>transfers to check</small></a>
+  <a class="card" href="{{ url_for('replacements', status='pending') }}"><span>Replacement requests</span><strong>{{ pending_replacement_report_count }}</strong><small>item reports to check</small></a>
+</section>
+<h2 class="work-heading">Shop overview</h2>
+<section class="grid cards work-cards">
+  <a class="card" href="{{ url_for('users') }}"><span>Users</span><strong>{{ stats.users_total }}</strong><small>{{ stats.users_blocked }} blocked</small></a>
+  <a class="card" href="{{ url_for('products') }}"><span>Products enabled</span><strong>{{ stats.products_enabled }}/{{ stats.products_total }}</strong><small>{{ stats.total_stock }} in stock</small></a>
+  <a class="card" href="{{ url_for('orders') }}"><span>Orders</span><strong>{{ stats.orders_total }}</strong><small>{{ stats.orders_delivered }} delivered</small></a>
   <div class="card">
-    <span>Revenue / paid value</span>
+    <span>Paid order value</span>
     {% if 'usdt' in active_payment_currencies %}<strong>{{ money_usdt(stats.revenue_usdt) }}</strong>{% endif %}
     {% if 'inr' in active_payment_currencies %}<strong class="{% if 'usdt' in active_payment_currencies %}secondary-money{% endif %}">{{ money_inr(stats.revenue_inr) }}</strong>{% endif %}
     {% if not active_payment_currencies %}<strong>—</strong><small>No enabled payment methods</small>{% else %}<small>showing enabled payment currencies only</small>{% endif %}
