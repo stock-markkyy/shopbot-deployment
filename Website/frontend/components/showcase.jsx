@@ -34,7 +34,8 @@ export function Mark({ brand, uid }) {
 }
 
 export function ProductMark({ product, uid }) {
-  if (product.logo_url) return <svg viewBox="0 0 100 100" aria-hidden="true">
+  if (product.logo_url) return <svg viewBox="0 0 100 100" aria-hidden="true"
+    className={identity(product).brand === 'chatgpt' ? 'sm-chat' : undefined}>
     <image href={product.logo_url} width="100" height="100" preserveAspectRatio="xMidYMid meet" />
   </svg>;
   return <Mark brand={identity(product).brand} uid={uid} />;
@@ -54,6 +55,11 @@ export function passName(p) {
   return [label, plan || p.variant || ''];
 }
 
+// Keep full listing artwork in the plan details when a pass has its own icon.
+export function hasPlanImage(p) {
+  return Boolean(p.image_url && (p.logo_url || ['spotify','youtube','chatgpt','nordvpn','capcut','lovable'].includes(identity(p).brand)));
+}
+
 export function PassFace({product:p, detail=false, index}) {
   const [name,plan] = passName(p);
   const price = money(p.price);
@@ -61,7 +67,7 @@ export function PassFace({product:p, detail=false, index}) {
     <span className="sm-scene" data-scene={identity(p).scene} aria-hidden="true" />
     <span className="sm-serial"><span>{p.group}</span><span>SM / {index == null ? p.id.slice(-4) : String(index+1).padStart(2,'0')}</span></span>
     <strong className="sm-title" data-long={name.length>12 || undefined}>{name}</strong>
-    {p.image_url ? <img className="sm-photo" src={p.image_url} alt={p.image_alt || p.name} width={p.image_width} height={p.image_height} loading={detail?'eager':'lazy'} /> :
+    {p.image_url && !hasPlanImage(p) ? <img className="sm-photo" src={p.image_url} alt={p.image_alt || p.name} width={p.image_width} height={p.image_height} loading={detail?'eager':'lazy'} /> :
       <span className="sm-logo"><ProductMark product={p} uid={'face-'+p.id} /></span>}
     <span className="sm-plan">{plan}</span>
     <span className="sm-term">{[p.term, p.available?'In stock':'Sold out'].filter(Boolean).join(' · ')}</span>

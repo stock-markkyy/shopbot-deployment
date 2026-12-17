@@ -1,5 +1,5 @@
 import { Estimate,PlanTools,Suggestions } from './shopping';
-import { Deck, PassFace, PassGallery, PassRail, passName, identity } from './showcase';
+import { Deck, hasPlanImage, PassFace, PassGallery, PassRail, passName, identity } from './showcase';
 import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Submit, money, path, query } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
@@ -154,7 +154,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
         {summary && <p className="multiline">{summary}</p>}
         <div className="sm-facts">
           {term && <span><Icon kind="time"/>{term}</span>}
-          {warranty && <span><Icon kind="shield"/>{warranty}{!/warranty/i.test(warranty) && ' warranty'}</span>}
+          {warranty && <span><Icon kind="shield"/>{warranty.replace(/^(\d+) (day|week|month|year)s?$/i,'$1-$2')}{!/warranty/i.test(warranty) && ' warranty'}</span>}
         </div>
         {maintenance || !available || safety_notice ? <>
           <div className="sm-bill">{cost(product.price)}</div>
@@ -170,8 +170,10 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           <small className="sm-fine">{money(product.price)} USDT each · Minimum quantity {product.min}</small>
         </Form>}
         {!available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}
-        {(long || plan_details || warranty) && <details open={Boolean(eligibility || safety_notice)}>
+        {(long || plan_details || warranty || hasPlanImage(product)) && <details open={Boolean(eligibility || safety_notice)}>
           <summary>{eligibility?'Check eligibility before buying':safety_notice?'Account safety':'Plan details'}</summary>
+          {hasPlanImage(product) && <img src={product.image_url} width={product.image_width} height={product.image_height}
+            alt={product.image_alt || product.name} loading="lazy" decoding="async" />}
           {long && <p className="multiline">{description}</p>}
           {plan_details && <p className="multiline">{plan_details}</p>}
           {!plan_details && warranty && <p>Warranty · {warranty}</p>}
