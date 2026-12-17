@@ -3,10 +3,15 @@ import { collectionCopy } from './collections';
 import { Tile } from './showcase';
 
 export function Collection({ collection, products, kind, maintenance, context }) {
+  const parent = products[0];
+  const children = new Map(products.filter(p => p.subgroup_path && !p.seo_hidden).map(p => [p.subgroup_path, p.subgroup]));
   const available = products.filter(p => p.available).length;
   return <div className="wrap page">
-    <Breadcrumbs links={[[ 'Home', '/' ], [ 'Shop', '/catalogue' ]]} current={collection} />
+    <Breadcrumbs links={[[ 'Home', '/' ], [ 'Shop', '/catalogue' ], ...(kind === 'subgroup' ? [[parent.group, parent.category_path]] : [])]} current={collection} />
     <Heading title={collection}>{collectionCopy({collection, products, kind})}</Heading>
+    {kind === 'category' && children.size > 0 && <nav className="shop-pills" aria-label={collection + ' subgroups'}>
+      {[...children].map(([path, title]) => <a href={path} key={path}>{title}</a>)}
+    </nav>}
     <p>{context.shop_name} · Prices in USDT · {available ? available + ' of ' + products.length + ' in stock' : 'Currently sold out'}</p>
     {!available && <p>Open a listing and sign in for a restock alert, or browse other products.</p>}
     {maintenance && <p className="notice">Checkout is temporarily paused. You can still browse.</p>}

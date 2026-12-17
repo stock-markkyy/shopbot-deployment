@@ -573,3 +573,33 @@ def test_grouped_stock_is_split_out_by_plan():
     page = get("/product/" + pid)
     assert page["product"]["available_count"] == 3
     assert sorted(v["stock"] for v in page["variants"]) == [2, 3]
+
+
+def test_nested_subgroup_browsing_and_old_chatgpt_category():
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one(dict(_id=key, website_category="ChatGPT"))
+    db.products.insert_one(dict(name="Lovable 1m", price_usdt=1, enabled=True, stock=["x"]))
+    catalogue = get("/catalogue?group=AI+Tools")
+    assert catalogue["subgroups"] == ["ChatGPT", "Lovable"]
+    assert len(catalogue["products"]) == 2
+    child = get("/catalogue?group=AI+Tools&subgroup=ChatGPT")
+    assert [p["id"] for p in child["products"]] == [pid]
+    path = "/category/ai-tools/chatgpt"
+    assert child["products"][0]["subgroup_path"] == path
+    assert get(path)["kind"] == "subgroup"
+    assert client.get("/category/chatgpt").status_code == 301
+    assert path in client.get("/sitemap.xml").text
+    assert len(get("/category/ai-tools")["products"]) == 2
+    db.storefront_listings.update_one({"_id": key}, {"$set": dict(website_category="AI Tools", website_subgroup="Writing")})
+    assert get("/catalogue?q=writing")["products"][0]["subgroup"] == "Writing"
+    db.storefront_listings.update_one({"_id": key}, {"$set": dict(website_subgroup="")})
+    assert get("/product/" + pid)["product"]["subgroup"] == ""
+
+
+def test_supplier_description_and_manual_override():
+    key = db.products.find_one()["_id"]
+    db.products.update_one({}, {"$set": {"description": "1M - ACTIVATION LINK • 2 DEVICES • NO RENEW"}})
+    product = get("/product/" + pid)["product"]
+    assert product["description"] == "Access lasts 1 month.\nUse the activation link to set up your plan.\nUse the plan on 2 devices.\nThis plan does not renew."
+    db.website_copy.insert_one({"_id": key, "copy": "Specific owner wording"})
+    assert get("/product/" + pid)["product"]["description"] == "Specific owner wording"

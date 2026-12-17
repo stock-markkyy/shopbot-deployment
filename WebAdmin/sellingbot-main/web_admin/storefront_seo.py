@@ -86,6 +86,16 @@ def collections(products):
             group = result.setdefault(path, {'kind': kind, 'name': name, 'path': path, 'products': []})
             group['products'].append(product)
             product[kind + '_path'] = path
+    for product in products:
+        name = product.get("subgroup")
+        if not name:
+            continue
+        suffix = collection_path("category", name).split("/")[-1]
+        path = product["category_path"] + "/" + suffix
+        if path in result and result[path]["name"] != name:
+            path += "-" + key(name)
+        product["subgroup_path"] = path
+        result.setdefault(path, {"kind": "subgroup", "name": name, "path": path, "products": []})["products"].append(product)
     return result
 
 

@@ -71,11 +71,12 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
   </>;
 }
 
-export function Catalogue({ groups, products, selected, query: search, sort, in_stock, sold_out, filtered, maintenance }) {
+export function Catalogue({ subgroups = [], subgroup, groups, products, selected, query: search, sort, in_stock, sold_out, filtered, maintenance }) {
   const filters = { q: search, sort, stock: in_stock ? '1' : sold_out ? 'sold' : '' };
   return <div className="wrap page" data-catalogue>
     <form className="shop-controls" method="get" action={allProducts} role="search" data-catalogue-form>
       <input type="hidden" name="group" defaultValue={selected} />
+      <input type="hidden" name="subgroup" defaultValue={subgroup} />
       <div className="shop-head">
         <h1>Browse products</h1>
         <div className="search home-search"><Search value={search} /></div>
@@ -101,8 +102,13 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
       </div>
     </form>
     <div data-results aria-busy="false">
+      {subgroups.length > 0 && <nav className="shop-pills" aria-label={selected + ' subgroups'}>
+        {['', ...subgroups].map(name => <a key={name} data-subgroup={name}
+          aria-current={(subgroup || '') === name ? 'true' : undefined}
+          href={query(allProducts, {...filters, group: selected, subgroup: name})}>{name || 'All ' + selected}</a>)}
+      </nav>}
       <div className="result-line">
-        <p data-result-count>{products.length} {products.length === 1 ? 'product' : 'products'}{selected && ` in ${selected}`}</p>
+        <p data-result-count>{products.length} {products.length === 1 ? 'product' : 'products'}{selected && ` in ${[selected, subgroup].filter(Boolean).join(' › ')}`}</p>
         {(filtered || sort) && <a className="text-link" data-clear-filters href={allProducts}>Clear filters</a>}
         {maintenance && <span className="shop-paused">Checkout is temporarily paused</span>}
       </div>
@@ -134,7 +140,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
     <b data-order-total>{money(amount)}</b> <small>USDT</small>
     <Estimate amount={amount} rate={product.ngn} /></div>;
   return <div className="wrap page">
-    <Breadcrumbs links={[[ 'Shop', allProducts ], [product.group, categoryUrl]]} current={product.name} />
+    <Breadcrumbs links={[[ 'Shop', allProducts ], [product.group, categoryUrl], ...(product.subgroup ? [[product.subgroup, product.subgroup_path]] : [])]} current={product.name} />
     <div className="sm-detail" data-skin={identity(product).brand} data-tint={product.card_colour}>
       <div className="sm-display">
         <div className="sm-orbit" />

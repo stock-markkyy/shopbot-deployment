@@ -85,7 +85,7 @@ export function Tile({ product:p, index }) {
   return <a className="sm-pass" href={p.public_path || path('/product',p.id)} draggable="false"
     aria-label={['View '+p.name,p.choices>1 && p.choices+' plans',money(p.price)+' USDT',stockLabel(p)].filter(Boolean).join(' · ')}
     data-skin={identity(p).brand} data-tint={p.card_colour} data-product-tile data-group={p.group}
-    data-stock-label={stockLabel(p)} data-available={String(p.available)} data-search={[p.name,p.group,p.term,p.family,p.variant].join(' ').toLowerCase()}>
+    data-stock-label={stockLabel(p)} data-available={String(p.available)} data-search={[p.name,p.group,p.subgroup,p.term,p.family,p.variant].join(' ').toLowerCase()}>
     <PassFace product={p} index={index} />
   </a>;
 }

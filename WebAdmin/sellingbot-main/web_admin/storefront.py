@@ -34,6 +34,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
+from web_admin.product_copy import hierarchy
 from web_admin.product_guides import guide_slug, is_product_guide, make_guide
 from web_admin.product_defaults import brand_for, shorten
 from web_admin.pass_preview import pass_image
@@ -339,6 +340,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         group = str(row.get("shop_group") or "").strip()
         kind = _product_kind(f"{name} {group}")
         group = (listing or {}).get("website_category") or group or PRODUCT_CATEGORIES[kind]
+        group, subgroup = hierarchy(name, group, (listing or {}).get("website_subgroup"))
         stock = max(0, int(row.get("available_stock") or 0))
         minimum = shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1)
         maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
@@ -356,7 +358,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "seo_hidden": bool(media.get("seo_hidden")), "brand_name": brand_name,
                 "plan_details": media.get("plan_details", ""),
                 "card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
-                "id": product_id, "name": name, "group": group, "term": term, "kind": kind,
+                "id": product_id, "name": name, "group": group, "subgroup": subgroup, "term": term, "kind": kind,
                 "db_key": row["_id"], "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or shorten(name, 160),
                 "preview_image": url or url_for("product_image", product_id=product_id, version="pass"),
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
@@ -408,6 +410,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def catalogue():
         query = request.args.get("q", "").strip()[:100]
         selected = request.args.get("group", "").strip()[:100]
+        subgroup = request.args.get("subgroup", "").strip()[:48] if selected else ""
+        if selected.casefold() == "chatgpt":
+            selected, subgroup = "AI Tools", "ChatGPT"
         in_stock = request.args.get("stock") == "1"
         sold_out = request.args.get("stock") == "sold"
         sort = request.args.get("sort", "")
@@ -417,6 +422,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         groups = product_groups(all_products)
         products = [item for item in all_products
                     if (not selected or item["group"] == selected)
+                    and (not subgroup or item["subgroup"] == subgroup)
                     and query.casefold() in tools.search_text(item)
                     and (not in_stock or item["available"]) and (not sold_out or not item["available"])]
         if sort.startswith("price"):
@@ -426,6 +432,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         else:
             products.sort(key=lambda item: not item["available"])
         return render_page("catalogue.html", products=tools.collapse(products) if not query else products, groups=groups, category_paths={p["group"]: p["category_path"] for p in all_products if not p["seo_hidden"]}, query=query, count=len(all_products),
+                               subgroup=subgroup, subgroups=sorted({p["subgroup"] for p in all_products
+                                       if p["group"] == selected and p["subgroup"]}, key=str.casefold),
                                selected=selected, in_stock=in_stock, sold_out=sold_out, sort=sort, filtered=bool(query or selected or in_stock or sold_out),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
@@ -445,11 +453,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         return render_page("guides.html", article=article, guides=published if article else {k: dict(title=v["title"], intro=v["intro"]) for k,v in published.items()})
 
+    @app.get("/category/<parent>/<slug>")
     @app.get("/category/<slug>")
     @app.get("/brand/<slug>")
-    def collection(slug):
+    def collection(slug, parent=None):
         groups = seo.collections(listed_products())
         entry = groups.get(request.path)
+        if not entry and request.path == "/category/chatgpt" and "/category/ai-tools/chatgpt" in groups:
+            return redirect("/category/ai-tools/chatgpt", 301)
         if not entry:
             abort(404)
         return render_page("collection.html", collection=entry["name"], kind=entry["kind"],
@@ -647,6 +658,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             name = product["name"]
             group = listing.get("website_category") or product.get("shop_group") or PRODUCT_CATEGORIES[_product_kind(name)]
             brand = listing.get("seo_brand") or brand_for(name, listing.get("card_brand"))
+            group, child = hierarchy(name, group, listing.get("website_subgroup"))
+            group = " › ".join(filter(None, (group, child)))
             raw = pass_image(name[:150], group[:48], brand, _plan_term(name))
             return listing_settings.image_response({"image_data":raw, "image_version":hashlib.sha256(raw).hexdigest()}, public=True)
         return listing_settings.listing_asset(db, product["_id"], version, public=True)

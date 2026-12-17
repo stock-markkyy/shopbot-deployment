@@ -52,6 +52,7 @@ export function metadata(view, data, name, fallback, filtered) {
       description = data.collection + ' on ' + name + '. ' + collectionCopy(data);
       hidden = !data.products.some(p => !p.seo_hidden);
       crumbs.push(shop);
+      if (data.kind === 'subgroup') crumbs.push([data.products[0].group, data.products[0].category_path]);
       break;
     case 'product': {
       const p = data.product;
@@ -62,6 +63,7 @@ export function metadata(view, data, name, fallback, filtered) {
       hidden = p.seo_hidden;
       image = p.image_url || p.preview_image || p.logo_url;
       crumbs.push(shop, [p.group, p.category_path]);
+      if (p.subgroup) crumbs.push([p.subgroup, p.subgroup_path]);
       const seller = { ...org, '@type': 'Organization', name, url: site + '/' };
       const offers = offer(p, data.maintenance, seller);
       if (!offers) {

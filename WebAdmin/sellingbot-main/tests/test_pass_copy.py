@@ -62,3 +62,14 @@ def test_defaults_keep_safety_notice_and_hide_unsafe_steps():
     faq = apply_defaults(item, [["Activate?", "Open /api/auth/session"]])
     assert "/api/auth/session" not in str((item, faq))
     assert item["safety_notice"] and "Never share" in faq[0][1]
+
+
+def test_supplier_language_keeps_restrictions_and_is_stable():
+    from web_admin.product_copy import format_supplier, quality_flags
+    copy = format_supplier("3m • 2 devices • no renew • 7 days warranty • UK only")
+    assert "Access lasts 3 months." in copy and "This plan does not renew." in copy
+    assert "The warranty lasts 7 days." in copy and "UK only." in copy
+    assert format_supplier(copy) == copy
+    plan = {"name": "Premium 3m", "term": "3 months", "group": "AI Tools"}
+    assert not quality_flags(plan, copy, {})
+    assert any("duration" in x for x in quality_flags(plan, copy, {"seo_title":"Premium 1m"}))

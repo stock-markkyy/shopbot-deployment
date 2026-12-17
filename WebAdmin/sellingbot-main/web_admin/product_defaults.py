@@ -1,6 +1,7 @@
 """Derive public text from listing fields only. Never store computed copy as an override."""
 import re
 from markupsafe import Markup
+from .product_copy import format_supplier
 from .pass_copy import prepare_pass, session_risk
 from .storefront_listings import BRANDS
 
@@ -74,6 +75,9 @@ def apply_defaults(item, faq=None, source_description="", safety_choices=None):
                             for key, options in SAFETY_OPTIONS.items())
         item["plan_details"] = answer
         return [[question, answer]]
+    reviewed = original != item["description"]
+    if source_description and original and not reviewed and not (safety_choices or {}).get("copy"):
+        item["description"] = format_supplier(source_description)
     group = item["group"]
     advice = ADVICE.get((item.get("brand_name") or "").casefold()) or ADVICE.get(
         group.casefold(), "Confirm the activation method, regional restrictions and renewal terms with support before paying.")
@@ -92,7 +96,6 @@ def apply_defaults(item, faq=None, source_description="", safety_choices=None):
         # Keep links, activation steps and login instructions out of automatic snippets.
         if len(description) < 30 or re.search(r"(?i)https?:|www\.|@|password|session|log[ -]?in|token|\bcode\b|paste", description):
             description = advice
-        reviewed = original != item["description"]
         prefix = "" if reviewed or description.casefold().startswith(title.casefold()) else title + ". "
         item["seo_description"] = shorten(prefix + description, 160)
     if faq:
@@ -104,7 +107,7 @@ def apply_defaults(item, faq=None, source_description="", safety_choices=None):
     if item.get("eligibility"):
         pairs.append(["Can I redeem this YouTube trial with a previous subscription?",
                       "This offer requires an account with no current or previous plan. Check the eligible regions above and redeem within seven days of purchase."])
-    elif original != item["description"]:
+    elif reviewed:
         pairs.append([f"What does {label} include?", item["description"]])
     pairs.append([f"What should I check before buying {label}?", advice])
     if warranty:

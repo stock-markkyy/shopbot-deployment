@@ -19,7 +19,7 @@ def digest(*values):
 
 
 def search_text(p):
-    return " ".join([p["name"], p["group"], p["family"], p["variant"], p["term"]]).casefold()
+    return " ".join([p["name"], p["group"], p.get("subgroup", ""), p["family"], p["variant"], p["term"]]).casefold()
 
 
 def rate(db, shop):

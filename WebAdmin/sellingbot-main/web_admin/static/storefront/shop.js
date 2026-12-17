@@ -171,6 +171,7 @@ if (catalogue) {
       for (const category of catalogue.querySelectorAll('[data-category]')) {
         const state = new FormData(form);
         state.set('group', category.dataset.category);
+        state.delete('subgroup');
         category.href = catalogueUrl(state);
         if (category.dataset.category === form.elements.group.value) category.setAttribute('aria-current', 'true');
         else category.removeAttribute('aria-current');
@@ -198,9 +199,10 @@ if (catalogue) {
   stock.addEventListener('change', () => void refreshCatalogue());
   catalogue.addEventListener('click', (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = event.target.closest('[data-category], [data-clear-filters]');
+    const link = event.target.closest('[data-category], [data-subgroup], [data-clear-filters]');
     if (!link) return;
     event.preventDefault();
+    if (form.elements.subgroup) form.elements.subgroup.value = link.dataset.subgroup || '';
     if (link.hasAttribute('data-category')) form.elements.group.value = link.dataset.category;
     if (link.hasAttribute('data-clear-filters')) {
       query.value = '';
