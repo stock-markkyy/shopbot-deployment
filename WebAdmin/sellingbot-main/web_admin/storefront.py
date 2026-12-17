@@ -404,6 +404,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         query = request.args.get("q", "").strip()[:100]
         selected = request.args.get("group", "").strip()[:100]
         in_stock = request.args.get("stock") == "1"
+        sold_out = request.args.get("stock") == "sold"
         sort = request.args.get("sort", "")
         if sort not in {"price-asc", "price-desc", "name"}:
             sort = ""
@@ -412,7 +413,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         products = [item for item in all_products
                     if (not selected or item["group"] == selected)
                     and query.casefold() in tools.search_text(item)
-                    and (not in_stock or item["available"])]
+                    and (not in_stock or item["available"]) and (not sold_out or not item["available"])]
         if sort.startswith("price"):
             products.sort(key=lambda product: product["price"], reverse=sort == "price-desc")
         elif sort == "name":
@@ -420,7 +421,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         else:
             products.sort(key=lambda item: not item["available"])
         return render_page("catalogue.html", products=tools.collapse(products) if not query else products, groups=groups, category_paths={p["group"]: p["category_path"] for p in all_products if not p["seo_hidden"]}, query=query, count=len(all_products),
-                               selected=selected, in_stock=in_stock, sort=sort, filtered=bool(query or selected or in_stock),
+                               selected=selected, in_stock=in_stock, sold_out=sold_out, sort=sort, filtered=bool(query or selected or in_stock or sold_out),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/sitemap.xml")

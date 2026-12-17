@@ -72,6 +72,11 @@ export function metadata(view, data, name, fallback, filtered) {
       return { title: fallback + ' · ' + name, hidden: true };
   }
   const graph = entity ? [entity] : [];
+  if (!hidden && ['catalogue','collection'].includes(view)) {
+    const items = data.products.filter(p => !p.seo_hidden && p.public_path);
+    if (items.length) graph.push({ '@type':'ItemList', itemListElement:items.map((p,i) =>
+      ({ '@type':'ListItem', position:i+1, name:p.name, url:site+p.public_path })) });
+  }
   if (path !== '/') {
     crumbs.push([title, path]);
     graph.push({ '@type': 'BreadcrumbList', itemListElement: crumbs.map(([label, route], i) =>

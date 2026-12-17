@@ -22,24 +22,15 @@ export function Mark({ brand, uid }) {
     case 'spotify': return <svg aria-hidden="true" viewBox="0 0 100 100" className="brand-svg-spotify"><circle cx="50" cy="50" r="48" fill="#50ee95"/><path d="M20 36Q50 25 81 41M24 51Q50 42 76 56M29 65Q50 59 70 70" fill="none" stroke="#101312" strokeWidth="7" strokeLinecap="round"/></svg>;
     case 'youtube': return <svg aria-hidden="true" viewBox="0 0 100 100"><rect x="2" y="16" width="96" height="68" rx="19" fill="#e00"/><path d="M41 34V66L68 50Z" fill="#fff"/></svg>;
     case 'nordvpn': return <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#2653ee"/><path d="M9 70L34 33L42 44L54 23L91 70L63 46L68 63L53 49L41 63L39 50Z" fill="#fff"/></svg>;
-    case 'capcut': return <svg aria-hidden="true" viewBox="0 0 100 100"><path d="M93 12L10 68V79H90V68L10 29V21H88V28L10 68M10 29L94 88" stroke="#fff" strokeWidth="7" fill="none"/></svg>;
+    case 'capcut': return <svg className="sm-capcut" aria-hidden="true" viewBox="0 0 100 100"><path d="M93 12L10 68V79H90V68L10 29V21H88V28L10 68M10 29L94 88" stroke="#fff" strokeWidth="7" fill="none"/></svg>;
     case 'lovable': return <svg aria-hidden="true" viewBox="0 0 100 100"><defs><linearGradient id={'lov-' + uid} x2=".2" y2="1"><stop stopColor="#ff7626"/><stop offset=".5" stopColor="#fc3272"/><stop offset="1" stopColor="#5552ff"/></linearGradient></defs><path fill={'url(#lov-' + uid + ')'} d="M10 90V31A22 22 0 0 1 54 31V46A24 24 0 1 1 70 90Z"/></svg>;
     case 'netflix': return <svg aria-hidden="true" viewBox="0 0 100 100"><rect x="14" y="10" width="22" height="80" rx="4" fill="#b20710"/><rect x="64" y="10" width="22" height="80" rx="4" fill="#b20710"/><path d="M14 10H36L86 90H64Z" fill="#e50914"/></svg>;
-    case 'chatgpt': return <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#60fba4" strokeWidth="8"/><circle cx="50" cy="50" r="18" fill="#60fba4"/></svg>;
+    case 'chatgpt': return <svg viewBox="0 0 100 100" className="sm-chat" aria-hidden="true">
+      <image href="/assets/pass-chat.webp" width="100" height="100" />
+    </svg>;
     case 'canva': return <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#00c4cc"/><path d="M64 36A18 18 0 1 0 64 64" fill="none" stroke="#fff" strokeWidth="10" strokeLinecap="round"/></svg>;
     default: return <Glyph kind={brand} />;
   }
-}
-
-export function cardTint(product) {
-  const colour = product.card_colour;
-  if (!/^#[0-9a-f]{6}$/i.test(colour)) return undefined;
-  return node => {
-    if (!node) return;
-    node.style.setProperty('--glow', colour);
-    node.style.setProperty('--dark', 'color-mix(in srgb, ' + colour + ' 24%, #060910)');
-    node.style.setProperty('--c', 'color-mix(in srgb, ' + colour + ' 42%, white)');
-  };
 }
 
 export function ProductMark({ product, uid }) {
@@ -49,36 +40,73 @@ export function ProductMark({ product, uid }) {
   return <Mark brand={identity(product).brand} uid={uid} />;
 }
 
-export function Tile({ product }) {
-  const { brand, scene } = identity(product);
-  const { name, group, term, available, image_url, id } = product;
-  const title = product.choices > 1 ? product.family + ' · ' + product.choices + ' plans' : name;
-  return <a className={'product-card tile' + (image_url ? ' has-listing-image' : '')}
-    href={product.public_path || path('/product', id)} aria-label={'View ' + title}
-    ref={cardTint(product)} data-brand={brand} data-product-tile data-group={group}
-    data-search={[name, group, term, product.family, product.variant].join(' ').toLowerCase()}>
-    <div className="cover">
-      {image_url ? <img className="cover-photo" src={image_url} width={product.image_width}
-        height={product.image_height} alt="" loading="lazy" decoding="async" /> : <>
-        <div className="cover-scene" data-scene={scene} aria-hidden="true" />
-        <div className="emblem" aria-hidden="true"><ProductMark product={product} uid={id} /></div>
-      </>}
-    </div>
-    <div className="info">
-      <div className="row meta"><span>{group}</span>
-        <div className="meta-pills">{term && <i>{term}</i>}{!available && <i className="meta-soldout">Sold out</i>}</div>
-      </div>
-      <h3>{title}</h3>
-      <div className="row price">
-        <b>{money(product.price)} <small>USDT</small>{product.ngn && <small className="estimate">≈ ₦{Math.round(product.ngn*product.price).toLocaleString('en-US')}</small>}</b>
-        <span className="go product-open" aria-hidden="true"><Diagonal /></span>
-      </div>
-    </div>
+const brands = { spotify:'Spotify', youtube:'YouTube', nordvpn:'NordVPN', capcut:'CapCut', lovable:'Lovable', chatgpt:'ChatGPT', netflix:'Netflix', canva:'Canva' };
+
+export function passName(p) {
+  const {brand} = identity(p);
+  const label = brands[brand] || p.brand_name;
+  const name = p.choices > 1 ? p.family : p.name.trim();
+  if (p.choices > 1) return [name, p.choices + ' plans'];
+  if (!label || !name.toLowerCase().startsWith(label.toLowerCase())) return [name, p.variant || ''];
+  const tail = name.slice(label.length).trim();
+  const plan = (p.term ? tail.replace(/\b\d+\s*(?:months?|weeks?|days?|years?|[mdwy])\b/i,'') : tail)
+    .replace(/^[\s·•-]+|[\s·•-]+$/g,'').replace(/\s+/g,' ').replace(/^plus\b/i,'Plus').replace('1200 Credits','· 1,200 credits');
+  return [label, plan || p.variant || ''];
+}
+
+export function PassFace({product:p, detail=false, index}) {
+  const [name,plan] = passName(p);
+  const price = money(p.price);
+  return <span className="sm-paper">
+    <span className="sm-scene" data-scene={identity(p).scene} aria-hidden="true" />
+    <span className="sm-serial"><span>{p.group}</span><span>SM / {index == null ? p.id.slice(-4) : String(index+1).padStart(2,'0')}</span></span>
+    <strong className="sm-title" data-long={name.length>12 || undefined}>{name}</strong>
+    {p.image_url ? <img className="sm-photo" src={p.image_url} alt={p.image_alt || p.name} width={p.image_width} height={p.image_height} loading={detail?'eager':'lazy'} /> :
+      <span className="sm-logo"><ProductMark product={p} uid={'face-'+p.id} /></span>}
+    <span className="sm-plan">{plan}</span>
+    <span className="sm-term">{[p.term, p.available?'In stock':'Sold out'].filter(Boolean).join(' · ')}</span>
+    <span className="sm-stub">
+      <span data-long={price.length>8 || undefined}>{price} <small>USDT</small>
+        {!!p.ngn && <small className="sm-est">≈ ₦{Math.round(p.ngn*p.price).toLocaleString('en-US')}</small>}</span>
+      <span className="sm-bars" />
+    </span>
+    {detail && <span className="sm-reverse"><small>PASS DETAILS</small><strong>{name}</strong>
+      <span>{p.description || p.name}</span><small>{[p.term,'Digital delivery'].filter(Boolean).join(' · ')}</small></span>}
+  </span>;
+}
+
+export function Tile({ product:p, index }) {
+  return <a className="sm-pass" href={p.public_path || path('/product',p.id)} draggable="false"
+    aria-label={['View '+p.name,p.choices>1 && p.choices+' plans',money(p.price)+' USDT',p.available?'In stock':'Sold out'].filter(Boolean).join(' · ')}
+    data-skin={identity(p).brand} data-tint={p.card_colour} data-product-tile data-group={p.group}
+    data-available={String(p.available)} data-search={[p.name,p.group,p.term,p.family,p.variant].join(' ').toLowerCase()}>
+    <PassFace product={p} index={index} />
   </a>;
 }
 
-export function Diagonal() {
-  return <svg width="44" height="44" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.6" aria-hidden="true"><path d="M5 19L19 5M5 5H19V19" /></svg>;
+export function PassRail({products, links=false}) {
+  const Tag = links ? 'a' : 'button';
+  return <div className="sm-rail">{products.map(p=>
+    <Tag key={p.id} className="sm-pick" {...(links ? {href:p.public_path || path('/product',p.id)} : {type:'button','aria-pressed':false})}
+      aria-label={(links?'View ':'Show ')+p.name+' · '+money(p.price)+' USDT'}>
+      <ProductMark product={p} uid={'rail-'+p.id} />
+      <span><b>{passName(p)[0]}</b><small>{money(p.price)} USDT</small></span>
+    </Tag>)}</div>;
+}
+
+export function PassGallery({products}) {
+  return <section className="sm-gallery" aria-label="Product passes" data-gallery>
+    <div className="sm-stage">
+      {products.map((p,i)=><Tile key={p.id} product={p} index={i} />)}
+    </div>
+    <div className="sm-actions">
+      <button type="button" data-move="-1" aria-label="Previous pass">←</button>
+      <a className="sm-open" href={products[0].public_path || path('/product',products[0].id)}>View plan</a>
+      <button type="button" data-move="1" aria-label="Next pass">→</button>
+    </div>
+    <div className="sm-status" role="status" />
+    <PassRail products={products}/>
+  </section>;
 }
 
 function term(product) {

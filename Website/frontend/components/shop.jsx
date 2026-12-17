@@ -1,6 +1,6 @@
 import { Estimate,PlanTools,Suggestions } from './shopping';
-import { Deck, Diagonal, Tile, ProductMark, cardTint, identity } from './showcase';
-import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Stock, Submit, Values, money, path, query } from './ui';
+import { Deck, PassFace, PassGallery, PassRail, passName, identity } from './showcase';
+import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Submit, money, path, query } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
 const allProducts = '/catalogue';
@@ -16,31 +16,15 @@ function Search({ home = false, value }) {
   </>;
 }
 
-function ProductArt({ product, featured = false }) {
-  if (product.image_url) {
-    return <img className={featured ? 'featured-upload' : 'product-visual listing-upload'}
-      src={product.image_url} width={product.image_width} height={product.image_height} alt={product.image_alt}
-      fetchPriority="high" />;
-  }
-  if (product.nord_art && !product.card_brand && !product.card_colour) {
-    return <img className={featured ? undefined : 'product-visual'} src="/assets/shop-nordvpn.webp" width="1392" height="928"
-      alt="Nord VPN 3M shown on a laptop screen" fetchPriority="high" />;
-  }
-  if (!featured) {
-    const { brand, scene } = identity(product);
-    return <div ref={cardTint(product)} className="detail-cover tile" data-brand={brand} aria-hidden="true">
-      <div className="cover"><div className="cover-scene" data-scene={scene} />
-        <div className="emblem"><ProductMark product={product} uid="detail" /></div>
-      </div>
-    </div>;
-  }
-  return <><div className="feature-symbol"><Glyph kind={product.kind} /></div><div className="feature-art-title">{product.name}</div></>;
-}
-
-function ProductGrid({ products, catalogue = false }) {
-  return <div className={`product-grid${catalogue ? ' catalogue-products' : ''}`}>
-    {products.map(product => <Tile key={product.id} product={product} />)}
-  </div>;
+const paths = {
+  heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',
+  time:'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7v5l4 2',
+  shield:'M12 2L4 5v6q0 7 8 11 8-4 8-11V5ZM8 12l3 3 5-6',
+  flip:'M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13a9 9 0 0 1-16 5l-2-3m0 6v-6h6',
+};
+function Icon({kind,filled}) {
+  return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor"
+    fill={filled?'currentColor':'none'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]}/></svg>;
 }
 
 export function Home({ products, featured, groups, homepage, maintenance, count }) {
@@ -78,10 +62,8 @@ export function Home({ products, featured, groups, homepage, maintenance, count 
           {groups.map(({ name }) => <button type="button" key={name} aria-pressed="false" data-filter={name}>{name}</button>)}
         </div>}
         {products.length ? <>
-          <div className="bento-grid" data-home-grid>
-            {products.map(p => <Tile key={p.id} product={p} />)}
-            <a className="more" href={allProducts} data-home-more><Diagonal /><span>Full catalogue</span></a>
-          </div>
+          <PassGallery products={products} />
+          <a className="text-link sm-more" href={allProducts} data-home-more>Full catalogue <Arrow /></a>
           <p className="empty-filter" data-home-empty hidden>No matches. Try another category or search.</p>
         </> : <div className="empty"><h3>No products listed yet</h3><p>New listings will appear here when the shop adds them.</p></div>}
       </div>
@@ -89,8 +71,8 @@ export function Home({ products, featured, groups, homepage, maintenance, count 
   </>;
 }
 
-export function Catalogue({ groups, products, selected, query: search, sort, in_stock, filtered, maintenance }) {
-  const filters = { q: search, sort, stock: in_stock ? '1' : '' };
+export function Catalogue({ groups, products, selected, query: search, sort, in_stock, sold_out, filtered, maintenance }) {
+  const filters = { q: search, sort, stock: in_stock ? '1' : sold_out ? 'sold' : '' };
   return <div className="wrap page" data-catalogue>
     <form className="shop-controls" method="get" action={allProducts} role="search" data-catalogue-form>
       <input type="hidden" name="group" defaultValue={selected} />
@@ -105,8 +87,10 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
               aria-current={(selected || '') === name ? 'true' : undefined}>{name || 'All'}</a>)}
         </nav>}
         <div className="filter-tools">
-          <label className="stock-filter"><input className="sr-only" type="checkbox" role="switch" name="stock" value="1" data-stock-picker defaultChecked={in_stock} />
-            <span className="stock-filter-track" aria-hidden="true" /><span>In stock only</span></label>
+          <label className="sort-field"><span className="sr-only">Availability</span>
+            <select name="stock" data-stock-picker defaultValue={filters.stock} aria-label="Availability">
+              <option value="">All stock</option><option value="1">In stock</option><option value="sold">Sold out</option>
+            </select></label>
           <label className="sort-field">Sort by
             <select name="sort" data-sort-picker aria-label="Sort products" defaultValue={sort}>
               {[['', 'Featured'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low'], ['name', 'Name: A to Z']].map(([key, title]) =>
@@ -122,7 +106,7 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
         {(filtered || sort) && <a className="text-link" data-clear-filters href={allProducts}>Clear filters</a>}
         {maintenance && <span className="shop-paused">Checkout is temporarily paused</span>}
       </div>
-      {products.length > 0 ? <ProductGrid products={products} catalogue /> :
+      {products.length > 0 ? <PassGallery products={products} /> :
         <Empty title={filtered ? 'Nothing matches your filters' : 'No products listed yet'} kind="general">
           {filtered && <><p>Try a different product name or browse all categories.</p><Action href={allProducts} data-clear-filters arrow={false}>Show all products</Action></>}
         </Empty>}
@@ -140,38 +124,72 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
     ['What should I check before paying?', 'Confirm the supported country, account type and device limits with support if the listing does not specify them.'],
   ];
   const categoryUrl = product.category_path || query(allProducts, { group: product.group });
+  const [brand, plan] = passName(product);
+  const {available,term,warranty,description,plan_details,safety_notice,eligibility} = product;
+  const saveLabel = !context.account ? 'Sign in to save' : saved ? 'Remove from wishlist' : 'Save to wishlist';
+  const heart = <Icon kind="heart" filled={saved} />;
+  const long = description?.length > 210;
+  const summary = long ? description.slice(0,200).replace(/\s+\S*$/, '')+'…' : description;
+  const cost = amount => <div className="sm-price" aria-live="polite">
+    <b data-order-total>{money(amount)}</b> <small>USDT</small>
+    <Estimate amount={amount} rate={product.ngn} /></div>;
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Shop', allProducts ], [product.group, categoryUrl]]} current={product.name} />
-    <header className="product-heading"><Glyph kind={product.kind} size="large" />
-      <div><h1>{product.name}</h1><p>{product.group}{product.term && <span> · {product.term}</span>}</p></div>
-    </header>
-    <div className="detail-grid">
-      <section className="card product-info" aria-labelledby="product-details">
-        <ProductArt product={product} />
-        <h2 id="product-details">Product details</h2>
-        {product.description && <p className="multiline">{product.description}</p>}
-        {product.plan_details && <><h3>Plan and activation</h3><p className="multiline">{product.plan_details}</p></>}
-        {product.brand_path && <a className="text-link" href={product.brand_path}>Explore {product.brand_name} plans <Arrow /></a>}
-        {product.warranty && <p>Warranty · {product.warranty}</p>}
-        <Values entries={[
-          product.term && ['Duration', product.term], ['Availability', <Stock available={product.available} />],
-          product.available && ['Minimum quantity', product.min], ['Delivery', 'Digital delivery on your order page'],
-        ]} />
+    <div className="sm-detail" data-skin={identity(product).brand} data-tint={product.card_colour}>
+      <div className="sm-display">
+        <div className="sm-orbit" />
+        <span className="sm-caption">DIGITAL PASS / {product.id.slice(-4).toUpperCase()}</span>
+        <div className="sm-pass" aria-hidden="true"><PassFace product={product} detail /></div>
+        <button type="button" className="sm-flip" aria-pressed="false" hidden><Icon kind="flip"/> Flip pass</button>
+      </div>
+      <section className="sm-copy">
+        <div className="sm-spread">
+          <span className="sm-stock" data-sold={!available || undefined}>{available?'In stock':'Sold out'} · {product.group}</span>
+          {context.account ? <Form csrf={context.csrf_token} action={path('/saved',product.id)}>
+            {saved && <input type="hidden" name="remove" value="1"/>}
+            <button className="sm-save" aria-label={saveLabel} title={saveLabel} aria-pressed={saved}>{heart}</button>
+          </Form> : <a className="sm-save" href="/login" aria-label={saveLabel} title={saveLabel}>{heart}</a>}
+        </div>
+        <h1 aria-label={product.name} data-long={brand.length>12 || undefined}>{brand}{plan && <span> {plan}</span>}</h1>
+        {summary && <p className="multiline">{summary}</p>}
+        <div className="sm-facts">
+          {term && <span><Icon kind="time"/>{term}</span>}
+          {warranty && <span><Icon kind="shield"/>{warranty}{!/warranty/i.test(warranty) && ' warranty'}</span>}
+        </div>
+        {maintenance || !available || safety_notice ? <>
+          <div className="sm-bill">{cost(product.price)}</div>
+          {maintenance && paused}
+          {safety_notice && <a href="/help#support-contact" className="button primary wide">Contact support <Arrow /></a>}
+        </> : <Form action={path('/cart',product.id)} csrf={context.csrf_token} className="fields sm-buy" data-unit-price={product.price}>
+          <div className="sm-bill sm-spread">
+            {cost(product.price*product.min)}
+            <Quantity id="product-quantity" product={product} value={product.min} stepper hideLabel />
+          </div>
+          <Submit wide name="action" value="checkout" data-order-pay>Continue to checkout</Submit>
+          <Submit wide variant="secondary" name="action" value="add">Add to cart</Submit>
+          <small className="sm-fine">{money(product.price)} USDT each · Minimum quantity {product.min}</small>
+        </Form>}
+        {!available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}
+        {(long || plan_details || warranty) && <details open={Boolean(eligibility || safety_notice)}>
+          <summary>{eligibility?'Check eligibility before buying':safety_notice?'Account safety':'Plan details'}</summary>
+          {long && <p className="multiline">{description}</p>}
+          {plan_details && <p className="multiline">{plan_details}</p>}
+          {!plan_details && warranty && <p>Warranty · {warranty}</p>}
+        </details>}
+        <details><summary>How do I get my purchase?</summary>
+          <p>After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>
+        </details>
+        {available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}
+        <div className="button-row">
+          {product.brand_path && <a className="text-link" href={product.brand_path}>Explore {product.brand_name} plans <Arrow /></a>}
+          <a className="text-link" href="/help">Need help? <Arrow direction="up" /></a>
+        </div>
       </section>
-      <aside className="card sticky-panel">
-        <h2>Plan price</h2><p className="large-price"><strong>{money(product.price)}</strong><small>USDT</small></p>
-        <Estimate amount={product.price} rate={product.ngn} />
-        <PlanTools product={product} context={context} saved={saved} waiting={waiting} variants={variants} />
-        {maintenance || !product.available ? <p className="notice">{maintenance ? 'Checkout is paused for maintenance.' : 'This plan is currently sold out.'}</p> : <>
-          <Form action={path('/cart', product.id)} csrf={context.csrf_token} className="fields cart-add">
-            <Quantity id="product-quantity" product={product} value={product.min} />
-            <Submit wide name="action" value="add">Add to cart</Submit>
-            <Submit wide variant="secondary" name="action" value="checkout">Continue to checkout</Submit>
-          </Form>
-        </>}
-        <a className="text-link" href="/help">Need help? <Arrow direction="up" /></a>
-      </aside>
     </div>
+    {related.length > 0 && <section className="store-section">
+      <div className="section-heading"><h2>Explore more passes</h2><a className="text-link" href={categoryUrl}>View category <Arrow /></a></div>
+      <PassRail products={related} links />
+    </section>}
     <section className="store-section card">
       <h2>Questions about {product.name}</h2>
       {questions.map(([question,answer],i)=><details className="store-section" key={i}>
@@ -184,10 +202,6 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
         <p>No published reviews yet. After delivery, open your receipt to review this plan.</p>}
       {context.trust && <a className="text-link" href={context.trust} target="_blank" rel="noopener noreferrer">Read store reviews on Trustpilot ↗</a>}
     </section>
-    {related.length > 0 && <section className="store-section">
-      <div className="section-heading"><h2>Explore other plans</h2><a className="text-link" href={categoryUrl}>View category <Arrow /></a></div>
-      <ProductGrid products={related} />
-    </section>}
   </div>;
 }
 

@@ -166,6 +166,7 @@ if (catalogue) {
       results.replaceWith(next);
       renderCoverScenes(next);
       bindTileTilt(next);
+      bindPasses(next);
       feedback.textContent = next.querySelector('[data-result-count]')?.textContent ?? '';
       for (const category of catalogue.querySelectorAll('[data-category]')) {
         const state = new FormData(form);
@@ -204,7 +205,7 @@ if (catalogue) {
     if (link.hasAttribute('data-clear-filters')) {
       query.value = '';
       form.elements.group.value = '';
-      stock.checked = false;
+      stock.value = '';
       sort.value = '';
       query.focus();
     }
@@ -354,6 +355,116 @@ function bindTileTilt(scope = document) {
   }
 }
 
+// Catalogue filtering imports fresh server-rendered cards. Bind each gallery
+// locally so replacing results also releases its controls and selection.
+function bindPasses(scope = document) {
+  for (const node of scope.querySelectorAll('[data-tint]')) {
+    const tint = node.dataset.tint;
+    if (!/^#[0-9a-f]{6}$/i.test(tint)) continue;
+    node.style.setProperty('--mid', tint);
+    node.style.setProperty('--deep', 'color-mix(in srgb,' + tint + ' 26%,#080a0e)');
+    node.style.setProperty('--tone', 'color-mix(in srgb,' + tint + ' 48%,#080a0e)');
+    node.style.setProperty('--c', 'color-mix(in srgb,' + tint + ' 45%,white)');
+  }
+  for (const gallery of scope.querySelectorAll('[data-gallery]')) {
+    const stage = gallery.querySelector('.sm-stage');
+    const cards = Array.from(stage.children);
+    const picks = Array.from(gallery.querySelectorAll('.sm-pick'));
+    const controls = gallery.querySelectorAll('[data-move]');
+    const open = gallery.querySelector('.sm-open');
+    const status = gallery.querySelector('.sm-status');
+    let list = [], current;
+    function select(card) {
+      current = card;
+      const count = list.length;
+      const index = list.indexOf(card);
+      gallery.hidden = !count;
+      if (!count) return;
+      const style = getComputedStyle(card);
+      gallery.style.setProperty('--glow',style.getPropertyValue('--c'));
+      gallery.style.setProperty('--active-tone',style.getPropertyValue('--tone'));
+      list.forEach((entry,i) => {
+        let d = i-index;
+        if (d > count/2) d -= count;
+        if (d < -count/2) d += count;
+        entry.dataset.slot = Math.abs(d)>2 ? 'off' : String(d);
+        entry.tabIndex = d ? -1 : 0;
+      });
+      picks.forEach((pick,i) => pick.setAttribute('aria-pressed', String(cards[i] === card)));
+      controls.forEach(button => {button.hidden = count < 2;});
+      const title = card.querySelector('.sm-title').textContent;
+      const available = card.dataset.available === 'true';
+      open.href = card.href;
+      open.textContent = 'View ' + title + (available ? ' plan' : ' details');
+      status.textContent = (index+1)+' / '+count+'  ·  '+title+'  ·  '+(available?'In stock':'Sold out');
+    }
+    function refresh() {
+      list = cards.filter((card,i) => {
+        picks[i].hidden = card.hidden;
+        return !card.hidden;
+      });
+      select(list.includes(current) ? current : list[0]);
+    }
+    function step(delta) {
+      if (list.length < 2) return;
+      select(list[(list.indexOf(current)+delta+list.length)%list.length]);
+    }
+    controls.forEach(button => button.addEventListener('click',()=>step(Number(button.dataset.move))));
+    picks.forEach((button,i) => button.addEventListener('click',()=>select(cards[i])));
+    gallery.addEventListener('keydown',event => {
+      if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+      event.preventDefault();
+      step(event.key === 'ArrowRight' ? 1 : -1);
+      if (stage.contains(event.target)) current.focus({preventScroll:true});
+      else if (event.target.closest('.sm-pick')) picks[cards.indexOf(current)].focus({preventScroll:true});
+    });
+    let start, swiped = false;
+    stage.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      start = event;
+      swiped = false;
+      event.target.setPointerCapture(event.pointerId);
+    });
+    stage.addEventListener('pointercancel', () => {start = null;});
+    stage.addEventListener('pointerup', event => {
+      if (!start || start.pointerId !== event.pointerId) return;
+      const dx = event.clientX-start.clientX, dy = event.clientY-start.clientY;
+      start = null;
+      if (Math.abs(dx) > Math.max(38,Math.abs(dy)*1.3)) {
+        swiped = true;
+        step(dx < 0 ? 1 : -1);
+      }
+    });
+    stage.addEventListener('click',event => {
+      if (swiped && event.detail) event.preventDefault();
+      swiped = false;
+    },true);
+    gallery.addEventListener('filterpasses',refresh);
+    refresh();
+    gallery.dataset.ready = 'true';
+  }
+}
+
+for (const display of document.querySelectorAll('.sm-display')) {
+  const button = display.querySelector('.sm-flip');
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const flipped = display.classList.toggle('sm-turned');
+    button.setAttribute('aria-pressed',String(flipped));
+  });
+  display.addEventListener('pointermove',event=>{
+    if (motionQuery.matches || event.pointerType !== 'mouse') return;
+    const r = display.getBoundingClientRect();
+    display.style.setProperty('--rx', (0.5-(event.clientY-r.top)/r.height)*18+'deg');
+    display.style.setProperty('--ry', ((event.clientX-r.left)/r.width-0.5)*26+'deg');
+  });
+  display.addEventListener('pointerleave',()=>{
+    display.style.removeProperty('--rx');
+    display.style.removeProperty('--ry');
+  });
+}
+
+bindPasses();
 renderCoverScenes();
 bindTileTilt();
 
@@ -527,6 +638,7 @@ if (homeShop) {
       tile.hidden = !show;
       if (show) visible += 1;
     }
+    homeShop.querySelector('[data-gallery]')?.dispatchEvent(new Event('filterpasses'));
     if (moreTile) moreTile.hidden = activeGroup !== 'All' || Boolean(query);
     if (emptyNotice) emptyNotice.hidden = visible > 0;
   }

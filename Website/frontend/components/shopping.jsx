@@ -47,7 +47,7 @@ export function Suggestions({id}) {
     <a key={p.id} href={p.path}>{p.image ? <img width="30" height="30" alt="" src={p.image}/> : <b>{p.name[0]}</b>}<span>{p.name}<small>{p.group}</small></span></a>)}</nav> : null;
 }
 
-export function PlanTools({product:p,variants=[],saved,waiting,context:c}) {
+export function PlanTools({product:p,variants=[],waiting,context:c}) {
   useEffect(()=>{
     let old=[];
     try { old=JSON.parse(decodeURIComponent(document.cookie.split('; ').find(x=>x.startsWith('recent_plans='))?.split('=')[1]||'[]')); } catch {}
@@ -55,17 +55,14 @@ export function PlanTools({product:p,variants=[],saved,waiting,context:c}) {
     document.cookie='recent_plans='+encodeURIComponent(JSON.stringify(ids))+'; Path=/; Max-Age=2592000; Secure; SameSite=Lax';
   },[p.id]);
   return <div className="plan-tools">
+    {!p.available && (waiting ? <a href="/saved" className="button primary wide">Manage stock alert</a> : c.account ?
+      <Form csrf={c.csrf_token} action={path('/alerts/stock',p.id)}><button className="button primary wide">Email me when available</button></Form> :
+      <a className="button primary wide" href="/login">Sign in for a restock alert</a>)}
     {variants.length>1 && <><h3>{p.family} plans</h3>{variants.map(v=><a className="variant-row" key={v.id} href={v.public_path} aria-current={p.id===v.id?'page':undefined}>
       <span>{v.variant||v.name}{!v.available && <small>Sold out</small>}</span><b>{money(v.price)} USDT<Estimate rate={v.ngn} amount={v.price}/></b></a>)}</>}
     <div className="button-row">
-      {c.account ? <Form csrf={c.csrf_token} action={path('/saved',p.id)}>
-        {saved && <input type="hidden" name="remove" value="1"/>}<button className="text-link">{saved?'Remove from wishlist':'♡ Save to wishlist'}</button></Form> :
-        <a className="text-link" href="/login">Sign in to save</a>}
       <a href={'/compare?id='+encodeURIComponent(p.id)} className="text-link">Compare plans</a>
     </div>
-    {!p.available && (waiting ? <a href="/saved">Manage stock alert</a> : c.account ?
-      <Form csrf={c.csrf_token} action={path('/alerts/stock',p.id)}><button className="button secondary">Email me when available</button></Form> :
-      <a className="text-link" href="/login">Sign in for a restock alert</a>)}
   </div>;
 }
 

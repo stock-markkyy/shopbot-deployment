@@ -2,6 +2,7 @@
 
 from flask import get_flashed_messages, jsonify, request
 from markupsafe import Markup
+from .pass_copy import prepare_pass
 
 PRODUCT = ("ngn","family","variant","choices","warranty",
     "public_path", "category_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
@@ -20,7 +21,7 @@ PAGE_FIELDS = {
     "guides": ("article", "guides"),
     "collection": ("collection", "collection_path", "kind", "maintenance"),
     "index": ("count", "maintenance"),
-    "catalogue": ("query", "count", "selected", "in_stock", "sort", "filtered", "maintenance"),
+    "catalogue": ("query", "count", "selected", "in_stock", "sold_out", "sort", "filtered", "maintenance"),
     "product": ("maintenance","faq","reviews","variants","saved","waiting"),
     "cart": ("maintenance",),
     "help": ("telegram_url", "email_url"),
@@ -56,6 +57,7 @@ def page_response(view, context, data, *, category_kind, display_date):
         item["stock"] = min(row["stock"], row["max"])
         if view == "product" and row is data.get("product"):
             item["description"] = Markup(str(row.get("description") or "")).striptags()
+            prepare_pass(item)
         else:
             for field in ("seo_title","seo_description","plan_details","description"):
                 item.pop(field, None)
