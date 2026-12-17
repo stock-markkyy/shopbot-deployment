@@ -8,6 +8,7 @@ import unicodedata
 
 from web_admin import website_operations
 from web_admin.product_defaults import apply_defaults, brand_for
+from web_admin.pass_copy import session_risk
 from web_admin.storefront_content import content_page, save_content
 from flask import abort, flash, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -52,10 +53,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     description=custom.get("copy") or product.get("description_en") or product.get("description") or "")
         for key in ("seo_title", "seo_description", "image_alt", "plan_details", "variant", "warranty"):
             item[key] = listing.get(key) or ""
-        item["faq"] = apply_defaults(item, custom.get("faq"))
+        item["faq"] = apply_defaults(item, custom.get("faq"), product.get("description_en") or product.get("description"))
         return item
 
-    def listing_editor(product, product_id, status=200, submitted=None):
+    def with_description(product):
+        source = db.products.find_one({"_id":product["_id"]}, {"description":1,"description_en":1}) or {}
+        return {**source, **product}
+
+    def listing_editor(product, product_id, status=200, submitted=None, draft=None):
         listing = db.storefront_listings.find_one({"_id": product["_id"]}, LISTING_FIELDS) or {}
         published = not unpublished_reason(product, listing)
         storefront_url = public_storefront_url()
@@ -63,8 +68,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         base = unicodedata.normalize("NFKD", product["name"]).encode("ascii", "ignore").decode()
         default_slug = re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
         custom = db.website_copy.find_one({"_id": product["_id"]}) or {}
-        source = db.products.find_one({"_id": product["_id"]}, {"description":1, "description_en":1}) or {}
-        source.update(product)
+        source = with_description(product)
         effective = public_text(source, saved, custom)
         suggestions = {"seo_slug": default_slug}
         for key in ("seo_title", "seo_description", "plan_details", "image_alt"):
@@ -72,7 +76,11 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         suggestions["seo_brand"] = brand_for(product["name"], saved.get("card_brand"))
         suggestions["copy"] = public_text(source, saved, {})["description"][:3000]
         suggestions["faq"] = public_text(source, saved, {"copy":custom.get("copy")})["faq"]
-        return render_template("website_product.html", default_slug=default_slug, public_copy=custom,
+        if effective.get("safety_notice"):
+            for field in ("copy", "seo_description", "plan_details", "faq"):
+                suggestions.pop(field, None)
+        return render_template("website_product.html", default_slug=default_slug, public_copy=draft or custom,
+                               live_faq=effective["faq"], has_saved_faq=bool(custom.get("faq")),
                                suggestions=suggestions, safety=effective.get("safety_notice"),
                                seo_key=sha256(str(product_id).encode()).hexdigest()[:12], product=product, product_id=product_id, listing=listing,
                                automatic=automatic_category(product), categories=category_choices(),
@@ -183,6 +191,12 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     def website_settings_save():
         if "operation" in request.form:
             return website_operations.update(db,shop,log_admin_action)
+        if request.form.get("content_action") == "copy":
+            # Old editor tabs posted only half of the listing. Never overwrite newer changes.
+            product_id = request.form.get("product", "")
+            product_record(product_id)
+            flash("The editor has changed. Reload the listing and use Save all changes. No edits were saved.", "warning")
+            return redirect(url_for("website_product_form", product_id=product_id, _anchor="public-copy"))
         if "content_action" in request.form:
             return save_content(db, shop, log_admin_action)
         values = {}
@@ -242,6 +256,11 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         fields = {"hidden": request.form.get("visible") != "1", "image_alt": alt}
         uploaded = request.files.get("image")
         remove = request.form.get("remove_image") == "1"
+        draft = None
+        if "copy" in request.form:
+            draft = {"copy": request.form["copy"].strip(), "faq": [
+                [request.form.get(f"q{i}", "").strip(), request.form.get(f"a{i}", "").strip()]
+                for i in range(6)]}
         try:
             for key,limit in (("family",80),("variant",60),("warranty",500)):
                 if key in request.form:
@@ -289,9 +308,28 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 if remove:
                     raise ListingError("Choose to replace or remove the image.")
                 fields.update(prepare_image(uploaded))
+            previous = db.website_copy.find_one({"_id": product["_id"]}) or {}
+            source = with_description(product)
+            if draft is not None:
+                if len(draft["copy"]) > 3000:
+                    raise ListingError("Keep the public description within 3,000 characters.")
+                for i, (question, answer) in enumerate(draft["faq"], 1):
+                    if bool(question) != bool(answer) or len(question)>140 or len(answer)>650:
+                        raise ListingError(f"FAQ {i} needs both a question and an answer. Clear both to remove it.")
+                draft["faq"] = [pair for pair in draft["faq"] if pair[0]]
+                if session_risk(draft["copy"], draft["faq"]):
+                    raise ListingError("Remove requests for private session data from the description and FAQs.")
+                if "faq_locked" in request.form and not request.form.get("discard_faq"):
+                    draft["faq"] = previous.get("faq", [])
+            effective = public_text(source, fields, draft or previous)
+            if effective.get("safety_notice") and draft is not None:
+                if draft.get("faq") != previous.get("faq", []) and draft.get("faq"):
+                    raise ListingError("This listing has a protected safety FAQ. Custom questions cannot be published.")
+                if draft.get("copy") != previous.get("copy", "") and draft["copy"]:
+                    raise ListingError("The safety notice replaces the public description. Review the source product first.")
         except ListingError as error:
             flash(str(error), "error")
-            return listing_editor(product, product_id, 400, fields)
+            return listing_editor(product, product_id, 400, fields, draft)
         update = {"$set": {**fields, "updated_at": shop.utcnow()}}
         if remove:
             update["$unset"] = dict.fromkeys(("image_data", "image_version", "image_width", "image_height"), "")
@@ -301,8 +339,13 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             del update["$set"]["website_category"]
             update.setdefault("$unset", {})["website_category"] = ""
         db.storefront_listings.update_one({"_id": product["_id"]}, update, upsert=True)
+        if draft is not None and any(draft[k] != previous.get(k, default) for k, default in (("copy",""),("faq",[]))):
+            db.website_copy.update_one({"_id":product["_id"]}, {"$set":draft}, upsert=True)
         log_admin_action(db, "website_listing_updated", product["name"])
-        flash("Website listing saved.", "success")
+        if effective.get("safety_notice"):
+            flash("Listing saved. The safety notice remains public. Custom descriptions and FAQs are withheld.", "warning")
+        else:
+            flash("Website listing saved. Open the product page to check your changes.", "success")
         return redirect(url_for("website_product_form", product_id=product_id))
 
     @app.get("/website/products/<product_id>/image/<version>.webp")

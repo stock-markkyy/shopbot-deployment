@@ -1,7 +1,7 @@
 """Derive public text from listing fields only. Never store computed copy as an override."""
 import re
 from markupsafe import Markup
-from .pass_copy import prepare_pass
+from .pass_copy import prepare_pass, session_risk
 from .storefront_listings import BRANDS
 
 ADVICE = {
@@ -36,10 +36,13 @@ def shorten(text, limit):
     return text[:limit-1].rsplit(" ", 1)[0].rstrip(" ,.-") + "…"
 
 
-def apply_defaults(item, faq=None):
+def apply_defaults(item, faq=None, source_description=""):
     """Populate a public product or admin preview and return its effective FAQs."""
     item["description"] = Markup(str(item.get("description") or "")).striptags()
     original = item["description"]
+    # Custom public copy cannot suppress a safety notice in the underlying listing.
+    if session_risk(source_description, faq):
+        item["safety_notice"] = True
     prepare_pass(item)
     name = item["name"]
     term = item.get("term") or ""

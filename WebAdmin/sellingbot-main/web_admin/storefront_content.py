@@ -1,7 +1,6 @@
 """Owner-managed public copy. Only explicitly published material is shown."""
 import re
 from flask import request, redirect, url_for, flash, render_template
-from web_admin.storefront_listings import lookup_product
 
 SETTINGS = "storefront_integrations"
 GUIDES = {
@@ -103,33 +102,13 @@ def save_content(db, shop, log):
                 raise ValueError("Select a review status.")
             if not db.website_reviews.update_one({"_id":form.get("review","")},{"$set":{"state":state}}).matched_count:
                 raise ValueError("This review no longer exists.")
-        elif action == "copy":
-            pid = form.get("product","")
-            product = lookup_product(db,shop,pid)
-            if not product:
-                raise ValueError("Unknown listing.")
-            text = form.get("copy","").strip()
-            if len(text)>3000:
-                raise ValueError("Description too long.")
-            faq=[]
-            for i in range(6):
-                q,a = (form.get(k+str(i),"").strip() for k in ("q","a"))
-                if q or a:
-                    if not (q and a and len(q)<=140 and len(a)<=650):
-                        raise ValueError("Provide both a question and an answer for each FAQ.")
-                    faq.append([q,a])
-            db.website_copy.update_one({"_id":product["_id"]},{"$set":{"copy":text,"faq":faq}},upsert=True)
         else:
             raise ValueError("Unknown action.")
     except ValueError as error:
         flash(str(error),"error")
         if action=="article":
             return content_page(db,shop,submitted=form),400
-        if action=="copy" and product:
-            return redirect(url_for("website_product_form",product_id=pid,_anchor="public-copy"))
         return redirect(url_for("website_settings",**target))
     log(db,"website_content_updated","Updated website "+action)
     flash("Saved website "+action+".","success")
-    if action=="copy":
-        return redirect(url_for("website_product_form",product_id=pid,_anchor="public-copy"))
     return redirect(url_for("website_settings",**target))

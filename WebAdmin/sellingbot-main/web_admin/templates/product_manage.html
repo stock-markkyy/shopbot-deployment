@@ -509,7 +509,8 @@ item 2"></textarea>
 
 {% if can_access('update_product_description') %}
 <section class="panel">
-  <h2>Product details</h2>
+  <h2 id="product-details">Product details</h2>
+  {% if can_access('website_product_form') %}<p>The website uses the English description unless you set a separate <a href="{{ url_for('website_product_form', product_id=product.api_public_product_id, _anchor='public-copy') }}">website description and FAQs</a>.</p>{% endif %}
   <p class="muted">Descriptions appear in a Telegram quote panel with bold text after users tap the product. Write plain text and keep any line breaks you want to show. Telegram controls the panel colors.</p>
   <form method="post" action="{{ url_for('update_product_description', name=product.name) }}" class="stacked-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -520,7 +521,7 @@ item 2"></textarea>
     </div>
     <div class="bilingual-field-grid">
       <label>English description
-        <textarea name="description_en" rows="6" placeholder="Write the English product details, notes, delivery info, etc.">{{ product.description_en or '' }}</textarea>
+        <textarea name="description_en" rows="6" placeholder="Write the English product details, notes, delivery info, etc.">{{ product.description_en or product.description or '' }}</textarea>
       </label>
       <label>Spanish description
         <textarea name="description_es" rows="6" placeholder="Write the Spanish product details, notes, delivery info, etc.">{{ product.description_es or '' }}</textarea>

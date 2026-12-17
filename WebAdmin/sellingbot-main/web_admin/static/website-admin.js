@@ -73,8 +73,8 @@
   if (!editor) return;
   const form = editor.closest('form');
   const defaults = JSON.parse(editor.dataset.suggestions);
-  const value = name => form.elements.namedItem(name).value.trim() || defaults[name];
-  const copyForm = document.querySelector('#public-copy form');
+  const value = name => form.elements.namedItem(name).value.trim() || defaults[name] || '';
+  const copySection = document.querySelector('#public-copy');
   // Only persist edits. Saving artwork or toggling visibility must keep future defaults live.
   function automatic(inputs, values, anchor, group = false) {
     const controls = document.createElement('small');
@@ -119,15 +119,17 @@
   }
   for (const [name, text] of Object.entries(defaults)) {
     if (name === 'faq' || !text) continue;
-    const input = (name === 'copy' ? copyForm : form).elements.namedItem(name);
+    const input = form.elements.namedItem(name);
     automatic([input], [text], input.closest('label'));
   }
-  const faq = [...copyForm.querySelectorAll('details input, details textarea')];
-  const pairs = defaults.faq.flat();
-  automatic(faq, faq.map((_, i) => pairs[i] || ''), copyForm.querySelector('p'), true);
+  const faq = [...copySection.querySelectorAll('details input, details textarea')];
+  if (faq.length && defaults.faq) {
+    const pairs = defaults.faq.flat();
+    automatic(faq, faq.map((_, i) => pairs[i] || ''), copySection.querySelector('[data-faq-hint]'), true);
+  }
   function refresh() {
     const title = value('seo_title') || editor.dataset.name;
-    const summary = value('seo_description');
+    const summary = form.elements.faq_locked ? 'Protected safety notice' : value('seo_description');
     const slug = value('seo_slug') || editor.dataset.defaultSlug;
     editor.querySelector('[data-search-url]').textContent =
       'stockmarkky.com/products/' + slug + '-' + editor.dataset.key;

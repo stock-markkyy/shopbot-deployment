@@ -21,6 +21,7 @@ import hmac
 import hashlib
 import io
 import math
+import logging
 import os
 import re
 import secrets
@@ -61,7 +62,7 @@ from flask import (
     url_for,
 )
 from pymongo import MongoClient, ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
 from utils.i18n import tr, lang_from_user, normalize_lang, LANGUAGE_NAMES
 from utils.usdt_errors import public_usdt_error_text, extract_usdt_received_amount_from_error
@@ -3219,7 +3220,13 @@ def register_routes(app: Flask) -> None:
         if not payment_currencies:
             flash("Configure and enable at least one payment method before adding product prices.", "error")
             return redirect(url_for("products"))
-        if not name or price_inr is None or price_usdt is None:
+        if not name:
+            flash("Enter a product name. Spaces alone are not a name.", "error")
+            return redirect(url_for("products"))
+        if price_inr is None or price_usdt is None:
+            return redirect(url_for("products"))
+        if "usdt" in payment_currencies and price_usdt <= 0 and price_inr <= 0:
+            flash("Enter a positive price. The storefront needs at least 0.001 USDT.", "error")
             return redirect(url_for("products"))
         if app.db.products.find_one({"name": name_regex(name)}):
             flash(f"Product {name} already exists.", "error")
@@ -3247,11 +3254,16 @@ def register_routes(app: Flask) -> None:
             "stock_manager_owner_rate_usdt": 0.0,
             "created_at": utcnow(),
         }
-        app.db.products.insert_one(product_doc)
-        inserted_product = app.db.products.find_one({"name": name_regex(name)}) or {"name": name, "price_inr": price_inr, "price_usdt": price_usdt, "enabled": True}
-        notified = notify_users_new_product(app.db, inserted_product)
+        result = app.db.products.insert_one(product_doc)
+        product_doc["_id"] = result.inserted_id
+        refresh_storefront_catalogue(app.db)
+        notified = notify_users_new_product(app.db, product_doc)
         log_admin_action(app.db, "product_added", f"{name} notified={notified}")
         flash(f"Product {name} added. Notifications queued for {notified} user(s).", "success")
+        if price_usdt <= 0:
+            flash("This product has no USDT price and will stay off the website.", "warning")
+        else:
+            flash("SEO is automatic. This product starts sold out. Choose Manage to add stock.", "success")
         return redirect(url_for("products"))
 
     @app.post("/products/<path:name>/rename")
@@ -3283,6 +3295,7 @@ def register_routes(app: Flask) -> None:
             return redirect(url_for("product_manage", name=old_name))
         updated_refs = rename_product_references(app.db, old_name, new_name)
         assignment_updates = replace_assigned_product_name_references(app.db, old_name, new_name)
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_renamed", f"{old_name} -> {new_name}; {updated_refs}; assigned_accounts={assignment_updates}")
         flash(f"Product renamed from {old_name} to {new_name}.", "success")
         return redirect(url_for("product_manage", name=new_name))
@@ -3318,8 +3331,11 @@ def register_routes(app: Flask) -> None:
                 "warranty_days": warranty_days,
             }},
         )
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_description_saved", f"{product['name']}: en={len(description_en)} chars es={len(description_es)} chars txt_en={len(order_txt_instructions_en)} chars txt_es={len(order_txt_instructions_es)} chars warranty_days={warranty_days}")
         flash(f"Product details saved for {product['name']}.", "success")
+        if is_owner_role() and app.db.website_copy.find_one({"_id": product["_id"], "copy":{"$exists":True,"$nin":["", None]}}, {"_id":1}):
+            flash("The website has its own description. Edit it under Website listing or clear it to follow the English description.", "warning")
         return redirect(url_for("product_manage", name=product["name"]))
 
     @app.post("/products/<path:name>/api-settings")
@@ -3350,6 +3366,7 @@ def register_routes(app: Flask) -> None:
                 "api_settings_updated_at": utcnow(),
             }},
         )
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_api_settings_updated", f"{product['name']}: id={api_product_id} enabled={api_enabled}")
         flash(f"API settings saved for {product['name']}.", "success")
         return redirect(url_for("product_manage", name=product["name"]))
@@ -3390,6 +3407,7 @@ def register_routes(app: Flask) -> None:
                 "supplier_fallbacks_updated_at": utcnow(),
             }},
         )
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_supplier_fallbacks_updated", f"{product['name']}: enabled={enabled} vendors={len(fallbacks)}")
         flash(f"Supplier fallback settings saved for {product['name']}.", "success")
         return redirect(url_for("product_manage", name=product["name"]))
@@ -3438,6 +3456,7 @@ def register_routes(app: Flask) -> None:
                 "preorder_total_limit": preorder_total_limit,
             }},
         )
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_limits_saved", f"{product['name']} min={min_qty} max={max_qty} low_stock={low_stock_threshold} preorder={preorder_enabled} preorder_max={preorder_max_quantity} preorder_total={preorder_total_limit}")
         flash(f"Product settings saved for {product['name']}.", "success")
         return redirect(url_for("product_manage", name=product["name"]))
@@ -3532,6 +3551,7 @@ def register_routes(app: Flask) -> None:
             flash("Product not found.", "error")
             return redirect(url_for("products"))
 
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_shop_group_saved", f"{product['name']}: {group or 'standalone'}")
         flash(f"Shop group set to {group}." if group else "Product will appear on its own in Shop.", "success")
         return redirect(url_for("product_manage", name=product["name"]))
@@ -3622,6 +3642,7 @@ def register_routes(app: Flask) -> None:
                 old_usdt=old_usdt,
                 new_usdt=updates.get("price_usdt", old_usdt),
             )
+            refresh_storefront_catalogue(app.db)
             log_admin_action(app.db, "product_price_updated", f"{product.get('name', name)} notified={notified}")
         flash("Price updated." if res.matched_count else "Product not found.", "success" if res.matched_count else "error")
         return redirect(url_for("products", q=request.args.get("q", "")))
@@ -3662,6 +3683,7 @@ def register_routes(app: Flask) -> None:
             {"$set": {"price_group_prices": updated, "price_group_prices_updated_at": utcnow()}},
         )
         changed_groups = ", ".join(price_group_label(key) for key in updated) or "none"
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "product_group_prices_updated", f"{product.get('name', name)} groups={changed_groups}")
         flash("Custom group prices updated.", "success" if res.matched_count else "error")
         return redirect(url_for("product_manage", name=product["name"]))
@@ -3673,6 +3695,7 @@ def register_routes(app: Flask) -> None:
         enabled = request.form.get("enabled") == "1"
         res = app.db.products.update_one({"name": name_regex(name)}, {"$set": {"enabled": enabled}})
         if res.matched_count:
+            refresh_storefront_catalogue(app.db)
             log_admin_action(app.db, "product_enabled" if enabled else "product_disabled", name)
         flash(("Product enabled." if enabled else "Product disabled.") if res.matched_count else "Product not found.", "success" if res.matched_count else "error")
         return redirect(url_for("products"))
@@ -3808,6 +3831,7 @@ def register_routes(app: Flask) -> None:
             "restock": not is_replacement_upload, "previous_available": previous_available,
             "added_count": len(fresh_blocks),
         }, priority=0)
+        refresh_storefront_catalogue(app.db)
         log_admin_action(app.db, "replacement_stock_added" if is_replacement_upload else "stock_added",
             f"{product['name']}: added={len(fresh_blocks)} duplicates={len(duplicate_blocks)} rejected={len(approved_pool_rejected_blocks)} delivery_queued=True")
         flash(f"Added {len(fresh_blocks)} fresh stock item(s). Pending deliveries and notifications are queued in the background.", "success")
@@ -3851,6 +3875,7 @@ def register_routes(app: Flask) -> None:
                 role=current_admin_role(),
             )
         notify_low_stock_if_needed(app.db, name)
+        refresh_storefront_catalogue(app.db)
         log_admin_action(
             app.db,
             "stock_removed",
@@ -3880,6 +3905,7 @@ def register_routes(app: Flask) -> None:
             )
         notify_low_stock_if_needed(app.db, name)
         if res.matched_count:
+            refresh_storefront_catalogue(app.db)
             log_admin_action(app.db, "stock_cleared", name)
         flash("Stock cleared." if res.matched_count else "Product not found.", "success" if res.matched_count else "error")
         return redirect(url_for("product_manage", name=name) if res.matched_count else url_for("products"))
@@ -3894,6 +3920,7 @@ def register_routes(app: Flask) -> None:
             return redirect(url_for("product_manage", name=product["name"]))
         res = app.db.products.delete_one({"name": name_regex(name), "$or": [{"stock_reservations": {"$exists": False}}, {"stock_reservations": {}}]})
         if res.deleted_count:
+            refresh_storefront_catalogue(app.db)
             log_admin_action(app.db, "product_deleted", name)
         flash("Product removed." if res.deleted_count else "Product not found.", "success" if res.deleted_count else "error")
         return redirect(url_for("products"))
@@ -9043,6 +9070,9 @@ def parse_price_for_currency(value: str | None, currency_label: str, required: b
     except ValueError:
         flash(f"{currency_label} price must be a number.", "error")
         return None
+    if not math.isfinite(result):
+        flash(f"{currency_label} price must be a finite number.", "error")
+        return None
     if result < 0:
         flash(f"{currency_label} price cannot be negative.", "error")
         return None
@@ -9073,6 +9103,15 @@ def get_setting(db, key: str, default=None):
 
 def set_setting(db, key: str, value: Any) -> None:
     db.settings.update_one({"key": key}, {"$set": {"key": key, "value": value, "updated_at": utcnow()}}, upsert=True)
+
+
+def refresh_storefront_catalogue(db):
+    """Invalidate the short per-worker cache after a successful catalogue change."""
+    try:
+        set_setting(db, "storefront_catalogue_revision", str(ObjectId()))
+    except PyMongoError:
+        # The product write already succeeded. Workers still refresh after 20 seconds.
+        logging.getLogger(__name__).warning("Catalogue refresh delayed until cache expiry")
 
 
 def get_language_settings(db) -> dict:
@@ -12072,7 +12111,8 @@ def money_inr_price(value: Any) -> str:
 
 
 def money_usdt_price(value: Any) -> str:
-    return f"${_compact_amount(value, 2)} USDT"
+    price = _compact_amount(value, 3)
+    return f"${price[:-1] if price.endswith('0') else price} USDT"
 
 
 def money_usdt(value: Any) -> str:

@@ -2,18 +2,26 @@
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=9"></script>
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=10"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
   <div><p><a href="{{ url_for('website_settings', _anchor='website-products') }}">← Storefront &amp; listings</a></p><h1>{{ product.name }}</h1><span class="badge {{ 'success-badge' if not reason else '' }}">{{ reason or 'Visible online' }}</span></div>
   {% if preview_url %}<a class="website-action" href="{{ preview_url }}" target="_blank" rel="noopener noreferrer">Open product page ↗</a>{% endif %}
   <a class="website-action" href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
-  {% if safety %}<p role="alert">Review activation safety. Remove requests for private session data from the source product. Shoppers see a safety warning.</p>{% endif %}
+
 </header>
 <nav class="panel-jumps" aria-label="Edit product">
   <a href="#listing-settings">Plan &amp; artwork</a><a href="#search-editor">SEO &amp; activation</a><a href="#public-copy">Description &amp; FAQs</a>
 </nav>
+{% if safety %}
+<section class="panel" role="alert">
+  <h2>Protected safety notice</h2>
+  <p>This listing asks for private session data. Shoppers see a safety notice in place of the description, activation steps and FAQs. Checkout on this page is unavailable.</p>
+  <p>Review the <a href="{{ url_for('product_manage', name=product.name, _anchor='product-details') }}">source product details</a> and website text. Use a verified activation method that keeps private account data on the customer’s device.</p>
+</section>
+{% endif %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
 <div class="website-editor-grid">
   <section class="panel">
     <h2>Artwork preview</h2><p class="panel-hint">Check the colour, logo and image here. Open the product page after saving to see the finished pass.</p>
@@ -42,8 +50,8 @@
   </section>
   <section class="panel">
     <h2 id="listing-settings">Plan &amp; artwork</h2>
-    <p class="panel-hint">Choose “Save listing” to apply these changes and the search settings below. The <a href="#public-copy">description and FAQs</a> have their own save button.</p>
-    <form class="stacked-form" method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
+    <p class="panel-hint">Save all changes applies the listing, SEO, <a href="#public-copy">description and FAQs</a> together.</p>
+    <div class="stacked-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Plan group<input name="family" maxlength="80" placeholder="Spotify Premium" value="{{ fields.family|default('') }}"></label>
       <small>Use exactly the same group on related plans. Leave blank to list separately. Each plan keeps its own stock, price and checkout.</small>
@@ -94,26 +102,38 @@
         <span data-search-description></span>
         <small class="muted" data-search-checks aria-live="polite"></small>
       </fieldset>
-      <div><button type="submit" class="primary">Save listing</button></div>
-    </form>
+      <div><button type="submit" class="primary">Save all changes</button></div>
+    </div>
   </section>
 </div>
 <section class="panel" id="public-copy">
  <h2>Storefront description &amp; FAQs</h2>
- <p>This is the text shoppers read on the product page. Save it separately with the button at the bottom. Editing any question saves the FAQ list together. Clear both parts of a question to remove it.</p>
- <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="content_action" value="copy"><input type="hidden" name="product" value="{{ product_id }}">
+ <div class="stacked-form">
+  {% if safety %}
+    <input type="hidden" name="faq_locked" value="1">
+    <p class="warning">Read-only FAQ shown to shoppers</p>
+    <strong>{{ live_faq[0][0] }}</strong><p>{{ live_faq[0][1] }}</p>
+    {% if has_saved_faq %}
+      <p>Your saved questions are withheld. Review their accuracy before using a different activation method.</p>
+      <label class="website-check"><input type="checkbox" name="discard_faq" value="1"> Discard my saved FAQ list when I save</label>
+    {% endif %}
+    <small>While this warning is active you can clear a saved description. New descriptions cannot be published.</small>
+  {% else %}
+    <p>Edit any automatic answer below. Clear both parts to remove a question. Saving an edited list keeps the other questions as shown.</p>
+  {% endif %}
   <label>Public description<textarea name="copy" rows="6" maxlength="3000" placeholder="Who is this for? Explain what the plan includes, duration, activation and restrictions.">{{ public_copy.get('copy','') }}</textarea></label>
-  <p>Use verified plan terms only. Never include credentials, codes or customer information. Blank FAQ lists use automatic buying questions.</p>
+  {% if not safety %}
+  <p data-faq-hint>Use verified plan terms only. Never include credentials, codes or customer information. Blank FAQ lists use automatic buying questions.</p>
   {% for i in range(6) %}
   {% set pair = public_copy.get('faq',[])[i] or ['',''] %}
-  <details {% if pair[0] %}open{% endif %}><summary>Question {{ i+1 }} · {{ pair[0] or 'Add FAQ' }}</summary>
+  <details {% if pair[0] or pair[1] %}open{% endif %}><summary>Question {{ i+1 }} · {{ pair[0] or 'Add FAQ' }}</summary>
    <label>Question<input name="q{{ i }}" maxlength="140" value="{{ pair[0] }}"></label>
    <label>Answer<textarea name="a{{ i }}" maxlength="650" rows="3">{{ pair[1] }}</textarea></label>
   </details>
   {% endfor %}
-  <button type="submit">Save description &amp; FAQs</button>
- </form>
+  {% endif %}
+  <button type="submit" class="primary">Save all changes</button>
+ </div>
 </section>
+</form>
 {% endblock %}
