@@ -1,8 +1,7 @@
 """Public page data for the Next.js storefront. Include only fields shown in the UI."""
 
 from flask import get_flashed_messages, jsonify, request
-from markupsafe import Markup
-from .pass_copy import prepare_pass
+from .product_defaults import apply_defaults
 
 PRODUCT = ("ngn","family","variant","choices","warranty",
     "public_path", "category_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
@@ -24,6 +23,7 @@ PAGE_FIELDS = {
     "catalogue": ("query", "count", "selected", "in_stock", "sold_out", "sort", "filtered", "maintenance"),
     "product": ("maintenance","faq","reviews","variants","saved","waiting"),
     "cart": ("maintenance",),
+    "about": (),
     "help": ("telegram_url", "email_url"),
     "login": ("countries","signup", "reset", "code_signin", "ready", "password_ready", "has_challenge", "checkout_product"),
     "set_password": (),
@@ -56,8 +56,7 @@ def page_response(view, context, data, *, category_kind, display_date):
         item = select(row, PRODUCT)
         item["stock"] = min(row["stock"], row["max"])
         if view == "product" and row is data.get("product"):
-            item["description"] = Markup(str(row.get("description") or "")).striptags()
-            prepare_pass(item)
+            result["faq"] = apply_defaults(item, data.get("faq"))
         else:
             for field in ("seo_title","seo_description","plan_details","description"):
                 item.pop(field, None)

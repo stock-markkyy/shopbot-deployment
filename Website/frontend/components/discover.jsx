@@ -1,10 +1,14 @@
 import { Action, Breadcrumbs, Heading } from './ui';
+import { collectionCopy } from './collections';
 import { Tile } from './showcase';
 
-export function Collection({ collection, products, maintenance, kind }) {
+export function Collection({ collection, products, kind, maintenance, context }) {
+  const available = products.filter(p => p.available).length;
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Home', '/' ], [ 'Shop', '/catalogue' ]]} current={collection} />
-    <Heading title={collection}>{kind === 'brand' ? 'Available plans and subscriptions' : 'Compare digital products and plans'} · Prices in USDT</Heading>
+    <Heading title={collection}>{collectionCopy({collection, products, kind})}</Heading>
+    <p>{context.shop_name} · Prices in USDT · {available ? available + ' of ' + products.length + ' in stock' : 'Currently sold out'}</p>
+    {!available && <p>Open a listing and sign in for a restock alert, or browse other products.</p>}
     {maintenance && <p className="notice">Checkout is temporarily paused. You can still browse.</p>}
     <div className="bento-grid">{products.map(p => <Tile key={p.id} product={p} />)}</div>
     <div className="button-row"><Action href="/catalogue">Browse all products</Action><Action href="/blog">Buying guides</Action></div>
@@ -23,7 +27,32 @@ export function Guides({ article, guides }) {
         <Action href={'/blog/' + key}>Read guide</Action>
       </section>)}
     <div className="button-row"><Action href="/catalogue">Browse products</Action>
-      {article === 'finding-a-digital-order' && <Action href="/guest/orders">Find guest order</Action>}
+      {article === 'choosing-a-chatgpt-plan' && <Action href="https://chatgpt.com/pricing/">Check plans on ChatGPT ↗</Action>}
+      {article === 'finding-a-digital-order'  && <Action href="/guest/orders">Find guest order</Action>}
       <Action href="/help">Get help</Action></div>
+  </div>;
+}
+
+export function About({ context }) {
+  const name = context.shop_name;
+  return <div className="wrap page compact-page">
+    <Breadcrumbs links={[[ 'Home', '/' ]]} current={'About ' + name} />
+    <Heading title={'About ' + name}>{name} is an online store for software and digital subscriptions at stockmarkky.com.</Heading>
+    <section className="store-section card">
+      <h2>What you can buy</h2>
+      <p>Browse AI tools, video editing software, streaming plans and VPN subscriptions. Each product page shows the listed price in USDT and whether you can order it now. A sold-out plan stays visible so you can check its details before it returns.</p>
+      <p>Before you pay, check the plan length, account type, supported region and activation instructions. A product name identifies the service. For questions about a purchase from {name}, contact our store support.</p>
+      <Action href="/catalogue">Explore products</Action>
+    </section>
+    <section className="store-section card">
+      <h2>How digital delivery works</h2>
+      <p>Once your order is fulfilled, sign in and open Orders to see your purchase. If you used guest checkout, follow the private receipt link sent to your email. Keep that link and any activation codes private.</p>
+      <div className="button-row"><Action href="/blog/finding-a-digital-order">Find an order</Action><Action href="/help#support-contact">Contact support</Action></div>
+    </section>
+    <section className="store-section card">
+      <h2>Customer experiences</h2>
+      <p>Shoppers can review a purchase from their receipt after delivery. Product pages show approved reviews linked to purchases. We welcome honest feedback about what worked and what could improve.</p>
+      {context.trust && <a className="text-link" href={context.trust} target="_blank" rel="noopener noreferrer">Visit {name} on Trustpilot ↗</a>}
+    </section>
   </div>;
 }

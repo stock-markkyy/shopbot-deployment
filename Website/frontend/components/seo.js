@@ -1,3 +1,4 @@
+import { collectionCopy } from './collections';
 const site = 'https://stockmarkky.com';
 const shorten = text => {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
@@ -5,6 +6,9 @@ const shorten = text => {
 };
 
 export function metadata(view, data, name, fallback, filtered) {
+  const org = { '@id': site + '/#organization' };
+  const website = { '@id': site + '/#website' };
+  const identity = { name, url: site + '/', ...(name === 'Stock Markky' && { alternateName: ['Stockmarkky', 'stockmarkky.com'] }) };
   const home = [name, '/'];
   const shop = ['Shop', '/catalogue'];
   let title = fallback, path, description, image, entity, crumbs = [home];
@@ -12,9 +16,16 @@ export function metadata(view, data, name, fallback, filtered) {
   switch (view) {
     case 'index':
       path = '/';
-      title = 'Software & digital subscriptions';
-      description = 'Explore digital subscriptions and software on ' + name + '. Compare plan lengths, USDT prices and availability, then find your delivery in Orders.';
-      entity = { '@type': 'Organization', name, url: site + '/', logo: site + '/assets/cart-motion.svg' };
+      title = name + ' · Software & digital subscriptions';
+      description = name + ' is an online store for AI tools, design software, streaming and VPN subscriptions. Compare prices in USDT, check stock and find your digital orders.';
+      entity = { '@type': 'Organization', ...org, ...identity, description: shorten(description),
+        logo: site + '/assets/cart-motion.svg', contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact' } };
+      break;
+    case 'about':
+      path = '/about';
+      title = 'About ' + name;
+      description = 'Learn what ' + name + ' sells, how to compare digital subscriptions, where to find your delivery and how to contact store support.';
+      entity = { '@type':'AboutPage', url: site + path, name: title, description, mainEntity: org, isPartOf: website };
       break;
     case 'catalogue':
       path = '/catalogue';
@@ -24,8 +35,8 @@ export function metadata(view, data, name, fallback, filtered) {
       break;
     case 'collection':
       path = data.collection_path;
-      title = data.collection + ' subscriptions & plans';
-      description = 'Explore ' + data.collection + ' on ' + name + '. Compare pricing, plan duration and current stock before choosing a subscription.';
+      title = data.collection + (data.kind === 'brand' ? ' plans & activation' : ' subscriptions & plans');
+      description = data.collection + ' on ' + name + '. ' + collectionCopy(data);
       hidden = !data.products.some(p => !p.seo_hidden);
       crumbs.push(shop);
       break;
@@ -72,6 +83,7 @@ export function metadata(view, data, name, fallback, filtered) {
       return { title: fallback + ' · ' + name, hidden: true };
   }
   const graph = entity ? [entity] : [];
+  if (view === 'index') graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
   if (!hidden && ['catalogue','collection'].includes(view)) {
     const items = data.products.filter(p => !p.seo_hidden && p.public_path);
     if (items.length) graph.push({ '@type':'ItemList', itemListElement:items.map((p,i) =>
@@ -82,7 +94,7 @@ export function metadata(view, data, name, fallback, filtered) {
     graph.push({ '@type': 'BreadcrumbList', itemListElement: crumbs.map(([label, route], i) =>
       ({ '@type': 'ListItem', position: i + 1, name: label, item: site + route })) });
   }
-  return { title: title + ' · ' + name, description: shorten(description), canonical: site + path,
+  return { title: ['index', 'about'].includes(view) ? title : title + ' · ' + name, description: shorten(description), canonical: site + path,
     image: image ? site + image : null, hidden: Boolean(hidden),
     json: JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c') };
 }

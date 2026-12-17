@@ -6,6 +6,30 @@ from xml.sax.saxutils import escape
 
 ORIGIN = 'https://stockmarkky.com'
 GUIDES = {
+    'choosing-a-chatgpt-plan': {
+        'title': 'How to compare ChatGPT plans before checkout',
+        'intro': 'Check the tier, account requirements and renewal terms before you choose a ChatGPT listing on Stock Markky.',
+        'sections': [
+            ['Match the plan to your work', 'If you need a particular model, upload feature or usage allowance, verify it on the current plan page from OpenAI. A term such as one month tells you the duration. It does not specify a message limit or guarantee every feature.'],
+            ['Protect your account', 'Ask whether the offer works with your existing account and when the term begins. Never send passwords, one-time codes, browser cookies or private session data. Stop if an activation step asks for any of these. Use the provider’s own checkout if you cannot verify a safe activation method.'],
+            ['Check availability and renewal', 'If the product is sold out, open the listing and sign in for a restock alert. Before paying, check whether renewal is available, who handles support and what the seller covers if activation fails.'],
+        ]},
+    'editing-plans-and-ai-credits': {
+        'title': 'How to budget for editing plans and AI credits',
+        'intro': 'Compare CapCut, Canva and Lovable listings by what your project needs, from devices to workspace access.',
+        'sections': [
+            ['Estimate your usage', 'List the actions that cost credits, including retries. If a tool uses five credits per export, 20 exports need 100 credits before revisions. This example illustrates the calculation. Verify the rate and reset schedule for your chosen tool.'],
+            ['Check the devices you use', 'If you edit on a phone and finish on a laptop, check that the plan supports both. Confirm whether a device change counts as another login and read any limits on replacement support.'],
+            ['Plan for the end of access', 'For team plans, ask who owns the workspace. Check how to export designs, video files or source code and save copies while you still have access.'],
+        ]},
+    'vpn-and-streaming-eligibility': {
+        'title': 'Check VPN and streaming eligibility before buying',
+        'intro': 'Use your device list, billing country and trial history to narrow down VPN and streaming options.',
+        'sections': [
+            ['Count simultaneous devices', 'For a VPN, list every device you want connected at the same time. For streaming, check simultaneous screens separately from downloads. Confirm compatibility with your TV, phone or computer.'],
+            ['Check your account first', 'For a YouTube trial, check previous subscriptions and eligible countries. For a Spotify listing, confirm whether your existing library can carry over. Use your actual account region and follow the provider’s rules.'],
+            ['Separate two dates', 'A redemption window limits how long you have to activate a purchase. The subscription term tells you how long access lasts. Confirm both dates before placing an order, especially if you plan to activate later.'],
+        ]},
     'choosing-a-software-subscription': {
         'title': 'How to choose a software subscription',
         'intro': 'Compare the full cost, activation method and renewal terms before you pick a plan.',
@@ -68,7 +92,7 @@ def collections(products):
 def sitemap(products, guides=GUIDES):
     published = [p for p in products if not p['seo_hidden']]
     groups = collections(products)
-    paths = ['/', '/catalogue', '/help', '/blog', *('/blog/' + k for k in guides)]
+    paths = ['/', '/catalogue', '/about', '/help', '/blog', *('/blog/' + k for k in guides)]
     paths.extend(path for path, g in groups.items() if any(not p['seo_hidden'] for p in g['products']))
     paths.extend(p['public_path'] for p in published)
     urls = ''.join('<url><loc>' + escape(ORIGIN + path) + '</loc></url>' for path in sorted(set(paths)))

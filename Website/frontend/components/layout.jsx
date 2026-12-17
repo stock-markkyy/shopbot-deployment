@@ -89,7 +89,7 @@ function Footer({ context, guest }) {
       <a href="/compare">Compare plans</a><a href="/saved">Saved &amp; recent</a>
       <a href="/blog">Buying guides</a><a href="/guest/orders">Find guest order</a>
     </nav>
-    <nav aria-label="Support links"><h2>Support</h2><a href="/help">Help centre</a>
+    <nav aria-label="Support links"><h2>Support</h2><a href="/about">About {context.shop_name}</a><a href="/help">Help centre</a>
       {context.trust && <a href={context.trust} target="_blank" rel="noopener noreferrer">Reviews on Trustpilot ↗</a>}
       {context.bot_url && <a href={context.bot_url} rel="noopener noreferrer">Telegram bot <Arrow direction="up" /></a>}
     </nav>
@@ -116,6 +116,7 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       {(!seo || seo.hidden) && <meta name="robots" content="noindex, follow" />}
       {seo?.canonical && <link rel="canonical" href={seo.canonical} />}
       {seo?.description && <meta name="description" content={seo.description} />}
+      <meta property="og:site_name" content={context.shop_name} />
       {seo?.canonical && <meta property="og:url" content={seo.canonical} />}
       {seo?.canonical && <meta property="og:type" content={data.article ? 'article' : 'website'} />}
       {seo?.canonical && <meta property="og:title" content={seo.title} />}

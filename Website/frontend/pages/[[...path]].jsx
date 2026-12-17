@@ -49,7 +49,7 @@ export async function getServerSideProps({ req, res, resolvedUrl }) {
     res.statusCode = 503;
     res.setHeader('X-Robots-Tag', 'noindex');
     return { props: {
-      ...props, view: 'error', data: { code: 503 }, context: { shop_name: 'Stock Markkyy' },
+      ...props, view: 'error', data: { code: 503 }, context: { shop_name: 'Stock Markky' },
     } };
   }
 }

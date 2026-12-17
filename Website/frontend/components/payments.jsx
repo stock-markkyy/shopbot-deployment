@@ -233,7 +233,15 @@ function Review({ action, context }) {
       <label>Your experience<textarea required name="review" minLength={5} maxLength={600} rows={4} /></label>
       <Submit>Submit review</Submit>
     </Form>
-    {context.trust && <a className="text-link" href={context.trust} rel="noopener noreferrer" target="_blank">Share your experience on Trustpilot ↗</a>}
+  </section>;
+}
+
+function IndependentReview({ context, items }) {
+  if (!context.trust || !items?.length) return null;
+  return <section className="store-section card">
+    <h2>How was your experience with {context.shop_name}?</h2>
+    <p>Share what went well or what could improve, from checkout to delivery. This optional review is public on Trustpilot. Leave out your order number, email and access details.</p>
+    <a className="text-link" href={context.trust} rel="noopener noreferrer" target="_blank">Review {context.shop_name} on Trustpilot ↗</a>
   </section>;
 }
 
@@ -255,6 +263,7 @@ export function GuestOrder({ care, can_review, row, order, items, seconds_left, 
       </aside>
     </div>
     <Care care={care} order={order} context={context} guest />
+    <IndependentReview context={context} items={items} />
     {can_review && <Review context={context} action={action} />}
   </div>;
 }
@@ -304,6 +313,7 @@ export function OrderDetail({ care, order, items, context, can_review }) {
       </aside>
     </div>
     <Care care={care} order={order} context={context} />
+    <IndependentReview context={context} items={items} />
     {can_review && <Review context={context} action={path('/orders', order.order_id)} />}
   </div>;
 }

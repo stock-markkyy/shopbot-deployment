@@ -34,6 +34,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
+from web_admin.product_defaults import brand_for, shorten
 from web_admin import storefront_seo as seo, shop_features as tools
 from web_admin.storefront_auth import (
     TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
@@ -78,7 +79,7 @@ PLAN_TERM = re.compile(r"\b(\d{1,3}|one|three|six|twelve)[\s–—-]*(months?|mo
 
 
 def _display_shop_name(value):
-    return re.sub(r"(?i)\bstock[ -]?markkyy\b", "Stock Markky", value) if isinstance(value, str) else value
+    return re.sub(r"(?i)\bstock[ -]?markkyy?\b", "Stock Markky", value) if isinstance(value, str) else value
 
 
 def _product_kind(value):
@@ -344,8 +345,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         logo = media.get("logo_version") if brand == "custom" else None
         logo_url = url_for("product_image", product_id=product_id, version="logo-" + logo) if logo else ""
         url = url_for("product_image", product_id=product_id, version=version) if version else ""
-        brand_name = media.get("seo_brand") or listing_settings.BRANDS.get(brand) or next(
-            (label for label in listing_settings.BRANDS.values() if re.search(r"\b" + re.escape(label) + r"\b", name, re.I)), "")
+        brand_name = media.get("seo_brand") or brand_for(name, brand)
         return {"family":media.get("family",""),"variant":media.get("variant",""),"warranty":media.get("warranty",""),
                 "ngn":tools.rate(db,shop), "public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
                 "seo_title": media.get("seo_title", ""), "seo_description": media.get("seo_description", ""),
@@ -353,7 +353,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "plan_details": media.get("plan_details", ""),
                 "card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
                 "id": product_id, "name": name, "group": group, "term": term, "kind": kind,
-                "db_key": row["_id"], "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or name,
+                "db_key": row["_id"], "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or shorten(name, 160),
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
                 "description": row.get("description_en") or row.get("description") or "",
@@ -481,9 +481,6 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         product["available"] = min(product["stock"], product["max"]) >= product["min"]
         custom = db.website_copy.find_one({"_id": product["db_key"]}) or {}
         product["description"] = custom.get("copy") or product["description"]
-        if not product["description"]:
-            product["description"] = seo.buying_copy(product)
-            product["seo_description"] = product["seo_description"] or product["plan_details"]
         reviews = list(db.website_reviews.find({"product":product_id, "state":"approved"},
                         {"_id":0, "rating":1, "text":1}).sort("created",-1).limit(20))
         family = tools.families(products).get(product["family"],[])
@@ -630,6 +627,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if not product or product.get("enabled") is False or product.get("api_enabled") is False:
             abort(404)
         return listing_settings.listing_asset(db, product["_id"], version, public=True)
+
+    @app.get("/about")
+    def about():
+        return render_page("about.html")
 
     @app.get("/help")
     def help_center():

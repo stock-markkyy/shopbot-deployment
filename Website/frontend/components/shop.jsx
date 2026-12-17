@@ -27,7 +27,7 @@ function Icon({kind,filled}) {
     fill={filled?'currentColor':'none'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]}/></svg>;
 }
 
-export function Home({ products, featured, groups, homepage, maintenance, count }) {
+export function Home({ context, products, featured, groups, homepage, maintenance, count }) {
   // Flask sends at most six home tiles, but groups describe the entire catalog.
   const partial = count > products.length;
   return <>
@@ -35,7 +35,7 @@ export function Home({ products, featured, groups, homepage, maintenance, count 
       <canvas className="hero-waves" data-hero-canvas aria-hidden="true" />
       <div className="wrap home-grid hero-grid">
         <div className="home-copy">
-          <div className="kicker">Reliable • Fast • Safe</div>
+          <div className="kicker">{context.shop_name} · Digital store</div>
           <h1>{homepage.headline || <>Digital subscriptions<br className="desktop-break" /> and <span className="hero-accent">products.</span></>}</h1>
           <p>{homepage.intro || 'Find a product, see the price upfront, and get your delivery in Orders.'}</p>
           <div className="hero-actions">

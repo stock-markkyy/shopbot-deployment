@@ -31,3 +31,34 @@ def test_private_session_requests_replaced_before_rendering():
     assert p["safety_notice"] and not p["seo_description"]
     assert "/api/auth/session" not in str(p)
     assert "Never share" in p["plan_details"]
+
+
+def test_defaults_preserve_custom_fields_and_questions():
+    from web_admin.product_defaults import apply_defaults
+    item = dict(name="SaaS 1m", group="Other Products", term="1 month", seo_title="My title",
+                image_alt="Plan logo", description="My own copy", plan_details="Limits", seo_description="Custom snippet")
+    before = item.copy()
+    faq = [["Which plan?", "One month"]]
+    assert apply_defaults(item, faq) == faq
+    assert item == before
+
+
+def test_defaults_are_specific_and_only_use_public_facts():
+    from web_admin.product_defaults import apply_defaults, brand_for
+    name = "Chat GPT Plus 1M (PIX)"
+    item = dict(name=name, group="ChatGPT", term="1 month", brand_name=brand_for(name),
+                description="Login steps at https://example.test/private")
+    faq = apply_defaults(item)
+    assert item["brand_name"] == "ChatGPT" and item["seo_title"] == "ChatGPT Plus 1 month (PIX)"
+    assert item["image_alt"] == name and "1 month" in item["plan_details"]
+    assert "https" not in item["seo_description"] and len(item["seo_description"]) <= 160
+    assert "1 month" in faq[0][1] and all(len(q) <= 140 and len(a) <= 650 for q,a in faq)
+    assert "warranty" not in str(faq).lower()
+
+
+def test_defaults_keep_safety_notice_and_hide_unsafe_steps():
+    from web_admin.product_defaults import apply_defaults
+    item = dict(name="Test", group="AI Tools", description="Open /api/auth/session")
+    faq = apply_defaults(item, [["Activate?", "Open /api/auth/session"]])
+    assert "/api/auth/session" not in str((item, faq))
+    assert item["safety_notice"] and "Never share" in faq[0][1]
