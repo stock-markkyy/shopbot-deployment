@@ -514,17 +514,24 @@ item 2"></textarea>
   <p class="muted">Descriptions appear in a Telegram quote panel with bold text after users tap the product. Write plain text and keep any line breaks you want to show. Telegram controls the panel colors.</p>
   <form method="post" action="{{ url_for('update_product_description', name=product.name) }}" class="stacked-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if detail_review and not detail_review.blocked %}
+      <strong>Review before saving</strong>
+      <ul>{% for note in detail_review.warnings %}<li>{{ note }}</li>{% endfor %}</ul>
+      <p style="white-space:pre-line">{{ detail_review.description }}</p>
+      <p>Edit the details or save again to accept this wording.</p>
+      <input type="hidden" name="reviewed" value="{{ detail_review.confirmation }}">
+    {% endif %}
     <div class="product-details-warranty-row">
       <label class="warranty-days-label" for="warranty-days-input">Warranty days</label>
-      <input id="warranty-days-input" class="warranty-days-input" name="warranty_days" type="number" min="0" step="1" value="{{ product.warranty_days or 0 }}" placeholder="28">
+      <input id="warranty-days-input" class="warranty-days-input" name="warranty_days" type="number" min="0" step="1" value="{{ details.warranty_days or 0 }}" placeholder="28">
       <p class="warranty-help-text muted">Set <b>0</b> to hide warranty from the bot product details. Example: <b>28 days</b>.</p>
     </div>
     <div class="bilingual-field-grid">
       <label>English description
-        <textarea name="description_en" rows="6" placeholder="Write the English product details, notes, delivery info, etc.">{{ product.description_en or product.description or '' }}</textarea>
+        <textarea name="description_en" rows="6" placeholder="Write the English product details, notes, delivery info, etc.">{{ details.description_en or details.description or '' }}</textarea>
       </label>
       <label>Spanish description
-        <textarea name="description_es" rows="6" placeholder="Write the Spanish product details, notes, delivery info, etc.">{{ product.description_es or '' }}</textarea>
+        <textarea name="description_es" rows="6" placeholder="Write the Spanish product details, notes, delivery info, etc.">{{ details.description_es or '' }}</textarea>
       </label>
     </div>
     <div class="field-help-block">
@@ -533,10 +540,10 @@ item 2"></textarea>
     </div>
     <div class="bilingual-field-grid">
       <label>English order TXT instructions
-        <textarea name="order_txt_instructions_en" rows="5" placeholder="Example: Redeem your code at https://example.com/redeem&#10;Step 1: Sign in&#10;Step 2: Enter the code below">{{ product.order_txt_instructions_en or '' }}</textarea>
+        <textarea name="order_txt_instructions_en" rows="5" placeholder="Example: Redeem your code at https://example.com/redeem&#10;Step 1: Sign in&#10;Step 2: Enter the code below">{{ details.order_txt_instructions_en or '' }}</textarea>
       </label>
       <label>Spanish order TXT instructions
-        <textarea name="order_txt_instructions_es" rows="5" placeholder="Ejemplo: Canjea tu código en https://example.com/redeem&#10;Paso 1: Inicia sesión&#10;Paso 2: Ingresa el código de abajo">{{ product.order_txt_instructions_es or '' }}</textarea>
+        <textarea name="order_txt_instructions_es" rows="5" placeholder="Ejemplo: Canjea tu código en https://example.com/redeem&#10;Paso 1: Inicia sesión&#10;Paso 2: Ingresa el código de abajo">{{ details.order_txt_instructions_es or '' }}</textarea>
       </label>
     </div>
     <button class="primary" type="submit">Save product details</button>

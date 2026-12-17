@@ -38,6 +38,8 @@ import requests
 from web_admin import storefront_payments as website_deposits
 from web_admin import storefront_guest as guest_checkout
 from web_admin.storefront_admin import register_website_routes
+from web_admin import listing_review
+from web_admin.product_copy import format_supplier, UNSAFE
 from web_admin.storefront_listings import StorefrontAdminRequest
 from utils.premium_emojis import DEFAULTS as EMOJI_DEFAULTS, EMOJI_CHOICES, mapping as premium_mapping, form_settings as premium_form_settings, transform_payload, emoji_rejected, plain_product_payload, multipart_data, file_positions, rewind_files
 from bson import ObjectId
@@ -2946,7 +2948,7 @@ def register_routes(app: Flask) -> None:
 
     @app.get("/products")
     @login_required
-    def products():
+    def products(product_review=None):
         q = request.args.get("q", "").strip()
         lookup_q = request.args.get("lookup_q", "").strip()
         stock_lookup = None
@@ -3001,6 +3003,9 @@ def register_routes(app: Flask) -> None:
         payment_currencies = get_active_payment_currencies(app.db)
         return render_template(
             "products.html",
+            product_review=product_review, draft=request.form if product_review else {},
+            categories=listing_review.category_choices(app.db) if is_owner_role() else [],
+            subgroups=listing_review.subgroup_choices(app.db) if is_owner_role() else [],
             products=rows,
             page=page,
             total_pages=total_pages,
@@ -3015,7 +3020,7 @@ def register_routes(app: Flask) -> None:
 
     @app.get("/products/<path:name>/manage")
     @login_required
-    def product_manage(name: str):
+    def product_manage(name: str, detail_review=None):
         product = app.db.products.find_one({"name": name_regex(name)})
         if not product:
             flash("Product not found.", "error")
@@ -3085,6 +3090,7 @@ def register_routes(app: Flask) -> None:
         return render_template(
             "product_manage.html",
             product=product,
+            detail_review=detail_review, details=request.form if detail_review else product,
             shop_groups=sorted(shop_groups.values(), key=str.casefold),
             low_stock_threshold=product["low_stock_threshold"],
             stock_preview=None,
@@ -3254,6 +3260,35 @@ def register_routes(app: Flask) -> None:
             "stock_manager_owner_rate_usdt": 0.0,
             "created_at": utcnow(),
         }
+        listing = {}
+        if is_owner_role():
+            notes = request.form.get("supplier_notes", "").strip()
+            if len(notes) > 3000 or UNSAFE.search(notes):
+                flash("Use up to 3,000 characters of public details. Remove private information and session requests.", "error")
+                return products({"blocked": True})
+            for field, choices in (("website_category", listing_review.category_choices),
+                                   ("website_subgroup", listing_review.subgroup_choices)):
+                value = " ".join(request.form.get(field, "").split())
+                if value:
+                    if len(value) > 48 or not value.isprintable():
+                        flash("Use up to 48 printable characters per category or subgroup.", "error")
+                        return products({"blocked": True})
+                    listing[field] = next((x for x in choices(app.db) if x.casefold() == value.casefold()), value)
+            group, child = listing_review.placement(product_doc, listing)
+            if child and child.casefold() == group.casefold():
+                flash("Choose a different subgroup or leave it blank.", "error")
+                return products({"blocked": True})
+            product_doc["description"] = product_doc["description_en"] = format_supplier(notes)
+            if len(product_doc["description"]) > 3000:
+                flash("The formatted text exceeds 3,000 characters. Shorten the supplier notes.", "error")
+                return products({"blocked": True})
+            checks = listing_review.review(app.db, product_doc, listing, {})
+            if request.form.get("preview") or (price_usdt > 0 and checks["warnings"]
+                                               and request.form.get("reviewed") != checks["confirmation"]):
+                return products(checks)
+        if listing:
+            product_doc["_id"] = ObjectId()
+            app.db.storefront_listings.insert_one({"_id": product_doc["_id"], **listing, "updated_at": utcnow()})
         result = app.db.products.insert_one(product_doc)
         product_doc["_id"] = result.inserted_id
         refresh_storefront_catalogue(app.db)
@@ -3320,6 +3355,14 @@ def register_routes(app: Flask) -> None:
         if warranty_days < 0:
             flash("Warranty days cannot be negative.", "error")
             return redirect(url_for("product_manage", name=product["name"]))
+        if is_owner_role() and description_en != (product.get("description_en") or product.get("description") or ""):
+            if UNSAFE.search(description_en):
+                flash("Remove private information or session requests from public descriptions.", "error")
+                return product_manage(name, {"blocked": True})
+            checks = listing_review.review(app.db, dict(product, description=description_en, description_en=description_en))
+            if checks["warnings"] and request.form.get("reviewed") != checks["confirmation"]:
+                flash("Review the SEO notes under Product details before saving.", "warning")
+                return product_manage(name, checks)
         app.db.products.update_one(
             {"_id": product["_id"]},
             {"$set": {

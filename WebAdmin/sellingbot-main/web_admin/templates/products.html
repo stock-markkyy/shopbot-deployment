@@ -17,27 +17,55 @@
 {% if can_access('add_product') %}
 <section class="panel">
   <h2>Add product</h2>
-  <p class="muted">A new product starts with no stock. Set a positive USDT price to list it on the website. Choose Manage to add stock, then Website listing to review the automatic description and FAQs.</p>
+  <p class="muted">A positive USDT price lists the product online. SEO checks run before publishing. Preview to check your wording without creating a product or sending notifications. Choose Manage after saving to add stock.</p>
   {% if not payment_currencies %}
     <p class="warning">Enable at least one payment method in Payment Settings before adding product prices.</p>
   {% endif %}
   <form method="post" action="{{ url_for('add_product') }}" class="form-grid dynamic-price-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Name<input name="name" required></label>
+    <label>Name<input name="name" required value="{{ draft.get('name','') }}"></label>
     {% if 'inr' in payment_currencies %}
       <label>Price
-        <div class="price-input-wrap"><input name="price_inr" type="number" step="0.01" min="0" required><span>INR</span></div>
+        <div class="price-input-wrap"><input name="price_inr" value="{{ draft.get('price_inr','') }}" type="number" step="0.01" min="0" required><span>INR</span></div>
       </label>
     {% endif %}
     {% if 'usdt' in payment_currencies %}
       <label>Price
-        <div class="price-input-wrap"><input name="price_usdt" type="number" step="0.001" min="{{ 0 if 'inr' in payment_currencies else '0.001' }}" required><span>USDT</span></div>
+        <div class="price-input-wrap"><input name="price_usdt" value="{{ draft.get('price_usdt','') }}" type="number" step="0.001" min="{{ 0 if 'inr' in payment_currencies else '0.001' }}" required><span>USDT</span></div>
       </label>
     {% endif %}
     <label>Warranty days
-      <input name="warranty_days" type="number" min="0" step="1" value="0" placeholder="28">
+      <input name="warranty_days" type="number" min="0" step="1" value="{{ draft.get('warranty_days',0) }}" placeholder="28">
     </label>
+    {% if current_admin_role == 'owner' %}
+    <label>Website category
+      <input name="website_category" list="add-categories" maxlength="48" placeholder="Automatic · e.g. AI Tools" value="{{ draft.get('website_category','') }}">
+    </label>
+    <datalist id="add-categories">{% for name in categories %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+    <label>Website subgroup
+      <input name="website_subgroup" list="add-subgroups" maxlength="48" placeholder="Automatic · e.g. ChatGPT" value="{{ draft.get('website_subgroup','') }}">
+    </label>
+    <datalist id="add-subgroups">{% for name in subgroups %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+    <label style="grid-column:1/-1">Supplier description
+      <textarea name="supplier_notes" rows="4" maxlength="3000" placeholder="3m • activation link • 2 devices • no renewal">{{ draft.get('supplier_notes','') }}</textarea>
+      <small>Paste public product facts only. Formatting applies to the English description in the shop and on the website. Keep passwords, customer details and stock codes out.</small>
+    </label>
+    {% if product_review and not product_review.blocked %}
+    <section style="grid-column:1/-1" role="status">
+      <strong>{{ product_review.group }}{% if product_review.subgroup %} › {{ product_review.subgroup }}{% endif %}</strong>
+      <p style="white-space:pre-line">{{ product_review.description }}</p>
+      <strong>Google preview</strong><p>{{ product_review.seo_title }} · Stock Markky<br>{{ product_review.seo_description }}</p>
+      {% if product_review.warnings %}
+        <strong>Review before publishing</strong>
+        <ul>{% for note in product_review.warnings %}<li>{{ note }}</li>{% endfor %}</ul>
+        <input type="hidden" name="reviewed" value="{{ product_review.confirmation }}">
+      {% else %}<strong>SEO checks passed</strong>{% endif %}
+      <p>No product created yet. Edit the fields above or choose Add product to continue.</p>
+    </section>
+    {% endif %}
+    {% endif %}
     <button class="primary" type="submit" {% if not payment_currencies %}disabled{% endif %}>Add product</button>
+    {% if current_admin_role == 'owner' %}<button name="preview" value="1" type="submit" {% if not payment_currencies %}disabled{% endif %}>Preview &amp; check SEO</button>{% endif %}
   </form>
 </section>
 {% endif %}

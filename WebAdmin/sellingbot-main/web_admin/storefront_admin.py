@@ -7,7 +7,9 @@ from hashlib import sha256
 import unicodedata
 
 from web_admin import website_operations
-from web_admin.product_defaults import apply_defaults, brand_for, SAFETY_OPTIONS
+from web_admin.product_defaults import brand_for, SAFETY_OPTIONS
+from web_admin.listing_review import (automatic_category, category_choices, subgroup_choices,
+                                      public_text, placement, review)
 from web_admin.pass_copy import session_risk
 from web_admin.storefront_content import content_page, save_content
 from flask import abort, flash, redirect, render_template, request, url_for
@@ -21,20 +23,8 @@ from web_admin.storefront_listings import (
 
 
 def register_website_routes(app, shop, login_required, owner_required, csrf_required, log_admin_action):
-    from web_admin.storefront import PRODUCT_CATEGORIES, _product_kind, _plan_term
 
     db = app.db
-
-    def automatic_category(product):
-        group = str(product.get("shop_group") or "").strip()
-        return group or PRODUCT_CATEGORIES[_product_kind(str(product.get("name", "")))]
-
-    def category_choices():
-        names = set(PRODUCT_CATEGORIES.values())
-        for name in db.storefront_listings.distinct("website_category") + db.products.distinct("shop_group"):
-            if isinstance(name, str) and name.strip() and len(name) <= 48:
-                names.add(name.strip())
-        return sorted(names, key=str.casefold)
 
     def public_storefront_url():
         return app.config.get("STOREFRONT_EXTERNAL_URL") or app.config["STOREFRONT_MOUNT"]
@@ -45,22 +35,11 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             abort(404)
         return product
 
-    def public_text(product, listing, custom):
-        name = str(product.get("name") or "")
-        item = dict(name=name, term=_plan_term(name),
-                    group=listing.get("website_category") or automatic_category(product),
-                    brand_name=listing.get("seo_brand") or brand_for(name, listing.get("card_brand")),
-                    description=custom.get("copy") or product.get("description_en") or product.get("description") or "")
-        for key in ("seo_title", "seo_description", "image_alt", "plan_details", "variant", "warranty"):
-            item[key] = listing.get(key) or ""
-        item["faq"] = apply_defaults(item, custom.get("faq"), product.get("description_en") or product.get("description"), custom)
-        return item
-
     def with_description(product):
         source = db.products.find_one({"_id":product["_id"]}, {"description":1,"description_en":1}) or {}
         return {**source, **product}
 
-    def listing_editor(product, product_id, status=200, submitted=None, draft=None):
+    def listing_editor(product, product_id, status=200, submitted=None, draft=None, checks=None):
         listing = db.storefront_listings.find_one({"_id": product["_id"]}, LISTING_FIELDS) or {}
         published = not unpublished_reason(product, listing)
         storefront_url = public_storefront_url()
@@ -70,6 +49,10 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         custom = db.website_copy.find_one({"_id": product["_id"]}) or {}
         source = with_description(product)
         effective = public_text(source, saved, custom)
+        display_group, display_child = placement(source, saved)
+        form_fields = dict(saved, website_subgroup=display_child)
+        if saved.get("website_category") or display_group != automatic_category(product):
+            form_fields["website_category"] = display_group
         suggestions = {"seo_slug": default_slug}
         for key in ("seo_title", "seo_description", "plan_details", "image_alt"):
             suggestions[key] = (public_text(source, {**saved, key:""}, custom) if saved.get(key) else effective)[key]
@@ -83,8 +66,10 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                                safety_options=SAFETY_OPTIONS, live_faq=effective["faq"], has_saved_faq=bool(custom.get("faq")),
                                suggestions=suggestions, safety=effective.get("safety_notice"),
                                seo_key=sha256(str(product_id).encode()).hexdigest()[:12], product=product, product_id=product_id, listing=listing,
-                               automatic=automatic_category(product), categories=category_choices(),
-                               brands=BRANDS, fields=saved, reason=unpublished_reason(product, listing),
+                               automatic=automatic_category(product), categories=category_choices(db),
+                               subgroups=subgroup_choices(db), checks=checks or review(db, source, saved, custom),
+                               confirmation=checks and checks["confirmation"],
+                               brands=BRANDS, fields=form_fields, reason=unpublished_reason(product, listing),
                                preview_url=f"{storefront_url}/product/{quote(product_id, safe='')}" if published else ""), status
 
     def search_centre(products, metadata, q, page):
@@ -93,7 +78,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         for product in products:
             listing = metadata.get(product["_id"], {})
             name = str(product.get("name") or "")
-            group = listing.get("website_category") or automatic_category(product)
+            group = " › ".join(filter(None, placement(product, listing)))
             custom = copies.get(product["_id"], {})
             item = public_text(product, listing, custom)
             automatic = not (custom.get("copy") or custom.get("faq") or any(listing.get(key) for key in
@@ -104,12 +89,12 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 reason = "Excluded from search"
             rows.append(dict(name=name, group=group, title=item["seo_title"], summary=item["seo_description"],
                              brand=item["brand_name"], id=shop.public_api_product_id(product), reason=reason,
-                             published=published, automatic=automatic, details=bool(item["plan_details"]),
+                             warnings=item["warnings"], published=published, automatic=automatic, details=bool(item["plan_details"]),
                              faq=bool(item["faq"]), safety=item.get("safety_notice"), missing_alt=not item["image_alt"]))
         eligible = [r for r in rows if not r["reason"]]
         titles = Counter(r["title"].casefold() for r in eligible)
         descriptions = Counter(r["summary"].casefold() for r in eligible if r["summary"])
-        labels = {"all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
+        labels = {"quality": "Listing details", "all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
                   "summary": "Generic description", "details": "Missing plan details",
                   "alt": "Missing image text", "safety": "Review activation safety", "faq": "Missing FAQs", "ready": "Checks passed", "excluded": "Excluded"}
         counts = Counter()
@@ -120,6 +105,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     issues["duplicate"] = "Repeated title"
                 if descriptions[row["summary"].casefold()] > 1:
                     issues["duplicate"] = "Repeated title and description" if "duplicate" in issues else "Repeated description"
+                if row["warnings"]:
+                    issues["quality"] = " ".join(row["warnings"])
                 if row["safety"]:
                     issues["safety"] = labels["safety"]
                 elif not row["summary"]:
@@ -168,7 +155,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 "name": product.get("name", ""),
                 "id": shop.public_api_product_id(product),
                 "key": str(product["_id"]),
-                "group": listing.get("website_category") or automatic_category(product),
+                "group": " › ".join(filter(None, placement(product, listing))),
                 "reason": unpublished_reason(product, listing),
                 "image_version": listing.get("image_version", ""),
             })
@@ -284,7 +271,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     raise ListingError("Use a category name of up to 48 printable characters.")
                 if category:
                     fields["website_category"] = next(
-                        (name for name in category_choices() if name.casefold() == category.casefold()), category)
+                        (name for name in category_choices(db) if name.casefold() == category.casefold()), category)
+            if "website_subgroup" in request.form:
+                child = " ".join(request.form["website_subgroup"].split())
+                if len(child) > 48 or (child and not child.isprintable()):
+                    raise ListingError("Use a subgroup of up to 48 printable characters.")
+                if child and child.casefold() == placement(product, fields)[0].casefold():
+                    raise ListingError("Use a different name for the subgroup or leave it blank.")
+                fields["website_subgroup"] = next((x for x in subgroup_choices(db) if x.casefold() == child.casefold()), child)
             if "card_brand" in request.form:
                 brand = request.form["card_brand"]
                 if brand not in BRANDS and brand not in ("", "custom"):
@@ -335,6 +329,15 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         except ListingError as error:
             flash(str(error), "error")
             return listing_editor(product, product_id, 400, fields, draft)
+        if not fields["hidden"] and not effective.get("safety_notice"):
+            checks = review(db, source, fields, draft or previous)
+            existing = db.storefront_listings.find_one({"_id": product["_id"]}, LISTING_FIELDS) or {}
+            new_issues = set(checks["warnings"])
+            if new_issues:
+                new_issues.difference_update(review(db, source, existing, previous)["warnings"])
+            if (new_issues or (existing.get("hidden") and checks["warnings"])) and request.form.get("reviewed") != checks["confirmation"]:
+                flash("Review the SEO notes before saving. Reattach any selected image or logo.", "warning")
+                return listing_editor(product, product_id, 200, fields, draft, checks)
         update = {"$set": {**fields, "updated_at": shop.utcnow()}}
         if remove:
             update["$unset"] = dict.fromkeys(("image_data", "image_version", "image_width", "image_height"), "")

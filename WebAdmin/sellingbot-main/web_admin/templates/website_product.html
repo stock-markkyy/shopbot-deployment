@@ -2,7 +2,7 @@
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=11"></script>
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=12"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
@@ -22,6 +22,12 @@
 </section>
 {% endif %}
 <form method="post" enctype="multipart/form-data" action="{{ url_for('website_product_save', product_id=product_id) }}">
+<section class="panel" aria-live="polite">
+  <strong>SEO check · {{ 'Review before saving' if confirmation else ('Needs review' if checks.warnings else 'Passed') }}</strong>
+  {% if checks.warnings %}<ul>{% for note in checks.warnings %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+  {% if confirmation %}<p>No changes saved yet. Fix the details or save again to keep this wording.</p>
+  <input type="hidden" name="reviewed" value="{{ confirmation }}">{% endif %}
+</section>
 <div class="website-editor-grid">
   <section class="panel">
     <h2>Artwork preview</h2><p class="panel-hint">Check the colour, logo and image here. Open the product page after saving to see the finished pass.</p>
@@ -67,6 +73,11 @@
         {% for category in categories %}<option value="{{ category }}"></option>{% endfor %}
       </datalist>
       <small id="category-hint" class="muted">Choose an existing category or type a new one. Clear this field to use {{ automatic }} automatically. This only affects the website.</small>
+      <label>Website subgroup (optional)
+        <input name="website_subgroup" list="website-subgroups" maxlength="48" placeholder="ChatGPT" value="{{ fields.website_subgroup }}">
+      </label>
+      <datalist id="website-subgroups">{% for name in subgroups %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+      <small>For example, choose AI Tools above and enter ChatGPT here. Clear the subgroup to list directly under the category. Plan groups only link variants.</small>
       <label>Product logo
         <select name="card_brand">
           <option value="">Auto-detect</option>
@@ -132,6 +143,7 @@
   {% else %}
     <p>Edit any automatic answer below. Clear both parts to remove a question. Saving an edited list keeps the other questions as shown.</p>
   {% endif %}
+  <small>English supplier notes are formatted automatically. Edit the public description to keep your own wording or choose Use automatic to follow the source again.</small>
   <label>Public description<textarea name="copy" rows="6" maxlength="3000" placeholder="Who is this for? Explain what the plan includes, duration, activation and restrictions.">{{ public_copy.get('copy','') }}</textarea></label>
   {% if not safety %}
   <p data-faq-hint>Use verified plan terms only. Never include credentials, codes or customer information. Blank FAQ lists use automatic buying questions.</p>

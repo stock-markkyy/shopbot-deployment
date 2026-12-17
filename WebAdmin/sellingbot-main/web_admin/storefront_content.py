@@ -1,5 +1,6 @@
 """Owner-managed public copy. Only explicitly published material is shown."""
 import re
+from .listing_review import placement
 from .product_guides import product_guides, is_product_guide
 from .product_defaults import brand_for
 from .pass_copy import session_risk
@@ -52,7 +53,7 @@ GUIDES = {
 
 
 def automatic_articles(db, shop, slug=None):
-    from .storefront import PRODUCT_CATEGORIES, _product_kind, _plan_term
+    from .storefront import _plan_term
     rows = list(db.products.find({}, {**PRODUCT_FIELDS, "description_en": 1, "description": 1,
                                       "min_order_quantity": 1, "max_order_quantity": 1}))
     settings = listings_by_product(db, rows)
@@ -62,7 +63,7 @@ def automatic_articles(db, shop, slug=None):
         if unpublished_reason(row, listing) or listing.get("seo_hidden"):
             continue
         name = row["name"]
-        group = listing.get("website_category") or str(row.get("shop_group") or "").strip() or PRODUCT_CATEGORIES[_product_kind(name)]
+        group, _ = placement(row, listing)
         product = {k: listing.get(k, "") for k in ("variant", "warranty", "plan_details", "seo_description")}
         product.update(name=name, group=group, term=_plan_term(name), db_key=row["_id"],
                        brand_name=listing.get("seo_brand") or brand_for(name, listing.get("card_brand")),
