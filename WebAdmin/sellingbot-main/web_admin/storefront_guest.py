@@ -1,7 +1,7 @@
 """Accountless checkout settlement and stock delivery."""
 import logging
 import re
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from pymongo.errors import DuplicateKeyError
 
@@ -76,8 +76,46 @@ def deliver_paid_order(db, shop, ref):
         shop.clear_order_delivery_lock(db, ref, delivery_token=token)
 
 
+def sweep_invoices(db, now):
+    """Release abandoned holds, including crashes between reserving and quoting.
+
+    The payment status transition competes with manual submission and crypto
+    verification. A paid or submitted invoice must never lose this race to a
+    timer. The exact hold comparison also guards against a concurrent delivery.
+    """
+    products = db.products.find({"stock_reservation_count": {"$gt": 0}},
+                                {"name": 1, "stock_reservations": 1})
+    for product in products:
+        for ref, hold in product.get("stock_reservations", {}).items():
+            if not hold.get("website_invoice"):
+                continue
+            row = db.pending_payments.find_one(
+                {"_id": ref, "pay_type": PAY_TYPE}, {"status": 1, "web_pay_before": 1, "web_last_hash": 1})
+            if row is None:
+                if hold["expires_at"].replace(tzinfo=timezone.utc) > now:
+                    continue
+            elif row["status"] == "web_payment_open":
+                # Allow for confirmation latency. A submitted hash gets extra
+                # time, bounded so an invalid hash cannot lock stock forever.
+                grace = 3600 if row.get("web_last_hash") else 300
+                if row["web_pay_before"] + grace > now.timestamp():
+                    continue
+                claimed = db.pending_payments.update_one(
+                    {"_id": ref, "status": "web_payment_open", "web_last_hash": row.get("web_last_hash")},
+                    {"$set": {"status": "web_payment_expired"}, "$unset": {"web_open_amount": ""}})
+                if not claimed.modified_count:
+                    continue
+            elif row["status"] not in {"web_payment_expired", "rejected", "cancelled"}:
+                continue
+            release_stock(db, ref, product["name"], expected=hold)
+
+
 def retry_pending_orders(db, shop):
     now = shop.utcnow()
+    try:
+        sweep_invoices(db, now)
+    except Exception:
+        logger.exception("Direct checkout inventory cleanup failed")
     captured = db.pending_payments.find_one({"pay_type": PAY_TYPE, "status": "web_payment_verified"})
     if captured:
         settle_payment(db, captured, now, shop=shop)

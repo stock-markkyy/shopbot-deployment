@@ -94,6 +94,7 @@ export function Categories({ groups, filters = {}, selected }) {
 }
 
 const orderLabels = {
+  guest_paid: 'Paid', guest_review: 'In review',
   delivered: 'Delivered', pending: 'Awaiting payment', paid: 'Paid', pending_stock: 'Awaiting stock',
   api_processing: 'Processing', processing: 'Processing', completed: 'Completed', failed: 'Failed',
   expired: 'Expired', refunded: 'Refunded', cancelled: 'Cancelled', rejected: 'Rejected', revoked: 'Delivery revoked',

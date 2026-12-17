@@ -170,12 +170,19 @@ def settle_deposit(db, row, now):
     return True
 
 
+def proof_query(row):
+    statuses = ["web_payment_open"]
+    if row.get("guest_stock_held") and row.get("pay_type") == "guest_order":
+        statuses.append("web_payment_expired")
+    return {"_id": row["_id"], "status": {"$in": statuses}}
+
+
 def submit_manual(db, row, reference, now):
     if not REFERENCE.fullmatch(reference):
         raise DepositError("Enter the transaction reference shown by your payment provider.")
     try:
         db.pending_payments.update_one(
-            {"_id": row["_id"], "status": "web_payment_open"},
+            proof_query(row),
             {"$set": {"status": REVIEW, "web_reference": reference,
                       "web_proof_key": f"{row['method']}:{reference.casefold()}", "web_submitted_at": now}},
         )
@@ -205,6 +212,9 @@ def review_deposit(db, row, *, approve, reviewer, now, settle=settle_deposit):
         raise DepositError("That transaction is already assigned to another payment.") from error
     if not reviewed:
         return False
+    if not approve and reviewed.get("guest_stock_held"):
+        from utils.stock_reservations import release_stock
+        release_stock(db, reviewed["ref_id"], reviewed["guest_product_name"])
     return settle(db, reviewed, now) if approve else True
 
 
@@ -228,15 +238,16 @@ def verify_transfer(row, txn_hash):
 def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_deposit):
     if row["status"] in {"web_payment_verified", "completed"}:
         return settle(db, row, now)
-    if row["status"] != "web_payment_open":
+    if row["status"] not in {"web_payment_open", "web_payment_expired"}:
         return False
     txn_hash = txn_hash.lower()
     if not TX_HASH.fullmatch(txn_hash):
         raise DepositError("Enter the complete transaction hash starting with 0x.")
     if find_used_hash(db, txn_hash, exclude_ref_id=row["ref_id"]):
         raise DepositError("That transfer has already been used.")
-    db.pending_payments.update_one({"_id": row["_id"], "status": "web_payment_open"},
-                                   {"$set": {"web_last_hash": txn_hash}})
+    # Late proof is valid only for a transfer inside the original window.
+    eligible = proof_query(row)
+    db.pending_payments.update_one(eligible, {"$set": {"web_last_hash": txn_hash}})
     result = verify_transfer(row, txn_hash)
     if not result.found:
         raise DepositError("A confirmed transfer didn’t match yet. Check the network and exact amount, or try again after it confirms.")
@@ -251,7 +262,7 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_depos
         raise DepositError("The transfer amount or time doesn’t match this payment. Contact support with your payment reference.")
     try:
         verified = db.pending_payments.find_one_and_update(
-            {"_id": row["_id"], "status": "web_payment_open"},
+            eligible,
             {"$set": {"status": "web_payment_verified", "confirmed_at": now, "usdt_auto_verified": True,
                       "usdt_transaction_hash": txn_hash, "usdt_txn_hash_key": f"{row['usdt_network']}:{txn_hash}",
                       "usdt_transaction_amount": row["web_pay_amount"], "usdt_expected_amount": row["web_pay_amount"],

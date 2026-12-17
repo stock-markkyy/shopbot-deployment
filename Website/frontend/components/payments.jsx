@@ -30,7 +30,7 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
           <div><strong>{product.name}</strong><small>{product.group}{product.term && ` · ${product.term}`}</small></div><Stock available={product.available} />
         </div>
         <Values entries={[...prices, wallet && ['Wallet balance', `${money(wallet.wallet_usdt)} USDT`]]} />
-        {checkoutReady && cart_quantity && cart_quantity !== initial_quantity ? <p className="notice">Stock has changed. Review the quantity before paying.</p> : null}
+        {checkoutReady && product.supplier && <p className="notice">This plan may use supplier stock. If supplier availability changes, delivery may take longer.</p>}
         <a className="text-link" href="/help#checkout" target="_blank" rel="noopener noreferrer" aria-label="Checkout help (opens in a new tab)">Checkout help <Arrow /></a>
       </aside>
       <section className="card checkout-payment" aria-labelledby="checkout-payment-title" data-checkout-methods
@@ -49,10 +49,11 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
               <p className="notice" data-funds-warning hidden={!walletShort}>Your wallet balance is below the order total.</p>
               <Submit wide data-order-pay disabled={walletShort}>Pay from wallet</Submit>
             </Form>
-            <a className="text-link action-link" href="/deposit">Add funds to wallet <Arrow direction="up" /></a>
+            <a className="text-link action-link" data-checkout-resume href={query("/deposit", { product: product.id, quantity: initial_quantity })}>Add funds to wallet <Arrow direction="up" /></a>
           </div>}
           {canPayDirect && <div className="checkout-method" id="checkout-direct" data-checkout-panel="direct">
             <h3>{account ? 'Direct payment' : 'Guest checkout'}</h3><p>We’ll email you a private link to follow your order and open your delivery.</p>
+            {account && <p className="subtext">Use your account email to save this purchase in Orders. Another email receives a guest receipt only.</p>}
             <Form className="fields" data-unit-price={product.guest_price} action={`${checkoutPath}/guest`} csrf={csrf_token}>
               <input type="hidden" name="guest_ticket" value={guest_ticket} />
               <label htmlFor="guest-email">Email for your order</label><input id="guest-email" name="guest_email" type="email" autoComplete="email"
@@ -66,8 +67,8 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
             </Form>
           </div>}
           {!canPayWallet && <div className="checkout-wallet-link">
-            {account ? <Action href="/wallet">Set up your wallet</Action> :
-              <Action href={query('/login', { product: product.id })} variant={canPayDirect ? 'secondary' : 'primary'}>
+            {account ? <Action data-checkout-resume href={query("/wallet", { product: product.id, quantity: initial_quantity })}>Set up your wallet</Action> :
+              <Action data-checkout-resume href={query('/login', { product: product.id, quantity: initial_quantity })} variant={canPayDirect ? 'secondary' : 'primary'}>
                 {canPayDirect ? 'Sign in to use wallet' : 'Sign in to buy'}
               </Action>}
           </div>}
@@ -123,7 +124,7 @@ function Instructions({ row, seconds, expired, type, action, csrf }) {
   const method = row.web_method;
   const crypto = method.kind === 'crypto';
   return <>
-    {crypto && expired ? <><h2>Verify an earlier transfer</h2><p className="notice">If you sent the transfer before the payment window ended, check it below.</p></> : <>
+    {expired && (crypto || type === "order") ? <><h2>Verify an earlier transfer</h2><p className="notice">If you sent the transfer before the payment window ended, check it below.</p></> : <>
       <div data-payment-instructions>
         <h2>{crypto ? 'Make your transfer' : 'Complete your payment'}</h2>
         {crypto ? <p>Send USDT on <strong>{method.network_label}</strong> using the exact amount below. The extra digits identify this {type}.</p>
@@ -131,6 +132,7 @@ function Instructions({ row, seconds, expired, type, action, csrf }) {
         <div className="copy-value"><div><span>Amount to send</span><strong>{row.web_pay_amount} {method.unit}</strong></div>
           <Copy value={row.web_pay_amount}>Copy amount</Copy></div>
         {method.destination && <div className="copy-value"><div><span>{crypto ? 'Receiving address' : 'Pay ID'}</span><code>{method.destination}</code></div><Copy value={method.destination} /></div>}
+        {!crypto && type === "order" && <p className="countdown" data-seconds-left={seconds} aria-live="off" />}
         {crypto && <div className="qr-panel"><img src={`${action}/qr`} width="118" height="118" alt="QR code for the receiving address" />
           <div><strong>Scan the address</strong><p>Use the network and amount shown above.</p>
             <p className="countdown" data-seconds-left={seconds} aria-live="off" /></div></div>}
@@ -190,15 +192,18 @@ export function DepositDetail({ row, checkout_product, seconds_left, expired, co
 
 function GuestPayment({ row, order, items, seconds, action, csrf }) {
   const state = row.status;
-  const checkout = path('/checkout', row.guest_product_id);
-  const expired = row.web_method.kind === 'crypto' && seconds === 0;
+  const checkout = query(path('/checkout', row.guest_product_id), {quantity: row.guest_quantity});
+  const expired = seconds <= 0 || state === 'web_payment_expired';
+  if (!row.guest_receipt_sent && (expired || state === "cancelled")) {
+    return <><h2>Payment window ended</h2><Action href={checkout}>Start a new checkout</Action></>;
+  }
   if (!row.guest_receipt_sent) {
     return <><h2>Send your order link</h2><p>We’ll open payment once the order link has been sent to {row.guest_email}.</p>
       <Form className="fields" action={action} csrf={csrf}><Submit>Send order email</Submit></Form>
-      <a className="text-link action-link" href={checkout}>Change email address <Arrow /></a></>;
+      <Form action={action} csrf={csrf}><Submit name="cancel" value="1" variant="secondary">Cancel and change email</Submit></Form></>;
   }
-  if (state === 'web_payment_open') {
-    return <><Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
+  if (state === 'web_payment_open' || state === 'web_payment_expired') {
+    return <>{state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, submit your proof below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
       {expired && <p className="line-note">Need a new payment window? <a href={checkout}>Start a new checkout</a> if you haven’t paid.</p>}</>;
   }
   if (state === 'web_payment_submitted') {

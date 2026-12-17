@@ -274,7 +274,11 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
             existing = existing_request()
             return existing if existing is not None else shop.buyer_api_error("Order conflict. Please retry.", 409)
         debit_path = f"api_wallet_debits.{order_id}"
+        capacity = None
+        if expected_unit_price is not None:
+            capacity = shop.get_external_supplier_available_stock(app.db, product) if available < quantity else 0
         reservation = reserve_stock(app.db, order_id, product["name"], quantity, uid,
+            website_capacity=capacity,
             protected=True, partial=bool(shop.normalize_supplier_fallbacks(product)),
             pending_quantity=shop.get_pending_stock_quantity(app.db, product["name"]))
         if not reservation.get("ok"):

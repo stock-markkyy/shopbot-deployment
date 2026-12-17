@@ -7,7 +7,7 @@ PRODUCT = ("ngn","family","variant","choices","warranty",
     "public_path", "category_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
     "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
-    "image_height", "nord_art", "description", "stock", "price", "guest_price", "min", "max", "available",
+    "image_height", "nord_art", "description", "stock", "supplier", "price", "guest_price", "min", "max", "available",
 )
 ORDER = ("order_id", "product_name", "quantity", "amount_usdt", "amount_inr", "status", "delivery_revoked")
 PAYMENT = ("ref_id", "status", "load_amount", "expected_usdt", "web_pay_amount", "web_reference", "web_last_hash")
@@ -79,7 +79,7 @@ def page_response(view, context, data, *, category_kind, display_date):
     if "homepage" in data:
         result["homepage"] = select(data["homepage"], ("headline", "intro"))
     if "cart_items" in data:
-        result["cart_items"] = [{**select(row, ("id", "quantity", "available")), "product": product(row["product"])}
+        result["cart_items"] = [{**select(row, ("id", "quantity", "available", "resume")), "product": product(row["product"])}
                                 for row in data["cart_items"]]
     for key in ("orders", "recent_orders"):
         if key in data:
@@ -97,7 +97,7 @@ def page_response(view, context, data, *, category_kind, display_date):
         row = data["row"]
         guest_order = view == "guest_order"
         receipt_sent = bool(row.get("guest_receipt_sent_at"))
-        show_instructions = row.get("status") == "web_payment_open" and (not guest_order or receipt_sent)
+        show_instructions = row.get("status") == "web_payment_open" and (not guest_order or (receipt_sent and data["seconds_left"] > 0))
         result["row"] = payment(row, PAYMENT + (GUEST if guest_order else ()),
                                 METHOD + INSTRUCTIONS if show_instructions else METHOD)
         if guest_order:

@@ -1,0 +1,409 @@
+"""Run with pytest and mongomock from sellingbot-main. No network or live data."""
+import os
+import re
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from decimal import Decimal
+from threading import Barrier
+from unittest.mock import patch
+
+import mongomock
+import pytest
+from bson import ObjectId
+
+# config reads settings on import. Supply only offline fixtures.
+settings = mongomock.MongoClient()
+settings.shopbot.runtime_config.insert_one({"key": "telegram_bot_token", "value": "test-only"})
+with patch.dict(os.environ, MONGO_URI="mongodb://localhost", DB_NAME="shopbot"), \
+        patch("pymongo.MongoClient", return_value=settings):
+    from utils import bscscan as chain
+from utils.data_guard import GuardedDatabase
+from utils.stock_reservations import sweep_reservations
+from web_admin import app as shop, buyer_api, storefront as sf, storefront_auth as auth
+from web_admin import storefront_guest as guest, storefront_payments as pay
+
+EMAIL = "buyer@example.test"
+PASSWORD = secrets.token_hex(16)
+TX = "0x" + "a" * 64
+
+
+@pytest.fixture(autouse=True)
+def setup(monkeypatch):
+    global db, app, client, pid, checkout, mail
+    for key, value in dict(STOREFRONT_SECRET_KEY=secrets.token_hex(32), STOREFRONT_URL="https://shop.example.test",
+                           STOREFRONT_SMTP_HOST="example.test", STOREFRONT_FROM_EMAIL="shop@example.test").items():
+        monkeypatch.setenv(key, value)
+    methods = {"usdt_"+n: dict(enabled=True, wallet_address="0x"+"1"*40) for n in ["bep20", "polygon"]}
+    methods["binance"] = dict(enabled=True, binance_pay_id="example")
+    monkeypatch.setattr(shop, "get_payment_settings", lambda db: methods)
+    mail = []
+    for module in (auth, sf):
+        monkeypatch.setattr(module, "send_email", lambda *args: mail.append(args[-1]))
+    db = GuardedDatabase(mongomock.MongoClient(tz_aware=True).db)
+    buyer_api.ensure_api_indexes(db)
+    app = sf.create_storefront_app(db, shop, mount="", next_frontend=True)
+    app.config.update(TESTING=True)
+    client = app.test_client()
+    product = dict(_id=ObjectId(), name="Sample plan 1 month", price_usdt=1.8, price_inr=150,
+                   stock=["A", "B", "C"], enabled=True, api_enabled=True,
+                   description="Sample", min_order_quantity=1, max_order_quantity=3)
+    db.products.insert_one(product)
+    pid = shop.public_api_product_id(product)
+    checkout = "/checkout/" + pid
+
+
+def get(url, c=None):
+    c = c or client
+    r = c.get(url, headers={"X-Storefront-View": "next"}, follow_redirects=True)
+    assert r.status_code == 200, (url, r.status_code)
+    c.csrf = r.json["context"]["csrf_token"]
+    return r.json["data"]
+
+
+def post(url, c=None, **data):
+    c = c or client
+    r = c.post(url, data=dict(csrf=c.csrf, **data))
+    assert r.status_code == 302, (url, r.status_code)
+    return r.location
+
+
+def code():
+    return re.search(r"\b\d{6}\b", mail[-1]).group()
+
+
+def register(wallet=True):
+    get("/signup")
+    post("/login/send", mode="signup", email=EMAIL, password=PASSWORD, confirm_password=PASSWORD,
+         country="NG", name="Test Buyer")
+    post("/login/verify", code=code())
+    get("/dashboard")
+    if wallet:
+        assert post("/wallet/email") == "/deposit"
+        get("/wallet")
+
+
+def payment(url):
+    return db.pending_payments.find_one({"_id": url.split("/")[-1]})
+
+
+def stock():
+    return db.products.find_one()["stock"]
+
+
+def balance():
+    return db.users.find_one()["wallet_usdt"]
+
+
+def direct(n=1, method="polygon", email="guest@example.test", c=None, ticket=None):
+    ticket = ticket or get(checkout, c)["guest_ticket"]
+    return post(checkout+"/guest", c, guest_ticket=ticket, guest_email=email, quantity=n, method=method)
+
+
+def deposit(method="bep20"):
+    data = get("/deposit")
+    return post("/deposit", form_id=data["form_id"], method=method, amount="10")
+
+
+def transfer(url, case="ok", ref=TX, c=None):
+    row = payment(url)
+    cfg = chain.NETWORKS[row["method"]]
+    amount = Decimal(row["web_pay_amount"]) + Decimal({"less": "-0.000001", "more": "0.000001"}.get(case, "0"))
+    ts = {"old": row["created_at"]-1, "late": row["web_pay_before"]}.get(case, row["created_at"]+1)
+
+    async def rpc(provider, method, params):
+        if method == "eth_blockNumber":
+            return hex(100 if case == "pending" else 160)
+        if method == "eth_getBlockByNumber":
+            return dict(timestamp=hex(ts))
+        assert method == "eth_getTransactionReceipt"
+        if case == "unavailable":
+            return None
+        log = dict(topics=[chain.TRANSFER_TOPIC, "0x"+"0"*64, chain._address_to_topic(row["web_method"]["destination"])],
+                   address=cfg.contract, data=hex(int(amount*10**cfg.decimals)))
+        return dict(status="0x0" if case == "failed" else "0x1", transactionHash=ref, blockNumber=hex(100), logs=[log])
+    with patch.object(chain, "_rpc_call", rpc):
+        assert post(url, c, reference=ref) == url
+    return payment(url)["status"]
+
+
+@pytest.mark.parametrize("method", ["bep20", "polygon"])
+@pytest.mark.parametrize("case", ["ok", "pending", "failed", "less", "more", "old", "late", "unavailable"])
+def test_wallet_deposits(method, case):
+    register()
+    url = deposit(method)
+    assert client.get(url+"/qr").mimetype == "image/png"
+    if case != "ok":
+        assert transfer(url, case) == "web_payment_open" and balance() == 0
+    assert transfer(url) == transfer(url) == "completed"
+    assert balance() == 10 and db.wallet_ledger.count_documents({}) == 1
+
+
+def test_quantity_and_funding():
+    get("/catalogue")
+    target = post("/cart/"+pid, action="checkout", quantity=2)
+    assert get(target)["initial_quantity"] == 2 and not get("/cart")["cart_items"]
+    get("/login?product="+pid+"&quantity=2")
+    register()
+    assert get(checkout)["initial_quantity"] == 2
+    get("/deposit?product="+pid+"&quantity=3")
+    assert transfer(deposit()) == "completed"
+    assert get(checkout)["initial_quantity"] == 3
+    data = get(checkout+"?quantity=2")
+    url = post(checkout, ticket=data["ticket"], quantity=2)
+    assert get(url)["items"] == ["A", "B"] and balance() == pytest.approx(6.4)
+    assert post(checkout, ticket=data["ticket"], quantity=2) == url and balance() == pytest.approx(6.4)
+
+
+@pytest.mark.parametrize("wallet", [True, False])
+@pytest.mark.parametrize("method", ["bep20", "polygon", "binance"])
+def test_history_and_recovery(wallet, method):
+    register(wallet)
+    url = direct(2, method, EMAIL)
+    row = payment(url)
+    assert row["expected_usdt"] == 3.6 and stock() == ["C"]
+    assert not get("/orders")["orders"]
+    assert not get(url)["items"]
+    if method == "binance":
+        post(url, reference="Example0001")
+        guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+        assert stock() == ["C"] and payment(url)["status"] == pay.REVIEW
+        assert pay.review_deposit(db, payment(url), approve=True, reviewer="qa", now=shop.utcnow(),
+                                  settle=lambda db, row, now: guest.settle_payment(db, row, now, shop=shop))
+    else:
+        assert transfer(url) == "completed"
+    assert get(url)["items"] == ["A", "B"] and stock() == ["C"]
+    fresh = app.test_client()
+    get("/login", fresh)
+    post("/login", fresh, email=EMAIL, password=PASSWORD)
+    assert get("/dashboard", fresh)["recent_orders"][0]["order_id"] == row["ref_id"]
+    assert get("/orders?status=delivered&q=Sample", fresh)["orders"][0]["order_id"] == row["ref_id"]
+    assert not get("/orders?status=closed", fresh)["orders"]
+    assert get("/orders/"+row["ref_id"], fresh)["items"] == ["A", "B"]
+    other = app.test_client()
+    assert "items" not in get(url, other)
+    # Signup and receipt used this address's two sends in the current minute.
+    with patch("web_admin.api_security.time") as clock:
+        clock.time.return_value = shop.utcnow().timestamp() + 61
+        post(url+"/access", other, email=EMAIL)
+    post(url+"/access", other, code=code())
+    assert get(url, other)["items"] == ["A", "B"]
+
+
+@pytest.mark.parametrize("guest_first", [True, False])
+def test_email_text_is_not_ownership(guest_first):
+    if not guest_first:
+        register()
+    url = direct(email=EMAIL if guest_first else "someone@example.test")
+    assert transfer(url) == "completed"
+    if guest_first:
+        register()
+    assert not get("/orders?q=Sample")["orders"] and not get("/dashboard")["recent_orders"]
+    assert client.get("/orders/"+payment(url)["ref_id"], headers={"X-Storefront-View": "next"}).status_code == 404
+
+
+@pytest.mark.parametrize("wallet_buyer", [True, False])
+def test_last_item_race(wallet_buyer):
+    if wallet_buyer:
+        register()
+        assert transfer(deposit()) == "completed"
+    db.products.update_one({}, {"$set": {"stock": ["Last"]}})
+    other = app.test_client()
+    d1, d2 = get(checkout), get(checkout, other)
+    gate = Barrier(2)
+
+    def buy(c, data, wallet):
+        gate.wait(timeout=5)
+        if wallet:
+            return post(checkout, c, ticket=data["ticket"], quantity=1)
+        return direct(c=c, ticket=data["guest_ticket"])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(buy, client, d1, wallet_buyer)
+        two = pool.submit(buy, other, d2, False)
+        one.result()
+        two.result()
+    opened = db.pending_payments.count_documents({"status": "web_payment_open"})
+    delivered = db.orders.count_documents({"status": "delivered"})
+    assert opened + delivered == 1 and stock() == []
+    assert get(checkout)["product"]["stock"] == 0 and not get(checkout, other)["guest_ticket"]
+    if wallet_buyer:
+        assert balance() == pytest.approx(10 - 1.8*delivered)
+
+
+def test_expiry_and_late_verification():
+    url = direct(3)
+    future = shop.utcnow()+timedelta(days=1)
+    sweep_reservations(db)
+    assert stock() == []
+    guest.sweep_invoices(db, future)
+    guest.sweep_invoices(db, future)
+    assert stock() == ["A", "B", "C"] and payment(url)["status"] == "web_payment_expired"
+    assert transfer(url, "late") == "web_payment_expired"
+    assert transfer(url) == "completed" and get(url)["items"] == ["A", "B", "C"]
+
+
+def test_pending_proof_grace_and_duplicate():
+    url = direct(2)
+    assert transfer(url, "pending") == "web_payment_open"
+    guest.sweep_invoices(db, shop.utcnow()+timedelta(minutes=45))
+    assert stock() == ["C"]
+    assert transfer(url) == transfer(url) == "completed"
+    assert stock() == ["C"] and get(url)["items"] == ["A", "B"]
+
+
+def test_rejection():
+    url = direct(2, "binance")
+    post(url, reference="Example0001")
+    assert pay.review_deposit(db, payment(url), approve=False, reviewer="qa", now=shop.utcnow())
+    assert stock() == ["A", "B", "C"] and not db.orders.find_one()
+
+
+@pytest.mark.parametrize("cancel,edit", [(True, False), (False, False), (False, True)])
+def test_cart_recovery(cancel, edit):
+    get("/catalogue")
+    post("/cart/"+pid, action="add", quantity=3)
+    data = get(checkout)
+    assert data["initial_quantity"] == 3
+    with patch.object(sf, "send_email", side_effect=OSError("test outage")):
+        url = direct(2, ticket=data["guest_ticket"])
+    assert not get(url)["row"]["web_method"].get("destination")
+    assert direct(2, ticket=data["guest_ticket"]) == url
+    line = get("/cart")["cart_items"][0]
+    assert line["quantity"] == 3 and line["resume"] == payment(url)["ref_id"]
+    if cancel:
+        post(url, cancel="1")
+        assert stock() == ["A", "B", "C"] and get("/cart")["cart_items"][0]["quantity"] == 3
+        return
+    if edit:
+        post("/cart/"+pid, action="update", quantity=1)
+    assert post(url) == url
+    assert get(url)["row"]["guest_receipt_sent"] and get("/cart")["cart_items"][0]["quantity"] == 1
+    assert direct(2, ticket=data["guest_ticket"]) == url
+    assert get("/cart")["cart_items"][0]["quantity"] == 1
+    assert len(mail) == db.pending_payments.count_documents({}) == 1
+
+
+def test_price_change():
+    register()
+    transfer(deposit())
+    data = get(checkout)
+    db.products.update_one({}, {"$set": {"price_usdt": 2.2}})
+    assert post(checkout, ticket=data["ticket"], quantity=1) == checkout
+    assert direct(ticket=data["guest_ticket"]) == checkout
+    assert balance() == 10 and len(stock()) == 3 and not db.orders.find_one()
+
+
+def test_stale_wallet_ticket_and_fresh_worker():
+    register()
+    transfer(deposit())
+    second = sf.create_storefront_app(db, shop, mount="", next_frontend=True).test_client()
+    get("/catalogue", second)
+    page = get(checkout)
+    get(checkout, second)
+    url = direct(3, c=second)
+    post(checkout, ticket=page["ticket"], quantity=1)
+    assert balance() == 10 and get(checkout)["product"]["stock"] == 0
+    guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+    assert get(checkout, second)["product"]["stock"] == 3
+    assert payment(url)["status"] == "web_payment_expired"
+
+
+def test_wallet_wins_over_stale_direct_quote():
+    register()
+    transfer(deposit())
+    page = get(checkout)
+    url = post(checkout, ticket=page["ticket"], quantity=3)
+    assert get(url)["items"] == ["A", "B", "C"]
+    assert get(checkout)["product"]["stock"] == 0
+    assert direct(ticket=page["guest_ticket"]) == checkout
+    assert not db.pending_payments.find_one({"pay_type": "guest_order"})
+
+
+def test_wallet_rollback():
+    register()
+    transfer(deposit())
+    data = get(checkout)
+    with patch.object(shop, "fulfill_product_items", return_value={"items": [], "source": "none"}):
+        post(checkout, ticket=data["ticket"], quantity=2)
+    assert balance() == 10 and stock() == ["A", "B", "C"]
+
+
+def test_duplicate_transfer():
+    url = direct()
+    assert transfer(url) == "completed"
+    other = direct()
+    assert transfer(other) == "web_payment_open"
+    assert db.orders.count_documents({}) == 1
+
+
+def test_quote_failure_restores_inventory():
+    with patch.object(pay, "create_payment_quote", side_effect=pay.DepositError("test")):
+        assert direct(3) == checkout
+    assert stock() == ["A", "B", "C"]
+
+
+def test_held_stock_survives_inventory_change():
+    url = direct(2)
+    db.products.update_one({}, {"$set": {"stock": []}})
+    assert transfer(url) == "completed"
+    assert get(url)["items"] == ["A", "B"] and stock() == []
+
+
+def test_supplier_capacity_shared():
+    register()
+    transfer(deposit())
+    db.products.update_one({}, {"$set": {"stock": [], "external_supplier_fallback_enabled": True,
+        "supplier_fallbacks": [{"supplier_id": "test", "supplier_product_id": "plan"}]}})
+    with patch.object(shop, "get_external_supplier_available_stock", return_value=1):
+        page = get(checkout)
+        assert page["product"]["stock"] == 1
+        assert direct().startswith("/guest/orders/")
+        assert get(checkout)["product"]["stock"] == 0
+        post(checkout, ticket=page["ticket"], quantity=1)
+        assert balance() == 10
+        assert direct(ticket=page["guest_ticket"]) == checkout
+        assert db.pending_payments.count_documents({"pay_type": "guest_order"}) == 1
+
+
+def test_payment_verified_before_worker():
+    url = direct(3)
+    db.pending_payments.update_one({"_id": payment(url)["_id"]}, {"$set": {"status": "web_payment_verified"}})
+    guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+    assert stock() == []
+    guest.retry_pending_orders(db, shop)
+    assert get(url)["items"] == ["A", "B", "C"]
+    guest.retry_pending_orders(db, shop)
+    assert stock() == [] and db.orders.count_documents({}) == 1
+
+
+def test_expiry_confirmed_later_after_resale():
+    url = direct(3)
+    guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+    second = direct(3)
+    assert transfer(url) == "completed" and not get(url)["items"]
+    assert transfer(second, ref="0x"+"b"*64) == "completed"
+    assert get(second)["items"] == ["A", "B", "C"]
+    db.products.update_one({}, {"$set": {"stock": ["D", "E", "F"]}})
+    db.orders.update_one({"_id": payment(url)["_id"]}, {"$unset": {"guest_retry_after": ""}})
+    guest.retry_pending_orders(db, shop)
+    assert get(url)["items"] == ["D", "E", "F"] and not stock()
+
+
+def test_duplicate_ticket_and_repeated_resend():
+    page = get(checkout)
+    url = direct(ticket=page["guest_ticket"])
+    assert direct(2, ticket=page["guest_ticket"]) == url
+    assert len(mail) == 1 and stock() == ["B", "C"]
+    assert transfer(url) == "completed"
+    assert direct(2, ticket=page["guest_ticket"]) == url
+    assert len(mail) == 1 and stock() == ["B", "C"]
+
+
+def test_earlier_backorders_keep_priority():
+    db.orders.insert_one({"product_name": "Sample plan 1 month", "status": "pending_stock", "quantity": 2})
+    page = get(checkout)
+    assert page["product"]["stock"] == 1
+    url = direct()
+    assert transfer(url) == "completed"
+    assert get(url)["items"] == ["C"] and stock() == ["A", "B"]

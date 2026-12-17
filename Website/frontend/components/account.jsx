@@ -51,19 +51,19 @@ export function Dashboard({ recent_orders, recent_deposits, now_ts, ready, check
         [ '/profile', 'Profile', 'productivity' ], [ '/help', 'Get help', 'general' ]].map(([href, name, icon]) =>
         <a href={href} key={href}><Glyph kind={icon} /><strong>{name}</strong><Arrow direction="up" /></a>)}
     </nav>
-    {wallet && <div className="recent-grid">
+    {(wallet || recent_orders.length > 0) && <div className="recent-grid">
       <section className="store-section" aria-labelledby="recent-orders-title">
         <div className="section-heading"><h2 id="recent-orders-title">Recent orders</h2>
           {recent_orders.length > 0 && <a className="text-link" href="/orders">View all orders <Arrow /></a>}</div>
         {recent_orders.length > 0 ? <OrderRows orders={recent_orders} /> :
           <div className="overview-empty"><p>Your purchases will appear here.</p><a className="text-link" href="/catalogue">Browse products <Arrow /></a></div>}
       </section>
-      <section className="store-section" aria-labelledby="recent-deposits-title">
+      {wallet && <section className="store-section" aria-labelledby="recent-deposits-title">
         <div className="section-heading"><h2 id="recent-deposits-title">Recent deposits</h2>
           {recent_deposits.length > 0 && <a className="text-link" href="/wallet#website-deposits">View wallet activity <Arrow /></a>}</div>
         {recent_deposits.length > 0 ? <DepositRows deposits={recent_deposits} now={now_ts} /> :
           <div className="overview-empty"><p>Your website deposits will appear here.</p><a className="text-link" href="/deposit">Add funds <Arrow /></a></div>}
-      </section>
+      </section>}
     </div>}
   </div>;
 }

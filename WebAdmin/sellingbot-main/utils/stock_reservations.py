@@ -39,7 +39,8 @@ async def _arun(db, generator):
         else: value = await getattr(db[collection], method)(*args, **kwargs)
 
 
-def _reserve(order_id, product_name, quantity, user_id, *, minutes=30, partial=False, protected=False, pending_quantity=0):
+def _reserve(order_id, product_name, quantity, user_id, *, minutes=30, partial=False, protected=False, pending_quantity=0,
+             website_capacity=None, direct_product=None):
     order_id = str(order_id).strip().upper()
     if not re.fullmatch(r"[A-Z0-9_-]{1,80}", order_id) or quantity < 1:
         raise ValueError("Invalid stock reservation")
@@ -50,6 +51,9 @@ def _reserve(order_id, product_name, quantity, user_id, *, minutes=30, partial=F
         if not product: return {"ok": False, "reason": "out_of_stock"}
         holds = product.get("stock_reservations") or {}
         old = holds.get(order_id)
+        # Never let a resubmitted ticket create two invoices or resize a hold.
+        if direct_product is not None and old:
+            return {"ok": False, "reason": "active_checkout"}
         if product.get("enabled") is False and not (old and protected):
             return {"ok": False, "reason": "out_of_stock"}
         if old and (old.get("user_id") != user_id or old.get("quantity") != quantity):
@@ -62,6 +66,14 @@ def _reserve(order_id, product_name, quantity, user_id, *, minutes=30, partial=F
         stock = list(product.get("stock") or [])
         skip = max(0, int(pending_quantity))
         take = min(max(0, quantity-len(existing)), max(0, len(stock)-skip))
+        shortfall = quantity - len(existing) - take
+        if website_capacity is not None and shortfall > 0:
+            # A supplier cannot hold remote inventory for us. Limit outstanding
+            # storefront requests to its last reported balance across workers.
+            committed = sum(max(0, h["quantity"] - len(h.get("items", [])))
+                            for key, h in holds.items() if key != order_id)
+            if shortfall + committed + max(0, skip - len(stock)) > website_capacity:
+                return {"ok": False, "reason": "out_of_stock"}
         if not partial and len(existing)+take < quantity:
             return {"ok": False, "reason": "out_of_stock"}
         record = {"user_id": user_id, "quantity": quantity, "items": existing + stock[skip:skip+take],
@@ -70,6 +82,17 @@ def _reserve(order_id, product_name, quantity, user_id, *, minutes=30, partial=F
                   "protected": bool(protected or (old or {}).get("protected"))}
         cas = {"_id": product["_id"], "name": product["name"], "stock": product.get("stock") or [],
                "stock_reservations": product["stock_reservations"] if "stock_reservations" in product else {"$exists": False}}
+        if direct_product is not None:
+            # The bot sweeper skips protected holds. Only the website can
+            # distinguish abandonment from a transfer awaiting confirmation.
+            record["website_invoice"] = True
+            if product["_id"] != direct_product["_id"] or product.get("api_enabled") is False:
+                return {"ok": False, "reason": "listing_changed"}
+            cas["api_enabled"] = {"$ne": False}
+            for key in ("price_usdt", "min_order_quantity", "max_order_quantity"):
+                cas[key] = direct_product.get(key)
+                if product.get(key) != cas[key]:
+                    return {"ok": False, "reason": "listing_changed"}
         if not old: cas["enabled"] = {"$ne": False}
         result = yield operation("products", "update_one", cas, {"$set": {
             "stock": stock[:skip] + stock[skip+take:], field: record},

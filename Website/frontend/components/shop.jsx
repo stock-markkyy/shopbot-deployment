@@ -164,10 +164,10 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
         <PlanTools product={product} context={context} saved={saved} waiting={waiting} variants={variants} />
         {maintenance || !product.available ? <p className="notice">{maintenance ? 'Checkout is paused for maintenance.' : 'This plan is currently sold out.'}</p> : <>
           <Form action={path('/cart', product.id)} csrf={context.csrf_token} className="fields cart-add">
-            <input type="hidden" name="action" value="add" /><Quantity id="product-quantity" product={product} value={product.min} />
-            <Submit wide>Add to cart</Submit>
+            <Quantity id="product-quantity" product={product} value={product.min} />
+            <Submit wide name="action" value="add">Add to cart</Submit>
+            <Submit wide variant="secondary" name="action" value="checkout">Continue to checkout</Submit>
           </Form>
-          <Action href={path('/checkout', product.id)} wide>Continue to checkout</Action>
         </>}
         <a className="text-link" href="/help">Need help? <Arrow direction="up" /></a>
       </aside>
@@ -196,7 +196,7 @@ export function Cart({ cart_items, maintenance, context }) {
     <header className="overview-heading"><div><h1>Shopping cart</h1>{cart_items.length > 0 && <p>Review each product and check it out separately.</p>}</div>
       <Action href={allProducts}>Continue shopping</Action></header>
     {maintenance && <p className="notice">Checkout is temporarily paused.</p>}
-    {cart_items.length ? <div className="cart-list">{cart_items.map(({ id, product, quantity, available }, index) =>
+    {cart_items.length ? <div className="cart-list">{cart_items.map(({ id, product, quantity, available, resume }, index) =>
       <article className="card cart-row" key={id}>
         <div className="cart-item">{product ? <>
           {product.image_url ? <img className="cart-image" src={product.image_url} width="58" height="50" alt="" loading="lazy" /> : <Glyph kind={product.kind} />}
@@ -208,9 +208,9 @@ export function Cart({ cart_items, maintenance, context }) {
             <button className="button secondary" name="action" value="update" type="submit">Update</button></>}
           <button className="text-link" name="action" value="remove" type="submit" formNoValidate>Remove</button>
         </Form>
-        <div className="cart-item-action">{available ? <>
+        <div className="cart-item-action">{resume ? <Action href={path('/guest/orders', resume)} variant="primary">Resume payment</Action> : available ? <>
           <strong>{money(product.price * quantity)} <small>USDT</small><Estimate amount={product.price*quantity} rate={product.ngn}/></strong>
-          {!maintenance && <Action href={path('/checkout', id)} variant="primary">Checkout</Action>}
+          {!maintenance && <Action href={query(path('/checkout', id), {quantity})} variant="primary">Checkout</Action>}
         </> : product?.available ? <span className="state attention">Update quantity</span> : <span className="state negative">Unavailable</span>}</div>
       </article>
     )}</div> : <Empty title="Your cart is empty" kind="general">

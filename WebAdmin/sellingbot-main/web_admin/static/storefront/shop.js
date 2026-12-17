@@ -63,6 +63,11 @@ for (const checkout of document.querySelectorAll('[data-unit-price]')) {
     if (!quantity.checkValidity()) return;
     const payment = checkout.closest('[data-checkout-methods]');
     if (!payment) return;
+    for (const link of payment.querySelectorAll('[data-checkout-resume]')) {
+      const url = new URL(link.href);
+      url.searchParams.set('quantity', quantity.value);
+      link.href = url.href;
+    }
     for (const form of payment.querySelectorAll('[data-unit-price]')) {
       if (form === checkout) continue;
       form.elements.quantity.value = quantity.value;
