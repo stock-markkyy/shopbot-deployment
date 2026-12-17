@@ -35,9 +35,13 @@ REVIEWED = {
 }
 
 
+def session_risk(*texts):
+    return any("/api/auth/session" in str(text or "").casefold() for text in texts)
+
+
 def prepare_pass(item):
     fields = ("description", "plan_details", "seo_description")
-    if any("/api/auth/session" in (item.get(key) or "").casefold() for key in fields):
+    if item.get("safety_notice") or session_risk(*(item.get(key) for key in fields)):
         item.update(description=f"{item['name']} uses an activation process that requests private session data.",
                     plan_details="Never share your session data. It can give someone access to your account. "
                                  "Contact support before proceeding.", seo_description="", safety_notice=True)

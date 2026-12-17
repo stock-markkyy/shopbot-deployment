@@ -489,3 +489,28 @@ def test_public_preview_artwork_respects_exclusions():
     assert client.get(url).status_code == 404
     db.storefront_listings.update_one({"_id":key}, {"$set":{"hidden":True, "seo_hidden":False}})
     assert client.get(url).status_code == 404
+
+
+def test_catalogue_change_is_visible_across_worker_caches():
+    get("/catalogue")
+    extra = dict(_id=ObjectId(), name="New plan 6m", price_usdt=3.125, stock=[],
+                 enabled=True, min_order_quantity=1, max_order_quantity=5)
+    db.products.insert_one(extra)
+    shop.set_setting(db, "storefront_catalogue_revision", "added")
+    path = "/product/" + shop.public_api_product_id(extra)
+    data = get(path)
+    assert data["product"]["seo_title"] == "New plan 6 months"
+    assert not data["product"]["available"]
+    assert data["product"]["public_path"] in client.get("/sitemap.xml").text
+    db.website_copy.insert_one({"_id":extra["_id"],"copy":"Owner text","faq":[["Term?", "Six months"]]})
+    db.storefront_listings.insert_one({"_id":extra["_id"],"seo_title":"Owner title"})
+    data = get(path)
+    assert data["faq"] == [["Term?", "Six months"]]
+    assert data["product"]["description"] == "Owner text"
+    assert data["product"]["seo_title"] == "Owner title"
+    db.products.update_one({"_id":extra["_id"]}, {"$set":{"description_en":"Unsafe /api/auth/session"}})
+    shop.set_setting(db, "storefront_catalogue_revision", "edited")
+    data = get(path)
+    assert data["product"]["safety_notice"]
+    assert "Never share" in data["faq"][0][1]
+    assert "/api/auth/session" not in str(data) and "Owner text" not in str(data)

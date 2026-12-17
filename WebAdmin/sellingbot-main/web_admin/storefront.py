@@ -321,10 +321,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         return visible
 
     def current_products():
+        revision = shop.get_setting(db, "storefront_catalogue_revision")
         with stock_lock:
             now = time.monotonic()
-            if not stock_cache["timestamp"] or stock_cache["timestamp"] + 20 <= now:
-                stock_cache.update(timestamp=now, products=available_products())
+            if (not stock_cache["timestamp"] or stock_cache["timestamp"] + 20 <= now
+                    or stock_cache.get("revision") != revision):
+                stock_cache.update(timestamp=now, revision=revision, products=available_products())
             return stock_cache["products"]
 
     def normalize_product(row, prices=None, listing=None):
@@ -482,6 +484,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         product["stock"] = current["available_stock"]
         product["available"] = min(product["stock"], product["max"]) >= product["min"]
         custom = db.website_copy.find_one({"_id": product["db_key"]}) or {}
+        product["source_description"] = product["description"]
         product["description"] = custom.get("copy") or product["description"]
         reviews = list(db.website_reviews.find({"product":product_id, "state":"approved"},
                         {"_id":0, "rating":1, "text":1}).sort("created",-1).limit(20))
