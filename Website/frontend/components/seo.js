@@ -1,9 +1,22 @@
 import { collectionCopy } from './collections';
+import { money } from './ui';
+
 const site = 'https://stockmarkky.com';
 const shorten = text => {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
   return value.length <= 160 ? value : value.slice(0, 156).replace(/\s+\S*$/, '') + '…';
 };
+
+// Use the unit price visible on this page. USDT is a crypto ticker, not USD.
+function offer(product, paused, seller) {
+  const price = money(product.price);
+  if (product.safety_notice || !(Number(price) > 0)) return null;
+  return {
+    '@type': 'Offer', url: site + product.public_path, price, priceCurrency: 'USDT', seller,
+    availability: 'https://schema.org/' + (product.available && !paused ? 'InStock' : 'OutOfStock'),
+    ...(product.min > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: product.min } }),
+  };
+}
 
 export function metadata(view, data, name, fallback, filtered) {
   const org = { '@id': site + '/#organization' };
@@ -49,16 +62,23 @@ export function metadata(view, data, name, fallback, filtered) {
       hidden = p.seo_hidden;
       image = p.image_url || p.logo_url;
       crumbs.push(shop, [p.group, p.category_path]);
-      // The shop displays USDT and account-specific prices. Never substitute USD.
-      entity = { '@type': 'Product', name: p.name, sku: p.id, category: p.group,
+      const seller = { ...org, '@type': 'Organization', name, url: site + '/' };
+      const offers = offer(p, data.maintenance, seller);
+      if (!offers) {
+        // Safety notices have no checkout and must not be advertised as offers.
+        entity = { '@type': 'WebPage', name: title, url: site + path, description: shorten(description) };
+        break;
+      }
+      entity = { '@type': 'Product', offers, name: p.name, sku: p.id, category: p.group,
         description: shorten(description), url: site + path,
         ...(image && { image: site + image }),
         ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }) };
       const variants = (data.variants || []).filter(v => !v.seo_hidden);
       if (variants.length > 1) {
+        entity['@id'] = site + path + '#product';
         entity.isVariantOf = {
           '@type':'ProductGroup', name:p.family, productGroupID:p.family,
-          hasVariant:variants.map(v => ({ '@type':'Product', name:v.name, sku:v.id, url:site+v.public_path }))
+          hasVariant:variants.map(v => ({ '@id':site+v.public_path+'#product' }))
         };
       }
       break;
