@@ -21,7 +21,7 @@ PAGE_FIELDS = {
     "collection": ("collection", "collection_path", "kind", "maintenance"),
     "index": ("count", "maintenance"),
     "catalogue": ("query", "count", "selected", "in_stock", "sold_out", "sort", "filtered", "maintenance"),
-    "product": ("maintenance","faq","reviews","variants","saved","waiting"),
+    "product": ("maintenance","guide_path","faq","reviews","variants","saved","waiting"),
     "cart": ("maintenance",),
     "about": (),
     "help": ("telegram_url", "email_url"),
@@ -54,10 +54,11 @@ def page_response(view, context, data, *, category_kind, display_date):
         if row is None:
             return None
         item = select(row, PRODUCT)
+        item["available_count"] = max(0, int(row.get("family_stock", row["stock"])))
         item["stock"] = min(row["stock"], row["max"])
         if view == "product" and row is data.get("product"):
             item["preview_image"] = row.get("preview_image")
-            result["faq"] = apply_defaults(item, data.get("faq"), row.get("source_description"))
+            result["faq"] = apply_defaults(item, data.get("faq"), row.get("source_description"), data.get("safety_choices"))
         else:
             for field in ("seo_title","seo_description","plan_details","description"):
                 item.pop(field, None)

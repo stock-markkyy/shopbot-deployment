@@ -396,7 +396,7 @@ function bindPasses(scope = document) {
       const available = card.dataset.available === 'true';
       open.href = card.href;
       open.textContent = 'View ' + title + (available ? ' plan' : ' details');
-      status.textContent = (index+1)+' / '+count+'  ·  '+title+'  ·  '+(available?'In stock':'Sold out');
+      status.textContent = (index+1)+' / '+count+'  ·  '+title+'  ·  '+(card.dataset.stockLabel || (available?'In stock':'Sold out'));
     }
     function refresh() {
       list = cards.filter((card,i) => {

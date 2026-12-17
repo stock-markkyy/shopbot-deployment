@@ -514,3 +514,62 @@ def test_catalogue_change_is_visible_across_worker_caches():
     assert data["product"]["safety_notice"]
     assert "Never share" in data["faq"][0][1]
     assert "/api/auth/session" not in str(data) and "Owner text" not in str(data)
+
+
+def test_stock_counts_are_independent_of_purchase_limits():
+    db.products.update_one({}, {"$set": {"max_order_quantity": 2}})
+    for product in (get("/catalogue")["products"][0], get("/product/" + pid)["product"]):
+        assert product["available_count"] == 3
+        assert product["stock"] == product["max"] == 2
+    db.products.update_one({}, {"$set": {"stock": []}})
+    product = get("/product/" + pid)["product"]
+    assert product["available_count"] == 0 and not product["available"]
+
+
+def test_automatic_guides_and_editorial_overrides():
+    key = db.products.find_one()["_id"]
+    db.products.update_one({}, {"$set": {"description": "Do not repeat source text"}})
+    data = get("/product/" + pid)
+    path = data["guide_path"]
+    slug = path.split("/")[-1]
+    assert slug in get("/blog")["guides"]
+    assert path in client.get("/sitemap.xml").text
+    guide = get(path)["guides"][slug]
+    assert guide["product_path"] == data["product"]["public_path"]
+    assert "Do not repeat" not in str(guide) and "1 month" in str(guide)
+    db.website_articles.insert_one(dict(_id=slug, title="Edited", intro="Intro", sections=[["Check", "Stock"]], published=True))
+    edited = get(path)["guides"][slug]
+    assert edited["title"] == "Edited" and edited["product_path"] == guide["product_path"]
+    db.storefront_listings.insert_one({"_id": key, "seo_hidden": True})
+    assert path not in client.get("/sitemap.xml").text
+    assert client.get(path, headers={"X-Storefront-View": "next"}).status_code == 404
+    db.storefront_listings.delete_one({"_id": key})
+    db.website_articles.update_one({"_id": slug}, {"$set": {"published": False}})
+    assert slug not in get("/blog")["guides"]
+    assert not get("/product/" + pid).get("guide_path")
+    assert path not in client.get("/sitemap.xml").text
+
+
+def test_safety_wording_is_selectable_but_never_raw():
+    key = db.products.find_one()["_id"]
+    db.products.update_one({}, {"$set": {"description": "Unsafe /api/auth/session"}})
+    db.website_copy.insert_one(dict(_id=key, safety_question="activation", safety_answer="short"))
+    data = get("/product/" + pid)
+    assert data["faq"][0][0].startswith("What if activation")
+    assert data["faq"][0][1].startswith("Keep session data private")
+    assert not data.get("guide_path") and "/blog/plan-" not in client.get("/sitemap.xml").text
+    db.website_copy.update_one({}, {"$set": {"safety_answer": "unexpected input"}})
+    assert get("/product/" + pid)["faq"][0][1].startswith("Never share your session data")
+
+
+def test_grouped_stock_is_split_out_by_plan():
+    key = db.products.find_one()["_id"]
+    other = db.products.insert_one(dict(name="Sample plan 3 months", price_usdt=5, stock=["D", "E"],
+                                        max_order_quantity=1, enabled=True, api_enabled=True)).inserted_id
+    for product, variant in ((key, "Monthly"), (other, "Quarterly")):
+        db.storefront_listings.insert_one({"_id": product, "family": "Sample", "variant": variant})
+    group, = get("/catalogue")["products"]
+    assert group["available_count"] == 5 and group["choices"] == 2
+    page = get("/product/" + pid)
+    assert page["product"]["available_count"] == 3
+    assert sorted(v["stock"] for v in page["variants"]) == [2, 3]

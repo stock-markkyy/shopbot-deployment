@@ -1,4 +1,4 @@
-import { Glyph, money, path } from './ui';
+import { Glyph, money, path, stockLabel } from './ui';
 
 export function identity(product) {
   const name = product.card_brand && product.card_brand !== 'custom' ? product.card_brand : (product.name + ' ' + product.group).toLowerCase();
@@ -70,7 +70,7 @@ export function PassFace({product:p, detail=false, index}) {
     {p.image_url && !hasPlanImage(p) ? <img className="sm-photo" src={p.image_url} alt={p.image_alt || p.name} width={p.image_width} height={p.image_height} loading={detail?'eager':'lazy'} /> :
       <span className="sm-logo"><ProductMark product={p} uid={'face-'+p.id} /></span>}
     <span className="sm-plan">{plan}</span>
-    <span className="sm-term">{[p.term, p.available?'In stock':'Sold out'].filter(Boolean).join(' · ')}</span>
+    <span className="sm-term">{[p.term, stockLabel(p)].filter(Boolean).join(' · ')}</span>
     <span className="sm-stub">
       <span data-long={price.length>8 || undefined}>{price} <small>USDT</small>
         {!!p.ngn && <small className="sm-est">≈ ₦{Math.round(p.ngn*p.price).toLocaleString('en-US')}</small>}</span>
@@ -83,9 +83,9 @@ export function PassFace({product:p, detail=false, index}) {
 
 export function Tile({ product:p, index }) {
   return <a className="sm-pass" href={p.public_path || path('/product',p.id)} draggable="false"
-    aria-label={['View '+p.name,p.choices>1 && p.choices+' plans',money(p.price)+' USDT',p.available?'In stock':'Sold out'].filter(Boolean).join(' · ')}
+    aria-label={['View '+p.name,p.choices>1 && p.choices+' plans',money(p.price)+' USDT',stockLabel(p)].filter(Boolean).join(' · ')}
     data-skin={identity(p).brand} data-tint={p.card_colour} data-product-tile data-group={p.group}
-    data-available={String(p.available)} data-search={[p.name,p.group,p.term,p.family,p.variant].join(' ').toLowerCase()}>
+    data-stock-label={stockLabel(p)} data-available={String(p.available)} data-search={[p.name,p.group,p.term,p.family,p.variant].join(' ').toLowerCase()}>
     <PassFace product={p} index={index} />
   </a>;
 }
@@ -94,9 +94,9 @@ export function PassRail({products, links=false}) {
   const Tag = links ? 'a' : 'button';
   return <div className="sm-rail">{products.map(p=>
     <Tag key={p.id} className="sm-pick" {...(links ? {href:p.public_path || path('/product',p.id)} : {type:'button','aria-pressed':false})}
-      aria-label={(links?'View ':'Show ')+p.name+' · '+money(p.price)+' USDT'}>
+      aria-label={(links?'View ':'Show ')+p.name+' · '+money(p.price)+' USDT · '+stockLabel(p)}>
       <ProductMark product={p} uid={'rail-'+p.id} />
-      <span><b>{passName(p)[0]}</b><small>{money(p.price)} USDT</small></span>
+      <span><b>{passName(p)[0]}</b><small>{money(p.price)} USDT</small><small>{stockLabel(p)}</small></span>
     </Tag>)}</div>;
 }
 
@@ -116,7 +116,7 @@ export function PassGallery({products}) {
 }
 
 function term(product) {
-  return product.available ? product.term || 'In stock' : 'Sold out';
+  return [product.term, stockLabel(product)].filter(Boolean).join(' · ');
 }
 
 export function Deck({ products, featured }) {

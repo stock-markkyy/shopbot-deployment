@@ -99,14 +99,18 @@ def sitemap(products, guides=GUIDES):
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>'
 
 
-def published_guides(db, article=None, compact=False):
+def published_guides(db, article=None, compact=False, products=()):
+    from .product_guides import product_guides, is_product_guide
     result = dict(GUIDES) if article is None else ({article: GUIDES[article]} if article in GUIDES else {})
+    result.update(product_guides(db, products, article))
     query = {"_id": article} if article is not None else {}
     fields = ("title","intro") if compact else ("title","intro","sections")
     for row in db.website_articles.find(query, {"sections":0} if compact else None):
         name = row["_id"]
+        if is_product_guide(name) and name not in result:
+            continue
         if row.get("published"):
-            result[name] = {field: row[field] for field in fields}
+            result[name] = {**result.get(name, {}), **{field: row[field] for field in fields}}
         else:
             result.pop(name, None)
     return result

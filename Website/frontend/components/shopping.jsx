@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Form, Heading, Action, money, path } from './ui';
+import { Form, Heading, Action, money, path, stockLabel } from './ui';
 import { Tile } from './showcase';
 
 export function Country({countries, value, suggested}) {
@@ -59,7 +59,7 @@ export function PlanTools({product:p,variants=[],waiting,context:c}) {
       <Form csrf={c.csrf_token} action={path('/alerts/stock',p.id)}><button className="button primary wide">Email me when available</button></Form> :
       <a className="button primary wide" href="/login">Sign in for a restock alert</a>)}
     {variants.length>1 && <><h3>{p.family} plans</h3>{variants.map(v=><a className="variant-row" key={v.id} href={v.public_path} aria-current={p.id===v.id?'page':undefined}>
-      <span>{v.variant||v.name}{!v.available && <small>Sold out</small>}</span><b>{money(v.price)} USDT<Estimate rate={v.ngn} amount={v.price}/></b></a>)}</>}
+      <span>{v.variant||v.name}<small>{stockLabel(v)}</small></span><b>{money(v.price)} USDT<Estimate rate={v.ngn} amount={v.price}/></b></a>)}</>}
     <div className="button-row">
       <a href={'/compare?id='+encodeURIComponent(p.id)} className="text-link">Compare plans</a>
     </div>
@@ -100,7 +100,7 @@ export function Library({compare,options,products,recent,alerts,cases,context:c}
       </form>
       <div className="compare-grid">{products.map(p=><section key={p.id} className="card plan-tools">
         <h2>{p.name}</h2><strong>{money(p.price)} USDT<Estimate amount={p.price} rate={p.ngn}/></strong>
-        <p>{p.term||'See plan terms'} · {p.available?'Available':'Sold out'}</p>
+        <p>{p.term||'See plan terms'} · {stockLabel(p)}</p>
         <p>{p.group}</p><p>{p.warranty||'Ask support about warranty terms.'}</p>
         <Action href={p.public_path}>View plan</Action></section>)}</div>
     </> : <>

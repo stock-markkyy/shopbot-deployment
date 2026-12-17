@@ -1,6 +1,6 @@
 import { Estimate,PlanTools,Suggestions } from './shopping';
 import { Deck, hasPlanImage, PassFace, PassGallery, PassRail, passName, identity } from './showcase';
-import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Submit, money, path, query } from './ui';
+import { Action, Arrow, Breadcrumbs, Empty, Form, Glyph, Heading, Quantity, Submit, money, path, query, stockLabel } from './ui';
 
 const paused = <p className="notice">Checkout is temporarily paused. You can still browse.</p>;
 const allProducts = '/catalogue';
@@ -117,7 +117,7 @@ export function Catalogue({ groups, products, selected, query: search, sort, in_
   </div>;
 }
 
-export function Product({ product, saved, waiting, variants, related, maintenance, context, faq=[], reviews=[] }) {
+export function Product({ product, saved, waiting, variants, related, maintenance, context, guide_path, faq=[], reviews=[] }) {
   const questions = faq.length ? faq : [
     ...(product.term ? [['How long is this plan?', 'The listed duration is ' + product.term + '. Check the activation instructions for when it starts.']] : []),
     ['Where do I find my purchase?', 'Open Orders after signing in. For guest checkout, use the receipt sent to your checkout email.'],
@@ -144,7 +144,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
       </div>
       <section className="sm-copy">
         <div className="sm-spread">
-          <span className="sm-stock" data-sold={!available || undefined}>{available?'In stock':'Sold out'} · {product.group}</span>
+          <span className="sm-stock" data-sold={!available || undefined}>{stockLabel(product)} · {product.group}</span>
           {context.account ? <Form csrf={context.csrf_token} action={path('/saved',product.id)}>
             {saved && <input type="hidden" name="remove" value="1"/>}
             <button className="sm-save" aria-label={saveLabel} title={saveLabel} aria-pressed={saved}>{heart}</button>
@@ -196,7 +196,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
       <h2>Questions about {product.name}</h2>
       {questions.map(([question,answer],i)=><details className="store-section" key={i}>
         <summary><strong>{question}</strong></summary><p className="multiline">{answer}</p></details>)}
-      <div className="button-row"><a className="text-link" href="/blog">Buying guides <Arrow /></a></div>
+      <div className="button-row"><a className="text-link" href={guide_path || "/blog"}>{guide_path ? "Read this plan’s buying guide" : "Buying guides"} <Arrow /></a></div>
     </section>
     <section className="store-section card"><h2>Customer reviews</h2>
       {reviews.length ? reviews.map((r,i)=><article key={i} className="store-section">

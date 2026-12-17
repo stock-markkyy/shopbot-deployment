@@ -36,7 +36,21 @@ def shorten(text, limit):
     return text[:limit-1].rsplit(" ", 1)[0].rstrip(" ,.-") + "…"
 
 
-def apply_defaults(item, faq=None, source_description=""):
+SAFETY_OPTIONS = {
+    "safety_question": {
+        "default": "Is it safe to share session data?",
+        "activation": "What if activation asks for my session data?",
+        "privacy": "How can I protect my account during activation?",
+    },
+    "safety_answer": {
+        "default": "Never share your session data. It can give someone access to your account. Contact support before proceeding.",
+        "short": "Keep session data private. Sharing it can give others account access. Stop and contact support.",
+        "support": "Never paste session data into another site or send it to anyone. Someone could use it to access your account. Ask support for a different activation method.",
+    },
+}
+
+
+def apply_defaults(item, faq=None, source_description="", safety_choices=None):
     """Populate a public product or admin preview and return its effective FAQs."""
     item["description"] = Markup(str(item.get("description") or "")).striptags()
     original = item["description"]
@@ -55,7 +69,11 @@ def apply_defaults(item, faq=None, source_description=""):
     item["seo_title"] = item.get("seo_title") or shorten(title, 100)
     item["image_alt"] = item.get("image_alt") or shorten(name, 160)
     if item.get("safety_notice"):
-        return [["Is it safe to share session data?", item["plan_details"]]]
+        choices = safety_choices or {}
+        question, answer = (options.get(str(choices.get(key)), options["default"])
+                            for key, options in SAFETY_OPTIONS.items())
+        item["plan_details"] = answer
+        return [[question, answer]]
     group = item["group"]
     advice = ADVICE.get((item.get("brand_name") or "").casefold()) or ADVICE.get(
         group.casefold(), "Confirm the activation method, regional restrictions and renewal terms with support before paying.")

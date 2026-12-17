@@ -27,7 +27,7 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
         <h2 id="checkout-summary-title">Order summary</h2>
         <div className="line-product">
           {product.image_url ? <img className="cart-image" src={product.image_url} width="58" height="50" alt="" /> : <Glyph kind={product.kind} />}
-          <div><strong>{product.name}</strong><small>{product.group}{product.term && ` · ${product.term}`}</small></div><Stock available={product.available} />
+          <div><strong>{product.name}</strong><small>{product.group}{product.term && ` · ${product.term}`}</small></div><Stock product={product} />
         </div>
         <Values entries={[...prices, wallet && ['Wallet balance', `${money(wallet.wallet_usdt)} USDT`]]} />
         {checkoutReady && product.supplier && <p className="notice">This plan may use supplier stock. If supplier availability changes, delivery may take longer.</p>}

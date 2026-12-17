@@ -52,7 +52,7 @@ def collapse(products):
             seen.add(key)
             rows = groups[key]
             first = next((r for r in rows if r["available"]),rows[0])
-            out.append(dict(first, choices=len(rows)))
+            out.append(dict(first, choices=len(rows), family_stock=sum(r["stock"] for r in rows if r["available"]) if len(rows) > 1 else first["stock"]))
     return out
 
 

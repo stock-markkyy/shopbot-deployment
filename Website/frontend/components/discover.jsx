@@ -26,7 +26,7 @@ export function Guides({ article, guides }) {
         <h2><a href={'/blog/' + key}>{item.title}</a></h2><p>{item.intro}</p>
         <Action href={'/blog/' + key}>Read guide</Action>
       </section>)}
-    <div className="button-row"><Action href="/catalogue">Browse products</Action>
+    <div className="button-row">{guide?.product_path && <Action href={guide.product_path}>View plan and stock</Action>}<Action href="/catalogue">Browse products</Action>
       {article === 'choosing-a-chatgpt-plan' && <Action href="https://chatgpt.com/pricing/">Check plans on ChatGPT ↗</Action>}
       {article === 'finding-a-digital-order'  && <Action href="/guest/orders">Find guest order</Action>}
       <Action href="/help">Get help</Action></div>

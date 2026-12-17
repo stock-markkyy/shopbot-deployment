@@ -24,8 +24,17 @@ export function Glyph({ kind = 'general', size = '' }) {
   return <span aria-hidden="true" className={`glyph glyph-${kind} ${size}`}><i /></span>;
 }
 
-export function Stock({ available }) {
-  return <span className={`stock ${available ? 'in-stock' : 'sold-out'}`}><i />{available ? 'In stock' : 'Sold out'}</span>;
+export function stockLabel(product) {
+  const count = product.available_count ?? product.stock;
+  if (count == null) return product.available ? 'In stock' : 'Sold out';
+  if (!count) return 'Sold out · 0';
+  if (!product.available) return count + ' left · min ' + product.min;
+  return count + (product.choices > 1 ? ' across plans' : ' in stock');
+}
+
+export function Stock({ product }) {
+  const available = product.available;
+  return <span className={`stock ${available ? 'in-stock' : 'sold-out'}`}><i />{stockLabel(product)}</span>;
 }
 
 export function Action({ href, children, variant = 'secondary', wide = false, arrow = true, ...attributes }) {
@@ -73,7 +82,7 @@ export function ProductCard({ product }) {
     <div className="product-card-details">
       <div className="product-card-body">
         <h3>{product.name}</h3>
-        <div className="product-card-meta"><p>{product.group}{product.term && <><span aria-hidden="true">·</span>{product.term}</>}</p><Stock available={product.available} /></div>
+        <div className="product-card-meta"><p>{product.group}{product.term && <><span aria-hidden="true">·</span>{product.term}</>}</p><Stock product={product} /></div>
       </div>
       <div className="product-card-foot">
         <div className="product-price"><strong>{money(product.price)}</strong><small>USDT</small></div>

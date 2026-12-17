@@ -34,6 +34,7 @@ from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
+from web_admin.product_guides import guide_slug, is_product_guide, make_guide
 from web_admin.product_defaults import brand_for, shorten
 from web_admin.pass_preview import pass_image
 from web_admin import storefront_seo as seo, shop_features as tools
@@ -432,12 +433,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def sitemap():
         # Never base discovery on account pricing or a customer's wallet.
         g.wallet = None
-        return app.response_class(seo.sitemap(listed_products(), seo.published_guides(db, compact=True)), mimetype="application/xml")
+        products = listed_products()
+        return app.response_class(seo.sitemap(products, seo.published_guides(db, compact=True, products=products)), mimetype="application/xml")
 
     @app.get("/blog")
     @app.get("/blog/<article>")
     def guides(article=None):
-        published = seo.published_guides(db, article, compact=not article)
+        products = listed_products() if not article or is_product_guide(article) else ()
+        published = seo.published_guides(db, article, compact=not article, products=products)
         if article and article not in published:
             abort(404)
         return render_page("guides.html", article=article, guides=published if article else {k: dict(title=v["title"], intro=v["intro"]) for k,v in published.items()})
@@ -490,11 +493,17 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                         {"_id":0, "rating":1, "text":1}).sort("created",-1).limit(20))
         family = tools.families(products).get(product["family"],[])
         customer = g.account or {}
-        return render_page("product.html", variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden")} for x in family],
+        guide_path = None
+        if make_guide(product, custom):
+            slug = guide_slug(product["db_key"])
+            override = db.website_articles.find_one({"_id": slug}, {"published": 1})
+            if not override or override.get("published"):
+                guide_path = "/blog/" + slug
+        return render_page("product.html", guide_path=guide_path, variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden","stock","min")} for x in family],
                            saved=product_id in customer.get("wishlist",[]),
                            waiting=bool(customer and db.website_alerts.find_one({"_id":tools.digest(customer["_id"],"stock",product_id)})),
                            product=product, related=seo.recommendations(products, product),
-                           faq=custom.get("faq", []), reviews=reviews,
+                           faq=custom.get("faq", []), reviews=reviews, safety_choices=custom,
                            maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     def save_review(order, pid, destination):
