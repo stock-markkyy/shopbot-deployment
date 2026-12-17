@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from threading import Barrier
 from unittest.mock import patch
@@ -407,3 +407,71 @@ def test_earlier_backorders_keep_priority():
     url = direct()
     assert transfer(url) == "completed"
     assert get(url)["items"] == ["C"] and stock() == ["A", "B"]
+
+
+def test_cart_refreshes_after_other_buyer_reserves():
+    get("/catalogue")
+    post("/cart/"+pid, action="add", quantity=2)
+    assert get("/cart")["cart_items"][0]["available"]
+    other = app.test_client()
+    direct(3, c=other)
+    assert not get("/cart")["cart_items"][0]["available"]
+    guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+    assert get("/cart")["cart_items"][0]["available"]
+
+
+def test_cleanup_does_not_release_during_last_confirmation_check():
+    url = direct(3)
+    assert transfer(url, "pending") == "web_payment_open"
+    deadline = payment(url)["web_pay_before"] + 3600
+    just_before = datetime.fromtimestamp(deadline - 1, tz=timezone.utc)
+    verify = pay.verify_transfer
+
+    def check(row, txn_hash):
+        # Network response crosses the cleanup deadline while the customer waits.
+        guest.sweep_invoices(db, just_before + timedelta(seconds=2))
+        assert stock() == []
+        return verify(row, txn_hash)
+
+    with patch.object(shop, "utcnow", return_value=just_before), patch.object(pay, "verify_transfer", check):
+        assert transfer(url) == "completed"
+    assert get(url)["items"] == ["A", "B", "C"]
+
+
+def test_pending_hash_cannot_extend_window_indefinitely():
+    url = direct(3)
+    original = payment(url)["web_pay_before"]
+    deadline = datetime.fromtimestamp(original + pay.HASH_GRACE_SECONDS, tz=timezone.utc)
+    with patch.object(shop, "utcnow", return_value=deadline-timedelta(seconds=1)):
+        assert transfer(url, "pending") == "web_payment_open"
+    with patch.object(shop, "utcnow", return_value=deadline+timedelta(seconds=20)):
+        assert transfer(url, "late") == "web_payment_open"
+    assert payment(url)["web_pay_before"] == original
+    guest.sweep_invoices(db, deadline + timedelta(seconds=pay.CHECK_BUFFER_SECONDS))
+    assert stock() == ["A", "B", "C"] and payment(url)["status"] == "web_payment_expired"
+    assert not db.orders.find_one()
+
+
+def test_product_and_cart_with_custom_public_id():
+    db.products.update_one({}, {"$set": {"api_product_id": "sample-month"}})
+    page = get("/product/sample-month")
+    assert page["product"]["stock"] == 3
+    post("/cart/sample-month", action="add", quantity=2)
+    assert get("/cart")["cart_items"][0]["available"]
+    db.products.update_one({}, {"$set": {"stock": []}})
+    assert not get("/product/sample-month")["product"]["available"]
+    assert not get("/cart")["cart_items"][0]["available"]
+    post("/cart/sample-month", action="update", quantity=1)
+    assert get("/cart")["cart_items"][0]["quantity"] == 2
+
+
+def test_cart_and_product_supplier_hold():
+    db.products.update_one({}, {"$set": {"stock": ["A"], "external_supplier_fallback_enabled": True,
+        "supplier_fallbacks": [{"supplier_id": "test", "supplier_product_id": "plan"}]}})
+    with patch.object(shop, "get_external_supplier_available_stock", return_value=2):
+        page = get("/product/"+pid)
+        assert page["product"]["stock"] == 3
+        post("/cart/"+pid, action="add", quantity=2)
+        direct(2, c=app.test_client())
+        assert get("/cart")["cart_items"][0]["product"]["stock"] == 1
+        assert get("/product/"+pid)["product"]["stock"] == get(checkout)["product"]["stock"] == 1

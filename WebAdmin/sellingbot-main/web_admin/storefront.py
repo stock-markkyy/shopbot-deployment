@@ -303,12 +303,26 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(url_for("checkout", product_id=product_id))
         return redirect(url_for("dashboard"))
 
+    def available_products(query=None):
+        rows = shop.get_products_with_availability(db, product_query=query)
+        visible = [row for row in rows if row.get("api_enabled") is not False]
+        suppliers = {row["_id"]: row for row in visible if row.get("external_supplier_available")}
+        if suppliers:
+            # Local holds already moved out of stock. Count only outstanding
+            # supplier units, in one read for all products on this page.
+            for item in db.products.find({"_id": {"$in": list(suppliers)}, "stock_reservation_count": {"$gt": 0}},
+                                         {"stock_reservations": 1}):
+                row = suppliers[item["_id"]]
+                allocated = sum(max(0, h["quantity"] - len(h.get("items", [])))
+                                for h in item.get("stock_reservations", {}).values())
+                row["available_stock"] = max(0, row["available_stock"] - min(allocated, row["external_supplier_stock"]))
+        return visible
+
     def current_products():
         with stock_lock:
             now = time.monotonic()
             if not stock_cache["timestamp"] or stock_cache["timestamp"] + 20 <= now:
-                products = shop.get_products_with_availability(db)
-                stock_cache.update(timestamp=now, products=[row for row in products if row.get("api_enabled") is not False])
+                stock_cache.update(timestamp=now, products=available_products())
             return stock_cache["products"]
 
     def normalize_product(row, prices=None, listing=None):
@@ -346,9 +360,14 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "stock": stock, "price": product.get("price_usdt", 0), "min": minimum, "max": maximum,
                 "available": min(stock, maximum) >= minimum}
 
-    def listed_products():
+    def listed_products(*, cart_ids=None):
         prices = shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}
-        rows = current_products()
+        if cart_ids is None:
+            rows = current_products()
+        else:
+            ids = list(cart_ids)
+            keys = ids + [ObjectId(pid) for pid in ids if ObjectId.is_valid(pid)]
+            rows = available_products({"$or": [{"_id": {"$in": keys}}, {"api_product_id": {"$in": ids}}]})
         settings = listing_settings.listings_by_product(db, rows)
         products = (normalize_product(row, prices, settings.get(row["_id"])) for row in rows
                     if not settings.get(row["_id"], {}).get("hidden"))
@@ -453,6 +472,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     def product_screen(products, product):
         product_id = product["id"]
+        # A buyer may have arrived from a cached catalogue in another worker.
+        current = next(iter(available_products({"_id": product["db_key"]})), None)
+        if not current or shop.public_api_product_id(current) != product_id:
+            abort(404)
+        product["stock"] = current["available_stock"]
+        product["available"] = min(product["stock"], product["max"]) >= product["min"]
         custom = db.website_copy.find_one({"_id": product["db_key"]}) or {}
         product["description"] = custom.get("copy") or product["description"]
         if not product["description"]:
@@ -545,7 +570,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     @app.get("/cart")
     def cart():
         lines = session.get("cart", {})
-        products = {product["id"]: product for product in listed_products()} if lines else {}
+        products = {product["id"]: product for product in listed_products(cart_ids=lines)} if lines else {}
         cart_items = []
         for product_id, line in lines.items():
             product = products.get(product_id)
@@ -577,7 +602,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(url_for("checkout", product_id=product_id, quantity=value))
         if action not in {"add", "update"}:
             abort(400)
-        product = next((item for item in listed_products() if item["id"] == product_id), None)
+        product = next((item for item in listed_products(cart_ids=[product_id]) if item["id"] == product_id), None)
         if not product:
             abort(404)
         value = request.form.get("quantity", "")
@@ -1411,7 +1436,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         target = listing_settings.lookup_product(db, shop, product_id)
         if not target or target.get("api_enabled") is False:
             abort(404)
-        found = next(iter(shop.get_products_with_availability(db, product_query={"_id": target["_id"]})), None)
+        found = next(iter(available_products({"_id": target["_id"]})), None)
         if not found or found.get("api_enabled") is False or shop.public_api_product_id(found) != product_id:
             abort(404)
         listing = db.storefront_listings.find_one({"_id": found["_id"]}, listing_settings.LISTING_FIELDS) or {}
@@ -1419,11 +1444,6 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         product = normalize_product(found, shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}, listing)
         if found.get("external_supplier_available"):
-            current = db.products.find_one({"_id": found["_id"]}, {"stock_reservations": 1}) or {}
-            allocated = sum(max(0, h["quantity"] - len(h.get("items", [])))
-                            for h in current.get("stock_reservations", {}).values())
-            product["stock"] = max(0, product["stock"] - min(allocated, found["external_supplier_stock"]))
-            product["available"] = min(product["stock"], product["max"]) >= product["min"]
             product["supplier"] = True
         if product["price"] <= 0:
             abort(404)

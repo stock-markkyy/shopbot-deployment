@@ -6,6 +6,7 @@ from datetime import timedelta, timezone
 from pymongo.errors import DuplicateKeyError
 
 from utils.stock_reservations import release_stock
+from web_admin.storefront_payments import HASH_GRACE_SECONDS
 
 logger = logging.getLogger(__name__)
 PAY_TYPE = "guest_order"
@@ -90,18 +91,20 @@ def sweep_invoices(db, now):
             if not hold.get("website_invoice"):
                 continue
             row = db.pending_payments.find_one(
-                {"_id": ref, "pay_type": PAY_TYPE}, {"status": 1, "web_pay_before": 1, "web_last_hash": 1})
+                {"_id": ref, "pay_type": PAY_TYPE},
+                {"status": 1, "web_pay_before": 1, "web_last_hash": 1, "web_check_until": 1})
             if row is None:
                 if hold["expires_at"].replace(tzinfo=timezone.utc) > now:
                     continue
             elif row["status"] == "web_payment_open":
                 # Allow for confirmation latency. A submitted hash gets extra
                 # time, bounded so an invalid hash cannot lock stock forever.
-                grace = 3600 if row.get("web_last_hash") else 300
-                if row["web_pay_before"] + grace > now.timestamp():
+                grace = HASH_GRACE_SECONDS if row.get("web_last_hash") else 300
+                if max(row["web_pay_before"] + grace, row.get("web_check_until", 0)) > now.timestamp():
                     continue
                 claimed = db.pending_payments.update_one(
-                    {"_id": ref, "status": "web_payment_open", "web_last_hash": row.get("web_last_hash")},
+                    {"_id": ref, "status": "web_payment_open", "web_last_hash": row.get("web_last_hash"),
+                     "web_check_until": row.get("web_check_until")},
                     {"$set": {"status": "web_payment_expired"}, "$unset": {"web_open_amount": ""}})
                 if not claimed.modified_count:
                     continue

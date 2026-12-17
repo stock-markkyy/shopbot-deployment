@@ -13,6 +13,9 @@ from utils.wallet_audit import change_wallet, event_id
 logger = logging.getLogger(__name__)
 METHODS_KEY = "storefront_payment_methods"
 REVIEW = "web_payment_submitted"
+HASH_GRACE_SECONDS = 3600
+VERIFY_TIMEOUT_SECONDS = 14
+CHECK_BUFFER_SECONDS = VERIFY_TIMEOUT_SECONDS + 16
 MINOR = Decimal("0.01")
 MICRO = Decimal("0.000001")
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
@@ -226,7 +229,7 @@ def verify_transfer(row, txn_hash):
             verify_usdt_tx_hash_detailed(txn_hash, row["web_pay_amount"],
                 wallet_address=row["web_method"]["destination"], network=row["usdt_network"],
                 min_timestamp=row["created_at"], amount_tolerance=0),
-            timeout=14,
+            timeout=VERIFY_TIMEOUT_SECONDS,
         )
 
     try:
@@ -247,7 +250,14 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_depos
         raise DepositError("That transfer has already been used.")
     # Late proof is valid only for a transfer inside the original window.
     eligible = proof_query(row)
-    db.pending_payments.update_one(eligible, {"$set": {"web_last_hash": txn_hash}})
+    update = {"$set": {"web_last_hash": txn_hash}}
+    if row.get("guest_stock_held") and row["status"] == "web_payment_open":
+        # Guard an in-flight check across the cleanup deadline. A retry can
+        # never hold inventory beyond one extra buffer or widen the pay window.
+        deadline = row["web_pay_before"] + HASH_GRACE_SECONDS
+        if now.timestamp() < deadline:
+            update["$max"] = {"web_check_until": now.timestamp() + CHECK_BUFFER_SECONDS}
+    db.pending_payments.update_one(eligible, update)
     result = verify_transfer(row, txn_hash)
     if not result.found:
         raise DepositError("A confirmed transfer didn’t match yet. Check the network and exact amount, or try again after it confirms.")
