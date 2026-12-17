@@ -35,6 +35,7 @@ from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
 from web_admin.storefront_views import page_response
 from web_admin.product_defaults import brand_for, shorten
+from web_admin.pass_preview import pass_image
 from web_admin import storefront_seo as seo, shop_features as tools
 from web_admin.storefront_auth import (
     TELEGRAM_CALLBACK_PATH, TELEGRAM_ISSUER, TelegramLinkError, TelegramSigningKeyClient, begin_email, email_ready,
@@ -354,6 +355,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "card_brand": brand, "logo_url": logo_url, "card_colour": media.get("card_colour", ""),
                 "id": product_id, "name": name, "group": group, "term": term, "kind": kind,
                 "db_key": row["_id"], "key": str(row["_id"]), "image_url": url, "image_alt": media.get("image_alt") or shorten(name, 160),
+                "preview_image": url or url_for("product_image", product_id=product_id, version="pass"),
                 "image_width": media.get("image_width"), "image_height": media.get("image_height"),
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
                 "description": row.get("description_en") or row.get("description") or "",
@@ -621,11 +623,20 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     @app.get("/images/<product_id>/<version>.webp")
     def product_image(product_id, version):
-        if not re.fullmatch(r"(?:logo-)?[a-f0-9]{28}", version):
+        if version != "pass" and not re.fullmatch(r"(?:logo-)?[a-f0-9]{28}", version):
             abort(404)
         product = listing_settings.lookup_product(db, shop, product_id)
         if not product or product.get("enabled") is False or product.get("api_enabled") is False:
             abort(404)
+        if version == "pass":
+            listing = db.storefront_listings.find_one({"_id":product["_id"]}, listing_settings.LISTING_FIELDS) or {}
+            if listing_settings.unpublished_reason(product, listing) or listing.get("seo_hidden"):
+                abort(404)
+            name = product["name"]
+            group = listing.get("website_category") or product.get("shop_group") or PRODUCT_CATEGORIES[_product_kind(name)]
+            brand = listing.get("seo_brand") or brand_for(name, listing.get("card_brand"))
+            raw = pass_image(name[:150], group[:48], brand, _plan_term(name))
+            return listing_settings.image_response({"image_data":raw, "image_version":hashlib.sha256(raw).hexdigest()}, public=True)
         return listing_settings.listing_asset(db, product["_id"], version, public=True)
 
     @app.get("/about")
@@ -1583,6 +1594,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     @app.errorhandler(405)
     @app.errorhandler(503)
     def error_page(error):
+        if request.endpoint == "product_image":
+            return "", error.code
         return render_page("error.html", code=error.code), error.code
 
     return app

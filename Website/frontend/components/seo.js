@@ -60,7 +60,7 @@ export function metadata(view, data, name, fallback, filtered) {
       description = p.seo_description || p.description || p.plan_details ||
         [p.name, p.group, p.term].filter(Boolean).join(' · ') + '. Check the USDT price, availability and digital delivery details on ' + name + '.';
       hidden = p.seo_hidden;
-      image = p.image_url || p.logo_url;
+      image = p.image_url || p.preview_image || p.logo_url;
       crumbs.push(shop, [p.group, p.category_path]);
       const seller = { ...org, '@type': 'Organization', name, url: site + '/' };
       const offers = offer(p, data.maintenance, seller);

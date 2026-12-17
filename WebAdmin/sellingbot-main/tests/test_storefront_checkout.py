@@ -475,3 +475,17 @@ def test_cart_and_product_supplier_hold():
         direct(2, c=app.test_client())
         assert get("/cart")["cart_items"][0]["product"]["stock"] == 1
         assert get("/product/"+pid)["product"]["stock"] == get(checkout)["product"]["stock"] == 1
+
+
+def test_public_preview_artwork_respects_exclusions():
+    product = get("/product/" + pid)["product"]
+    url = product["preview_image"]
+    response = client.get(url)
+    assert response.status_code == 200 and response.mimetype == "image/webp"
+    assert response.data.startswith(b"RIFF") and "Set-Cookie" not in response.headers
+    assert client.get(url, headers={"If-None-Match": response.headers["ETag"]}).status_code == 304
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one({"_id":key, "seo_hidden":True})
+    assert client.get(url).status_code == 404
+    db.storefront_listings.update_one({"_id":key}, {"$set":{"hidden":True, "seo_hidden":False}})
+    assert client.get(url).status_code == 404

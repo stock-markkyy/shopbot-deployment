@@ -56,6 +56,7 @@ def page_response(view, context, data, *, category_kind, display_date):
         item = select(row, PRODUCT)
         item["stock"] = min(row["stock"], row["max"])
         if view == "product" and row is data.get("product"):
+            item["preview_image"] = row.get("preview_image")
             result["faq"] = apply_defaults(item, data.get("faq"))
         else:
             for field in ("seo_title","seo_description","plan_details","description"):
