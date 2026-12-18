@@ -38,6 +38,18 @@ document.addEventListener('click', (event) => {
   }
 });
 
+// Install before repricing so typed or pasted quantities cannot inflate the total.
+for (const input of document.querySelectorAll('input[type="number"][name="quantity"][max]')) {
+  input.addEventListener('input', () => {
+    if (input.validity.rangeOverflow) {
+      input.value = input.max;
+      input.setCustomValidity('Quantity adjusted to the order limit. Please review your total.');
+      input.reportValidity();
+      input.setCustomValidity('');
+    }
+  });
+}
+
 for (const checkout of document.querySelectorAll('[data-unit-price]')) {
   const quantity = checkout.elements.quantity;
   const total = checkout.querySelector('[data-order-total]');
@@ -48,6 +60,11 @@ for (const checkout of document.querySelectorAll('[data-unit-price]')) {
   const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6, useGrouping: false });
 
   function updateQuantity() {
+    for (const button of checkout.querySelectorAll('[data-step]')) {
+      button.disabled = button.dataset.step === '1'
+        ? quantity.valueAsNumber >= Number(quantity.max)
+        : quantity.valueAsNumber <= Number(quantity.min);
+    }
     const sum = unit * Number(quantity.value);
     const valid = quantity.checkValidity();
     const short = valid && sum - balance > 0.00000001;
