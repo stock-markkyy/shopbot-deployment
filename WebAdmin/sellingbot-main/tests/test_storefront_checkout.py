@@ -1261,3 +1261,28 @@ def test_nigeria_index_covers_new_products_and_removes_hidden_brands():
     for rate in ("NaN", -1, None):
         shop.set_setting(db, "website_naira", {"enabled": True, "rate": rate})
         assert get("/nigeria")["estimate_rate"] is None
+
+
+def test_daily_naira_fallback_is_cached_and_never_used_for_checkout():
+    app.config.update(PUBLIC_REFERENCE_ENABLED=True, SHOP_KORAPAY_ENABLED=True, SHOP_KORAPAY_SECRET="sk_live_fixture")
+    with patch.object(sf.requests, "get") as fetch:
+        fetch.return_value.json.return_value = dict(result="success", base_code="USD",
+            rates={"NGN":1400.50}, time_last_update_unix=int(sf.time.time()))
+        assert get("/nigeria")["estimate_rate"] == 1400.50
+        assert get("/")["products"][0]["ngn"] == 1400.50
+        register()
+        assert "korapay" not in {m["id"] for m in get(checkout)["guest_methods"]}
+        assert get("/nigeria")["estimate_rate"] == 1400.50
+        shop.set_setting(db, "website_naira", {"enabled": True, "rate": 1600})
+        assert get("/nigeria")["estimate_rate"] == 1600
+        assert fetch.call_count == 1
+
+
+def test_stale_reference_is_not_shown():
+    app.config["PUBLIC_REFERENCE_ENABLED"] = True
+    with patch.object(sf.requests, "get") as fetch:
+        fetch.return_value.json.return_value = dict(result="success", base_code="USD",
+            rates={"NGN":1400}, time_last_update_unix=int(sf.time.time())-200000)
+        assert get("/nigeria")["estimate_rate"] is None
+        assert get("/")["products"][0]["ngn"] is None
+        assert fetch.call_count == 1

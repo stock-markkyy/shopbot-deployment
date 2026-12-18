@@ -16,12 +16,12 @@ function PriceRow({ product: p, rate, paused }) {
       <small>{[p.group, p.term, p.min > 1 && p.min + ' units minimum'].filter(Boolean).join(' · ')}</small></div>
     <div><strong>{rate ? '≈ ' + naira(total * rate) : money(total) + ' USD'}</strong>
       {rate && <small>{money(total)} USD</small>}</div>
-    <div>{months > 1 ? <small>≈ {rate ? naira(total * rate / months) : money(total / months) + ' USD'}/month</small> : null}
+    <div>{months > 1 ? <small>≈ {rate ? naira(total * rate / months) : (total / months).toFixed(2) + ' USD'}/month</small> : null}
       <strong>{paused ? 'Checkout paused' : p.safety_notice ? 'Check safety advice' : stockLabel(p)}</strong></div>
   </li>;
 }
 
-export function Nigeria({ guides, products, brand, maintenance, estimate_rate: rate }) {
+export function Nigeria({ context, guides, products, brand, maintenance, estimate_rate: rate }) {
   const [query, setQuery] = useState('');
   const [availableOnly, setAvailableOnly] = useState(false);
   const brands = [...new Map(products.filter(p => p.brand_path).map(p => [p.brand_path, p.brand_name]))]
@@ -39,7 +39,7 @@ export function Nigeria({ guides, products, brand, maintenance, estimate_rate: r
     </Heading>
     {brand && first && !maintenance && <p>Available {brand} plans start at {money(first.price * first.min)} USD
       {rate ? ' (about ' + naira(first.price * first.min * rate) + ')' : ''} for <a className="text-link" href={first.public_path}>{first.name}</a>.</p>}
-    <p>{rate ? 'Naira estimates use the store rate of ' + Number(rate).toLocaleString('en-US',{maximumFractionDigits:4}) + ' NGN per USD. ' : 'Naira estimates are currently unavailable. '}
+    <p>{rate ? (context.reference_date ? 'Reference rate on ' + context.reference_date + ' · ' : 'Naira estimates use the store rate of ') + Number(rate).toLocaleString('en-US',{maximumFractionDigits:4}) + ' NGN per USD. ' : 'Naira estimates are currently unavailable. '}
       Prices cover the full term and minimum order. Monthly figures divide that total by the number of months. Check the final amount at checkout.</p>
     {!brand && brands.length > 0 && <nav className="shop-pills" aria-label="Nigeria prices by brand">
       {brands.map(([path, name]) => <a key={path} href={path.replace('/brand/', '/nigeria/')}>{name}</a>)}

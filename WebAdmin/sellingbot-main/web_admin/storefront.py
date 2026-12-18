@@ -298,7 +298,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
         integrations = shop.get_setting(db, "storefront_integrations", {}) or {}
-        return {"country":(g.account or {}).get("country",""), "ngn":tools.rate(db,shop), "ga": integrations.get("ga",""), "trust": integrations.get("trust",""), "shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
+        return {"reference_date":g.get("reference_date"), "country":(g.account or {}).get("country",""), "ngn":tools.rate(db,shop), "ga": integrations.get("ga",""), "trust": integrations.get("trust",""), "shop_name": _display_shop_name(presentation().get("name") or app.config["SHOP_NAME"]), "bot_url": app.config["SHOP_BOT_URL"],
                 "account": g.get("account"), "wallet": g.get("wallet"), "csrf_token": session["csrf"],
                 "money": _money, "display_date": _display_date, "product_kind": _product_kind,
                 "password_min": PASSWORD_MIN_LENGTH, "password_max": PASSWORD_MAX_LENGTH,
@@ -439,9 +439,38 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "stock": stock, "price": product.get("price_usdt", 0), "min": minimum, "max": maximum,
                 "available": not manual and maximum >= minimum}
 
+    # Only storefront estimates use this cache. No payment or account data leaves the app.
+    fx_lock = threading.Lock()
+    fx = {"retry": 0, "updated": 0, "value": None}
+
+    def public_reference():
+        now = time.time()
+        if now >= fx["retry"] and fx_lock.acquire(blocking=False):
+            try:
+                if now >= fx["retry"]:
+                    fx["retry"] = now + 3600
+                    response = requests.get("https://open.er-api.com/v6/latest/USD",
+                                            timeout=(1, 2), allow_redirects=False)
+                    response.raise_for_status()
+                    data = response.json()
+                    updated = int(data["time_last_update_unix"])
+                    rate = Decimal(str(data["rates"]["NGN"]))
+                    if (data["result"] == "success" and data["base_code"] == "USD"
+                            and rate.is_finite() and 0 < rate <= 10000000
+                            and -300 <= now - updated < 172800):
+                        fx.update(updated=updated, value=float(rate),
+                                  retry=max(now + 3600, updated + 86400))
+            except (requests.RequestException, TypeError, KeyError, ValueError, InvalidOperation, OverflowError):
+                app.logger.warning("Naira reference rate unavailable")
+            finally:
+                fx_lock.release()
+        if fx["value"] and now - fx["updated"] < 172800:
+            g.reference_date = datetime.fromtimestamp(fx["updated"], timezone.utc).date().isoformat()
+            return fx["value"]
+
     def display_rate():
         # Public estimates never set account country or grant access to a payment method.
-        if request.endpoint != "nigeria" and (g.account or request.endpoint not in
+        if request.endpoint != "nigeria" and ((g.account and g.account.get("country") != "NG") or request.endpoint not in
                 {"index", "catalogue", "collection", "product_by_slug", "product_detail"}):
             return tools.rate(db, shop)
         if not hasattr(g, "estimate_rate"):
@@ -452,6 +481,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 g.estimate_rate = float(rate) if settings.get("enabled") and valid else None
             except (InvalidOperation, ValueError, AttributeError):
                 g.estimate_rate = None
+            if g.estimate_rate is None and app.config.get("PUBLIC_REFERENCE_ENABLED", not app.testing):
+                g.estimate_rate = public_reference()
         return g.estimate_rate
 
     def listed_products(*, cart_ids=None):
