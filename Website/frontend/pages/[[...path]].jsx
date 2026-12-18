@@ -32,8 +32,11 @@ export async function getServerSideProps({ req, res, resolvedUrl }) {
     const { view, context, data } = await upstream.json();
     if (!pages[view]) throw new Error('Unknown storefront view');
     res.statusCode = upstream.status;
+    // Public profiles are separate from the private support handle and shop bot.
+    context.community = 'https://t.me/stockmarkkyygroup';
+    context.trust ||= 'https://www.trustpilot.com/review/stockmarkky.com';
     const seo = metadata(view, data, context.shop_name, pages[view].title(data),
-      ['q', 'stock', 'sort', 'group'].some(key => url.searchParams.has(key)));
+      ['q', 'stock', 'sort', 'group'].some(key => url.searchParams.has(key)), context.trust);
     if (seo.hidden || upstream.status >= 400) res.setHeader('X-Robots-Tag', 'noindex, follow');
     const verification = view === 'index' ? process.env.GOOGLE_SITE_VERIFICATION || null : null;
     return { props: { ...props, view, context, data, seo, verification } };
