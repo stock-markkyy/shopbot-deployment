@@ -141,6 +141,6 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
     <nav className="shop-dock" aria-label="Mobile shortcuts">{[['/','Home'],['/catalogue','Shop'],['/saved','Saved'],['/compare','Compare'],[context.account?'/dashboard':'/login',context.account?'Account':'Sign in']].map(([href,label])=><a href={href} key={href}>{label}</a>)}</nav>
     <Footer context={context} guest={guest} />
     <p className="sr-only" aria-live="polite" id="shop-feedback" />
-    <Script src="/assets/shop.js?v=17" strategy="afterInteractive" />
+    <Script src="/assets/shop.js?v=18" strategy="afterInteractive" />
   </>;
 }

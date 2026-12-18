@@ -1155,3 +1155,21 @@ def test_bulk_limits_stale_tickets_and_normal_delivery():
     url = post(checkout, ticket=get(checkout)["ticket"], quantity=2)
     assert get(url)["order"]["status"] == "delivered" and not stock()
     assert not get(checkout)["guest_ticket"]
+
+
+@pytest.mark.parametrize("settings,limit", [
+    ({}, 2), ({"allow_bulk": False, "bulk_limit": 50}, 2), ({"allow_bulk": "false"}, 2),
+    ({"allow_bulk": True, "bulk_limit": 6}, 6), ({"allow_bulk": True}, 99999),
+])
+def test_quantity_inputs_follow_saved_listing(settings, limit):
+    db.products.update_one({}, {"$set": {"stock": ["A", "B"], "max_order_quantity": 100}})
+    db.storefront_listings.insert_one({"_id": db.products.find_one()["_id"], **settings})
+    product = get("/product/" + pid)["product"]
+    assert product["max"] == limit and "stock" not in product
+    page = get(checkout + "?quantity=17")
+    assert page["product"]["max"] == limit and page["initial_quantity"] == min(limit, 17)
+    post("/cart/" + pid, action="add", quantity=1)
+    assert get("/cart")["cart_items"][0]["product"]["max"] == limit
+    db.storefront_listings.update_one({}, {"$set": {"allow_bulk": False}})
+    assert get("/product/" + pid)["product"]["max"] == 2
+    assert get(checkout)["product"]["max"] == 2
