@@ -26,7 +26,7 @@ export function Glyph({ kind = 'general', size = '' }) {
 
 export function stockLabel(product) {
   const count = product.available_count ?? product.stock;
-  if (product.manual_hours > 0 && !count) return '0 in stock · Manual delivery';
+  if (product.manual_minutes > 0 && !count) return '0 in stock · Manual delivery';
   if (count == null) return product.available ? 'In stock' : 'Sold out';
   if (!count) return 'Sold out · 0';
   if (!product.available) return count + ' left · min ' + product.min;
@@ -160,7 +160,7 @@ export function DepositRows({ deposits, now }) {
 
 export function Quantity({ id, product, value, stepper = false, label = 'Quantity', hideLabel = false }) {
   const input = <input id={id} name="quantity" type="number" inputMode="numeric"
-    min={product.min} max={product.manual_hours ? product.max : Math.min(product.stock, product.max)} defaultValue={value} required />;
+    min={product.min} max={product.manual_minutes ? product.max : Math.min(product.stock, product.max)} defaultValue={value} required />;
   return <>
     <label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>{label}</label>
     {stepper ? <div className="stepper">

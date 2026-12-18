@@ -8,17 +8,17 @@ function Total({ children, amount,rate }) {
   return <div className="total"><span>{children}</span><strong><output data-order-total>{money(amount)}</output> <small>USDT</small><Estimate amount={amount} rate={rate} /></strong></div>;
 }
 
-function ManualWait({hours}) {
-  return <p className="notice">We’ll deliver manually on this order page within an estimated {hours} {hours === 1 ? 'hour' : 'hours'} of payment confirmation. Return here to check for delivery.</p>;
+function ManualWait({minutes}) {
+  return <p className="notice">We’ll deliver manually on this order page within an estimated {minutes} {minutes === 1 ? 'minute' : 'minutes'} of payment confirmation. Return here to check for delivery.</p>;
 }
 
 export function Checkout({ product, ticket, guest_ticket, guest_methods, maintenance, initial_quantity, cart_quantity, context }) {
   const { wallet, account, csrf_token } = context;
-  const manual = product.manual_hours > 0;
+  const manual = product.manual_minutes > 0;
   const checkoutReady = !maintenance && (product.available || manual);
   const consent = manual && <label style={{display:'flex',alignItems:'center',gap:10}}>
     <input type="checkbox" style={{width:20,height:20,flexShrink:0}} required name="manual_ack" value="1" />
-    I agree to pay now and wait for manual delivery, estimated within {product.manual_hours} {product.manual_hours === 1 ? 'hour' : 'hours'} after payment confirmation.
+    I agree to pay now and wait for manual delivery, estimated within {product.manual_minutes} {product.manual_minutes === 1 ? 'minute' : 'minutes'} after payment confirmation.
   </label>;
   const canPayWallet = Boolean(wallet && ticket && checkoutReady);
   const canPayDirect = Boolean(guest_ticket && checkoutReady);
@@ -215,7 +215,7 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
       <Form action={action} csrf={csrf}><Submit name="cancel" value="1" variant="secondary">Cancel and change email</Submit></Form></>;
   }
   if (state === 'web_payment_open' || state === 'web_payment_expired') {
-    return <>{row.manual_hours > 0 && <ManualWait hours={row.manual_hours} />}{!row.manual_hours && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, submit your proof below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
+    return <>{row.manual_minutes > 0 && <ManualWait minutes={row.manual_minutes} />}{!row.manual_minutes && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, submit your proof below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
       {expired && <p className="line-note">Need a new payment window? <a href={checkout}>Start a new checkout</a> if you haven’t paid.</p>}</>;
   }
   if (state === 'web_payment_submitted') {
@@ -225,7 +225,7 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
     return <><h2>{items.length ? 'Your delivery is ready' : 'Payment confirmed'}</h2>
       {items.length ? <><p>Save the details below. You can return to this receipt using your order email.</p><DeliveryItems items={items} /></>
         : order.delivery_revoked ? <p className="notice">Delivery access has been revoked. Contact support with your order reference.</p>
-          : order.status === 'manual_paid' ? <ManualWait hours={order.manual_hours} />
+          : order.status === 'manual_paid' ? <ManualWait minutes={order.manual_minutes} />
           : order.status === 'guest_review' ? <p>Your delivery is under review. Keep your order reference handy if you contact support.</p>
             : <><p>We’re preparing your delivery. You can reopen this page from your order email.</p>
               <Form className="fields" action={action} csrf={csrf}><Submit>Check delivery</Submit></Form></>}
@@ -312,7 +312,7 @@ export function OrderDetail({ care, order, items, context, can_review }) {
       <section className="card"><h2>Delivery</h2>
         {items.length ? <><p>Open or copy the details below.</p><DeliveryItems items={items} /></>
           : order.delivery_revoked ? <p className="notice">Delivery access for this order has been revoked.</p>
-            : order.status === 'manual_paid' ? <ManualWait hours={order.manual_hours} />
+            : order.status === 'manual_paid' ? <ManualWait minutes={order.manual_minutes} />
             : order.error_message ? <p className="notice">{order.error_message}</p>
               : <p>{['api_processing', 'pending_stock', 'paid', 'processing'].includes(order.status)
                 ? 'Your order is processing. Check back here for delivery updates.' : 'There are no delivery details for this order yet.'}</p>}

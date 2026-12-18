@@ -621,17 +621,17 @@ def test_public_title_and_art_do_not_rename_inventory():
     assert db.products.find_one()["name"] == "Sample plan 1 month"
 
 
-def manual_listing(hours=12):
+def manual_listing(minutes=12):
     db.products.update_one({}, {"$set": {"stock": []}})
     db.storefront_listings.update_one({"_id": db.products.find_one()["_id"]},
-                                      {"$set": {"manual_hours": hours}}, upsert=True)
+                                      {"$set": {"manual_minutes": minutes}}, upsert=True)
 
 
 def test_manual_wallet_requires_consent_and_preserves_stock():
     register()
     db.users.update_one({}, {"$set": {"wallet_usdt": 10}})
     manual_listing()
-    assert get("/product/"+pid)["product"]["manual_hours"] == 12
+    assert get("/product/"+pid)["product"]["manual_minutes"] == 12
     args = dict(ticket=get(checkout)["ticket"], quantity=2)
     post(checkout, **args)
     assert balance() == 10 and not db.orders.find_one()
@@ -642,11 +642,11 @@ def test_manual_wallet_requires_consent_and_preserves_stock():
     manual_listing()
     url = post(checkout, **args)
     assert db.orders.find_one()["status"] == "manual_paid"
-    assert get(url)["order"]["manual_hours"] == 12
+    assert get(url)["order"]["manual_minutes"] == 12
     db.products.update_one({}, {"$set": {"stock": ["A", "B"]}})
     assert post(checkout, **args) == url
     assert balance() == 6.4 and stock() == ["A", "B"]
-    assert get(checkout)["product"]["manual_hours"] == 0
+    assert get(checkout)["product"]["manual_minutes"] == 0
 
 
 def test_manual_guest_verified_only_and_replay():
@@ -698,3 +698,11 @@ def test_manual_payment_review(approve):
         assert get("/orders")["orders"][0]["status"] == "manual_paid"
     else:
         assert not db.orders.find_one()
+
+
+def test_legacy_delivery_estimate_keeps_original_duration():
+    db.products.update_one({}, {"$set": {"stock": []}})
+    db.storefront_listings.insert_one({"_id": db.products.find_one()["_id"], "manual_hours": 2})
+    assert get(checkout)["product"]["manual_minutes"] == 120
+    manual_listing(1)
+    assert get(checkout)["product"]["manual_minutes"] == 1

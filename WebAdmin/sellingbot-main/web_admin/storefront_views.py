@@ -3,15 +3,15 @@
 from flask import get_flashed_messages, jsonify, request
 from .product_defaults import apply_defaults
 
-PRODUCT = ("manual_hours", "ngn","family","variant","choices","warranty",
+PRODUCT = ("manual_minutes", "ngn","family","variant","choices","warranty",
     "public_path", "category_path", "subgroup", "subgroup_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
     "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
     "image_height", "nord_art", "description", "stock", "supplier", "price", "guest_price", "min", "max", "available",
 )
-ORDER = ("manual_hours", "order_id", "product_name", "quantity", "amount_usdt", "amount_inr", "status", "delivery_revoked")
+ORDER = ("manual_minutes", "order_id", "product_name", "quantity", "amount_usdt", "amount_inr", "status", "delivery_revoked")
 PAYMENT = ("ref_id", "status", "load_amount", "expected_usdt", "web_pay_amount", "web_reference", "web_last_hash")
-GUEST = ("manual_hours", "guest_product_id", "guest_product_name", "guest_quantity", "guest_email")
+GUEST = ("manual_minutes", "guest_product_id", "guest_product_name", "guest_quantity", "guest_email")
 METHOD = ("id", "label", "unit", "kind")
 INSTRUCTIONS = ("destination", "network_label", "instructions")
 
@@ -65,6 +65,8 @@ def page_response(view, context, data, *, category_kind, display_date):
         return item
 
     def dated(row, fields):
+        if row.get("manual_hours") and "manual_minutes" not in row:
+            row = {**row, "manual_minutes": row["manual_hours"] * 60}
         return {**select(row, fields), "date": display_date(row.get("created_at"))}
 
     def payment(row, fields=PAYMENT, method_fields=METHOD):

@@ -166,8 +166,8 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
         {maintenance || !available || safety_notice ? <>
           <div className="sm-bill">{cost(product.price)}</div>
           {maintenance && paused}
-          {!maintenance && !safety_notice && product.manual_hours > 0 && <>
-            <p>Pay now for manual delivery. Estimated delivery within {product.manual_hours} {product.manual_hours === 1 ? 'hour' : 'hours'} after payment confirmation.</p>
+          {!maintenance && !safety_notice && product.manual_minutes > 0 && <>
+            <p>Pay now for manual delivery. Estimated delivery within {product.manual_minutes} {product.manual_minutes === 1 ? 'minute' : 'minutes'} after payment confirmation.</p>
             <a className="button primary wide" href={path('/checkout',product.id)}>Order for manual delivery <Arrow /></a>
           </>}
           {safety_notice && <a href="/help#support-contact" className="button primary wide">Contact support <Arrow /></a>}
