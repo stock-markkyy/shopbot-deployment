@@ -9,13 +9,13 @@ function ConnectWallet({ context, ready, overview = false, checkout }) {
       <p>Contact support for help with your existing wallet.</p>
       <Action href="/help">Get help</Action>
     </> : <>
-      <h2 id="wallet-title">Use your email to start a wallet</h2>
-      <p>Add funds, pay for orders and track purchases here. No Telegram account needed.</p>
-      <p>{ready && !context.account.activating ? 'Already use the bot? Link it instead to keep your balance and orders.' : 'Email wallets start at 0 USDT and do not include Telegram funds.'} You can’t switch wallets after setup.</p>
+      <h2 id="wallet-title">Set up your wallet</h2>
+      <p>New here? Create a wallet with your email. You’ll start with 0 USDT and can add funds whenever you’re ready.</p>
+      <p>{ready && !context.account.activating ? 'Already use our Telegram bot? Connect it to keep your balance and orders.' : 'A new wallet won’t include your Telegram balance.'} You can’t switch wallets after setup.</p>
       <div className="button-row">
-        <Form action="/wallet/email" csrf={context.csrf_token}><Submit>{context.account.activating ? 'Finish setup' : 'Use email wallet'}</Submit></Form>
+        <Form action="/wallet/email" csrf={context.csrf_token}><Submit>{context.account.activating ? 'Finish setup' : 'Create my wallet'}</Submit></Form>
         {ready && !context.account.activating && <Form action="/wallet/link" csrf={context.csrf_token}>
-          <button type="submit" className="button secondary">Link Telegram wallet</button>
+          <button type="submit" className="button secondary">Connect my Telegram wallet</button>
         </Form>}
       </div>
     </>}
@@ -29,7 +29,7 @@ function Balance({ linked, wallet, checkout, overview = false }) {
       {overview ? <div className="overview-balance-top"><Glyph kind="wallet" /><h2 id="balance-title">Available balance</h2></div>
         : <span id="balance-title">Available balance</span>}
       <p className="balance"><strong>{money(wallet.wallet_usdt)}</strong><small>USDT</small></p>
-      <p>{linked ? 'Shared with your Telegram wallet' : 'Email wallet'}</p>
+      <p>{linked ? 'Shared with your Telegram wallet' : 'Website wallet'}</p>
     </div>
     <div className="button-row">
       <Action href="/deposit" variant="light">Add funds</Action>

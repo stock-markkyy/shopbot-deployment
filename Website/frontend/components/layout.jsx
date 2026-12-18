@@ -128,7 +128,7 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
       <link rel="preload" href="/assets/shop-sans.woff" as="font" type="font/woff" crossOrigin="anonymous" />
-      <link rel="stylesheet" href="/assets/shop.css?v=35" />
+      <link rel="stylesheet" href="/assets/shop.css?v=36" />
       <link rel="stylesheet" href="/assets/shopping.css?v=1" />
       <link rel="stylesheet" href="/assets/passes.css?v=3" />
     </Head>

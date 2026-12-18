@@ -7,7 +7,7 @@ PRODUCT = ("safety_notice", "manual_minutes", "ngn","family","variant","choices"
     "public_path", "category_path", "subgroup", "subgroup_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
     "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
-    "image_height", "nord_art", "description", "stock", "supplier", "price", "guest_price", "min", "max", "available",
+    "image_height", "nord_art", "description", "supplier", "price", "guest_price", "min", "max", "available",
 )
 ORDER = ("manual_minutes", "order_id", "product_name", "quantity", "amount_usdt", "amount_inr", "status", "delivery_revoked")
 PAYMENT = ("ref_id", "status", "load_amount", "expected_usdt", "web_pay_amount", "web_reference", "web_last_hash")
@@ -64,8 +64,6 @@ def page_response(view, context, data, *, category_kind, display_date):
         item = select(row, PRODUCT)
         if item.get("delivery_minutes"):
             item["available"] = True
-        item["available_count"] = max(0, int(row.get("family_stock", row["stock"])))
-        item["stock"] = min(row["stock"], row["max"])
         if view == "product" and row is data.get("product"):
             item["preview_image"] = row.get("preview_image")
             result["faq"] = apply_defaults(item, data.get("faq"), row.get("source_description"), data.get("safety_choices"))

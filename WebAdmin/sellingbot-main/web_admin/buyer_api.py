@@ -171,7 +171,7 @@ def cached_buyer_order(order):
                     "message": "Order is processing or requires review. Do not submit it with a new client_order_id."}), 202
 
 
-def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, manual_minutes=0, validate_manual=None):
+def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, manual_minutes=0, validate_manual=None, website_policy=None):
     """Fulfill one idempotent order from an authenticated customer's wallet."""
     uid = int(user["user_id"])
     client_id = payload.get("client_order_id", "")
@@ -213,6 +213,11 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, 
         return shop.buyer_api_error("Product not found", 404)
     minimum = shop.parse_positive_int(product.get("min_order_quantity"), 1, minimum=1)
     maximum = shop.parse_positive_int(product.get("max_order_quantity"), 100, minimum=1)
+    shortage = 0
+    if expected_unit_price is not None and website_policy:
+        maximum, shortage = website_policy(product, quantity, maximum)
+        if not minimum <= quantity <= maximum:
+            return shop.buyer_api_error("That quantity is unavailable. Review your order.", 409)
     if not minimum <= quantity <= maximum:
         return shop.buyer_api_error(f"Quantity must be between {minimum} and {maximum}", 400)
     priced = shop.effective_product_for_user(app.db, product, user) or product
@@ -253,9 +258,9 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, 
         if manual_minutes:
             if expected_unit_price is None or not validate_manual or not validate_manual(product, manual_minutes):
                 return shop.buyer_api_error("Availability or delivery time changed. Please review your order.", 409)
-        elif available < quantity and not shop.normalize_supplier_fallbacks(product):
+        elif not shortage and available < quantity and not shop.normalize_supplier_fallbacks(product):
             return shop.buyer_api_error("Inventory not enough", 409)
-        if not manual_minutes and available < quantity:
+        if not (manual_minutes or shortage) and available < quantity:
             pending_overhang = max(0, shop.get_pending_stock_quantity(app.db, product['name']) - shop.get_stock_count(app.db, product['name']))
             if pending_overhang and max(0, available + shop.get_external_supplier_available_stock(app.db, product) - pending_overhang) < quantity:
                 return shop.buyer_api_error("Inventory reserved for earlier paid orders", 409)
@@ -271,15 +276,15 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, 
             order["api_client_order_id"] = client_id
         if expected_unit_price is not None:
             order["order_source"] = "storefront"
-            if manual_minutes:
-                order.update(manual_delivery=True, manual_minutes=manual_minutes, stock_reservation_enabled=False)
+            if manual_minutes or shortage:
+                order.update(manual_delivery=True, manual_minutes=manual_minutes, bulk_shortage=shortage, stock_reservation_enabled=False)
         try:
             order["_id"] = app.db.orders.insert_one(order).inserted_id
         except DuplicateKeyError:
             existing = existing_request()
             return existing if existing is not None else shop.buyer_api_error("Order conflict. Please retry.", 409)
         debit_path = f"api_wallet_debits.{order_id}"
-        if not manual_minutes:
+        if not (manual_minutes or shortage):
             capacity = None
             if expected_unit_price is not None:
                 capacity = shop.get_external_supplier_available_stock(app.db, product) if available < quantity else 0
@@ -315,7 +320,7 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, 
                 "api_error_response": response, "api_response_status": status}})
             release_stock(app.db, order_id, product["name"])
             return jsonify(response), status
-        if manual_minutes:
+        if manual_minutes or shortage:
             paid = shop.utcnow()
             response = {"success": True, "orderCode": order_id, "status": "manual_paid", "client_order_id": client_id}
             saved = app.db.orders.update_one({"_id": order["_id"], "status": "api_processing"}, {"$set": {

@@ -98,9 +98,9 @@ export function PassRail({ products, label = 'Product links' }) {
   return <nav className="sm-rail" aria-label={label}>
     {products.map(p => {
       const name = p.choices > 1 ? p.family : p.name;
-      const stock = stockLabel(p).replace(/ · 0$/, '');
-      const estimated = p.delivery_minutes > 0 && !(p.available_count ?? p.stock);
-      const state = p.available ? 'in-stock' : estimated ? 'estimated' : 'sold-out';
+      const stock = stockLabel(p);
+      const estimated = p.delivery_minutes > 0;
+      const state = estimated ? 'estimated' : p.available ? 'in-stock' : 'sold-out';
       return <a key={p.id} className="sm-pick" href={p.public_path || path('/product', p.id)}
         data-skin={identity(p).brand} data-tint={p.card_colour} aria-label={`View ${name} · ${money(p.price)} USD · ${stock}`}>
         <span className="sm-pick-head">

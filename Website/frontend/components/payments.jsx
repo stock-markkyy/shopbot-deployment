@@ -231,11 +231,11 @@ function GuestPayment({ row, order, items, seconds, action, csrf, kora }) {
       <Form action={action} csrf={csrf}><Submit name="cancel" value="1" variant="secondary">Cancel and change email</Submit></Form></>;
   }
   if (state === 'web_payment_open' || state === 'web_payment_expired') {
-    return <>{row.delivery_minutes > 0 && <DeliveryEstimate minutes={row.delivery_minutes} />}{!row.delivery_minutes && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, check your payment below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} kora={kora} />
+    return <>{row.delivery_minutes > 0 && <DeliveryEstimate minutes={row.delivery_minutes} />}{!row.delivery_minutes && state === 'web_payment_expired' && <p className="notice">This payment window has closed. If you already paid, check your payment below.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} kora={kora} />
       {expired && <p className="line-note">Need a new payment window? <a href={checkout}>Start a new checkout</a> if you haven’t paid.</p>}</>;
   }
   if (state === 'web_payment_submitted') {
-    return <Submitted row={row} action={action}>We’ll post your delivery here after payment is verified. {!(row.delivery_minutes > 0) && 'Stock is held for up to 30 minutes during review. If it sells out, delivery may wait for restocking.'}</Submitted>;
+    return <Submitted row={row} action={action}>We’ll post your delivery here after payment is verified.</Submitted>;
   }
   if (['web_payment_verified', 'completed'].includes(state)) {
     return <><h2>{items.length ? 'Your delivery is ready' : 'Payment confirmed'}</h2>

@@ -33,7 +33,10 @@ def settle_payment(db, row, now, *, shop):
         "payment_method": row["method"], "created_at": now, "paid_at": now,
         "stock_reservation_enabled": True,
     }
-    if row.get("manual_minutes") or row.get("manual_hours"):
+    if row.get("bulk_shortage"):
+        order.update(status="manual_paid", manual_delivery=True, bulk_shortage=row["bulk_shortage"],
+                     stock_reservation_enabled=False, payment_verified_at=now)
+    elif row.get("manual_minutes") or row.get("manual_hours"):
         order.update(status="manual_paid", manual_delivery=True, manual_minutes=row.get("manual_minutes") or row["manual_hours"] * 60,
                      stock_reservation_enabled=False, payment_verified_at=now)
     try:
@@ -92,7 +95,7 @@ def sweep_invoices(db, now):
     # Manual invoices have no reservation to drive expiry.
     for has_hash, grace in ((True, HASH_GRACE_SECONDS), (False, 300)):
         db.pending_payments.update_many({
-            "pay_type": PAY_TYPE, "$and": [{"$or": [{"manual_minutes": {"$gt": 0}}, {"manual_hours": {"$gt": 0}}]}], "status": "web_payment_open",
+            "pay_type": PAY_TYPE, "$and": [{"$or": [{"bulk_shortage": {"$gt": 0}}, {"manual_minutes": {"$gt": 0}}, {"manual_hours": {"$gt": 0}}]}], "status": "web_payment_open",
             "web_last_hash": {"$ne": None} if has_hash else None,
             "web_pay_before": {"$lte": now.timestamp() - grace},
             "$or": [{"web_check_until": None}, {"web_check_until": {"$lte": now.timestamp()}}],
