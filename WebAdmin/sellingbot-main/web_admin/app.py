@@ -5223,7 +5223,7 @@ def register_routes(app: Flask) -> None:
                 if q.isdigit():
                     ors.append({"user_id": int(q)})
             query["$or"] = ors
-        valid_statuses = {"pending", "delivered", "pending_stock", "guest_paid", "guest_review", "expired", "failed", "cancelled", "refund_requested", "awaiting_refund_choice", "wallet_credited", "refund_paid"}
+        valid_statuses = {"pending", "delivered", "pending_stock", "manual_paid", "guest_paid", "guest_review", "expired", "failed", "cancelled", "refund_requested", "awaiting_refund_choice", "wallet_credited", "refund_paid"}
         if status not in valid_statuses:
             status = ""
         if status:
@@ -5255,7 +5255,7 @@ def register_routes(app: Flask) -> None:
         )
         total_pages = max(1, math.ceil(total / PAGE_SIZE)) if total else 1
         filter_value = f"status:{status}" if status else (f"method:{method}" if method else "")
-        return render_template("orders.html", orders=rows, page=page, total_pages=total_pages, total=total, q=q, status=status, method=method, methods=methods, filter_value=filter_value)
+        return render_template("orders.html", manual_count=app.db.orders.count_documents({"status": "manual_paid"}), orders=rows, page=page, total_pages=total_pages, total=total, q=q, status=status, method=method, methods=methods, filter_value=filter_value)
 
     @app.post("/orders/expire-stale")
     @login_required
@@ -5422,6 +5422,40 @@ def register_routes(app: Flask) -> None:
         if order.get("is_replacement"):
             return redirect(url_for("replacement_order_detail", order_id=order.get("order_id")))
         return render_template("order_detail.html", order=order)
+
+    @app.post("/orders/<order_id>/manual-delivery")
+    @login_required
+    @owner_required
+    @csrf_required
+    def manual_delivery(order_id: str):
+        ref = order_id.upper()
+        target = url_for("order_detail", order_id=ref)
+        eligible = {"order_id": ref, "status": "manual_paid", "manual_delivery": True,
+                    "delivery_revoked": {"$ne": True}, "payment_verified_at": {"$ne": None},
+                    "paid_at": {"$ne": None}, "amount_usdt": {"$gt": 0},
+                    "$or": [{"order_source": "storefront_guest", "guest_order": True},
+                            {"order_source": "storefront", "payment_method": "api_wallet_usdt"}]}
+        order = app.db.orders.find_one(eligible)
+        if not order:
+            flash("This order is no longer awaiting manual delivery.", "warning")
+            return redirect(target)
+        raw = request.form.get("items", "")
+        items = [line.strip() for line in raw.strip().splitlines()]
+        if (request.form.get("confirm") != ref or len(raw) > 100000 or not items
+                or len(items) != order["quantity"] or not all(items)):
+            flash("Enter one nonempty line per unit, then confirm the delivery.", "error")
+            return redirect(target)
+        fields = {"status": "delivered", "items": items, "delivered_at": utcnow(),
+                  "manual_delivered_by": current_admin_username()}
+        if order.get("api_purchase"):
+            fields["api_purchase_response.status"] = "delivered"
+        result = app.db.orders.update_one({**eligible, "_id": order["_id"], "quantity": len(items)}, {"$set": fields})
+        if result.modified_count:
+            log_admin_action(app.db, "manual_order_delivered", ref)
+            flash("Delivery is available on the customer's private order page.", "success")
+        else:
+            flash("Order changed. Check its current delivery status.", "warning")
+        return redirect(target)
 
     @app.post("/orders/<order_id>/retry-guest")
     @login_required
@@ -12207,6 +12241,7 @@ def order_amount_text(order: dict) -> str:
 def status_label(status: str | None) -> str:
     return {
         "pending_stock": "Paid — Waiting for Stock",
+        "manual_paid": "Paid — Manual delivery",
         "guest_paid": "Paid — Guest Delivery Pending",
         "guest_review": "Paid — Supplier Review",
         "pending": "Pending",
@@ -12229,7 +12264,7 @@ def status_badge_class(status: str | None) -> str:
     status_key = (status or "unknown").lower()
     if status_key in {"delivered", "confirmed", "completed", "approved", "wallet_credited", "refund_paid"}:
         return "status-badge status-green"
-    if status_key in {"pending", "pending_stock", "guest_paid", "guest_review", "needs_review", "waiting", "upi_submitted", "binance_submitted", "usdt_manual_submitted", "awaiting_refund_choice", "waiting_user_choice", "refund_requested"}:
+    if status_key in {"pending", "pending_stock", "manual_paid", "guest_paid", "guest_review", "needs_review", "waiting", "upi_submitted", "binance_submitted", "usdt_manual_submitted", "awaiting_refund_choice", "waiting_user_choice", "refund_requested"}:
         return "status-badge status-yellow"
     if status_key in {"failed", "expired", "rejected", "blocked", "revoked", "cancelled"}:
         return "status-badge status-red"

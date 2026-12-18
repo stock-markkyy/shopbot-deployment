@@ -12,6 +12,7 @@
   </div>
 </div>
 <section class="panel">
+  <p><a href="{{ url_for('orders', filter='status:manual_paid') }}">Manual delivery ({{ manual_count }})</a> · Paid orders waiting for the owner to deliver</p>
   {% if pending_refund_request_count and filter_value != 'status:refund_requested' %}
     <div class="inline-alert warning-alert">
       <strong>{{ pending_refund_request_count }} refund request{{ '' if pending_refund_request_count == 1 else 's' }} pending.</strong>
@@ -24,7 +25,7 @@
       <select name="filter">
         <option value="" {% if not filter_value %}selected{% endif %}>All orders</option>
         <optgroup label="By status">
-          {% for s in ['pending','delivered','pending_stock','guest_paid','guest_review','cancelled','refund_requested','awaiting_refund_choice','wallet_credited','refund_paid','expired','failed'] %}<option value="status:{{ s }}" {% if filter_value == 'status:' ~ s %}selected{% endif %}>{{ status_label(s) }}</option>{% endfor %}
+          {% for s in ['pending','delivered','pending_stock','manual_paid','guest_paid','guest_review','cancelled','refund_requested','awaiting_refund_choice','wallet_credited','refund_paid','expired','failed'] %}<option value="status:{{ s }}" {% if filter_value == 'status:' ~ s %}selected{% endif %}>{{ status_label(s) }}</option>{% endfor %}
         </optgroup>
         {% if methods %}
         <optgroup label="By payment method">

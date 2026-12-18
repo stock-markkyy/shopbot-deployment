@@ -161,6 +161,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 "id": shop.public_api_product_id(product),
                 "key": str(product["_id"]),
                 "group": " › ".join(filter(None, placement(product, listing))),
+                "manual_hours": listing.get("manual_hours", 0),
                 "reason": unpublished_reason(product, listing),
                 "image_version": listing.get("image_version", ""),
             })
@@ -254,6 +255,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 [request.form.get(f"q{i}", "").strip(), request.form.get(f"a{i}", "").strip()]
                 for i in range(6)]}
         try:
+            if "manual_hours" in request.form or "manual_enabled" in request.form:
+                hours = request.form.get("manual_hours", "") if request.form.get("manual_enabled") == "1" else "0"
+                if hours == "0" and request.form.get("manual_enabled") != "1":
+                    fields["manual_hours"] = 0
+                elif hours.isascii() and hours.isdigit() and len(hours) <= 3 and 1 <= int(hours) <= 720:
+                    fields["manual_hours"] = int(hours)
+                else:
+                    raise ListingError("Enter a manual delivery estimate from 1 to 720 hours.")
             for key,limit in (("website_name",100),("family",80),("variant",60),("warranty",500)):
                 if key in request.form:
                     fields[key] = " ".join(request.form[key].split())
@@ -326,6 +335,9 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 if "faq_locked" in request.form and not request.form.get("discard_faq"):
                     draft["faq"] = previous.get("faq", [])
             effective = public_text(source, fields, draft or previous)
+            if fields.get("manual_hours") and (effective.get("safety_notice") or session_risk(
+                    source.get("description"), source.get("description_en"), fields, draft or previous)):
+                raise ListingError("Review the safety warning before enabling manual delivery.")
             if effective.get("safety_notice") and draft is not None:
                 if draft.get("faq") != previous.get("faq", []) and draft.get("faq"):
                     raise ListingError("This listing has a protected safety FAQ. Custom questions cannot be published.")

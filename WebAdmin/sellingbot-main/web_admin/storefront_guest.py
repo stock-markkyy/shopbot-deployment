@@ -32,6 +32,9 @@ def settle_payment(db, row, now, *, shop):
         "payment_method": row["method"], "created_at": now, "paid_at": now,
         "stock_reservation_enabled": True,
     }
+    if row.get("manual_hours"):
+        order.update(status="manual_paid", manual_delivery=True, manual_hours=row["manual_hours"],
+                     stock_reservation_enabled=False, payment_verified_at=now)
     try:
         db.orders.update_one({"_id": ref, "guest_order": True}, {"$setOnInsert": order}, upsert=True)
     except DuplicateKeyError:
@@ -41,7 +44,8 @@ def settle_payment(db, row, now, *, shop):
         {"_id": row["_id"], "status": "web_payment_verified"},
         {"$set": {"status": "completed", "guest_paid_at": now}},
     )
-    deliver_paid_order(db, shop, ref)
+    if not order.get("manual_delivery"):
+        deliver_paid_order(db, shop, ref)
     return True
 
 

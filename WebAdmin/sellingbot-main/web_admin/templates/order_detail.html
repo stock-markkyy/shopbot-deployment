@@ -23,11 +23,28 @@
   </div>
   {% endif %}
 </div>
+{% if order.status == 'manual_paid' and order.manual_delivery %}
+<section class="panel">
+  <h2>Manual delivery · {{ order.product_name }} × {{ order.quantity }}</h2>
+  <p>Payment confirmed {{ fmt_dt(order.paid_at) }}. The customer expects delivery within {{ order.manual_hours }} hours. Restocking will leave this order in your queue.</p>
+  {% if current_admin_role == 'owner' %}
+  <form method="post" action="{{ url_for('manual_delivery', order_id=order.order_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Private delivery details · one line per unit
+      <textarea name="items" rows="5" maxlength="100000" required autocomplete="off" spellcheck="false"></textarea>
+    </label>
+    <label><input type="checkbox" name="confirm" value="{{ order.order_id }}" required> I checked these details and want to publish them on this customer's order page.</label>
+    <button class="primary" type="submit">Deliver order</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 {% if order.guest_order %}
 <section class="panel">
   <h2>Website guest order</h2>
   {% if show_order_user_identity %}<p>Receipt email: {{ order.guest_email }}</p>{% endif %}
-  {% if order.status == 'guest_paid' %}
+  {% if order.status == 'manual_paid' %}<p>The customer can check progress using their private order link.</p>
+  {% elif order.status == 'guest_paid' %}
     <p>Payment is confirmed. Delivery will retry when stock is available.</p>
     {% if can_access('retry_guest_order') %}<form method="post" action="{{ url_for('retry_guest_order', order_id=order.order_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Check delivery now</button></form>{% endif %}
   {% elif order.status == 'guest_review' %}
