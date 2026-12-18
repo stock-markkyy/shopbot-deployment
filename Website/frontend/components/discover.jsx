@@ -66,8 +66,9 @@ export function About({ context }) {
       <p>We deliver online without physical shipping or postage fees. Once your order is fulfilled, sign in and open Orders to see your purchase. If you used guest checkout, follow the private receipt link sent to your email. Keep that link and any activation codes private.</p>
       <div className="button-row"><Action href="/blog/finding-a-digital-order">Find an order</Action><Action href="/help#support-contact">Contact support</Action></div>
     </section>
-    <section className="store-section card">
+    <section id="returns" className="store-section card" style={{ scrollMarginTop: "7rem" }}>
       <h2>Replacements and refunds</h2>
+      <p>In Nigeria, we don’t accept returns for a change of mind after digital delivery. We review faulty purchases separately. This policy does not affect your statutory rights.</p>
       <p>Each plan has its own terms. Check the listing for warranty coverage before you order. If something goes wrong, open your receipt and look for “Request a replacement”. For help with a refund, <a className="text-link" href="/help#support-contact">contact support</a> with the order reference and a description of the issue.</p>
     </section>
     <section className="store-section card">

@@ -8,6 +8,19 @@ const shorten = text => {
   return value.length <= 160 ? value : value.slice(0, 156).replace(/\s+\S*$/, '') + '…';
 };
 
+// Online fulfillment has no transit delay. Round the displayed estimate up
+// to whole days for Google and omit timing when there is no estimate.
+function nigeriaDelivery(minutes) {
+  const days = maxValue => ({ '@type': 'QuantitativeValue', minValue: 0, maxValue, unitCode: 'DAY' });
+  return {
+    '@type': 'OfferShippingDetails',
+    shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'NG' },
+    shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: 'USD' },
+    deliveryTime: { '@type': 'ShippingDeliveryTime',
+      handlingTime: days(Math.ceil(minutes / 1440)), transitTime: days(0) },
+  };
+}
+
 // The store fixes USD prices at one dollar per USDT of settlement.
 // Google needs the minimum purchasable total shown before quantity edits.
 function listingEntity(p, reviews, details, org, paused) {
@@ -15,14 +28,20 @@ function listingEntity(p, reviews, details, org, paused) {
   const ratings = reviews.map(r => Number(r.rating)).filter(n => Number.isInteger(n) && n >= 1 && n <= 5);
   const minimum = p.min || 1;
   const price = money(p.price * minimum);
-  const canQuote = Number(price) > 0 && /^\d+\.\d{2}$/.test(price);
+  const canQuote = Number(price) > 0 && /^\d+\.\d{2,6}$/.test(price);
   if (!canQuote && !ratings.length) return { '@type': 'ItemPage', ...details, publisher: org };
   const inStock = p.available && !paused;
   return { '@type': 'Product', ...details, sku: p.id, category: p.group,
     ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }),
     ...(canQuote && { offers: {
       '@type': 'Offer', url: details.url, price, priceCurrency: 'USD', seller: org,
+      hasMerchantReturnPolicy: {
+        '@type': 'MerchantReturnPolicy', applicableCountry: 'NG',
+        returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+      },
       availability: 'https://schema.org/' + (inStock ? 'InStock' : 'OutOfStock'),
+      ...(inStock && Number.isInteger(p.delivery_minutes) && p.delivery_minutes > 0 &&
+        { shippingDetails: nigeriaDelivery(p.delivery_minutes) }),
       ...(minimum > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: minimum } }),
     } }),
     ...(ratings.length && { aggregateRating: { '@type': 'AggregateRating', ratingCount: ratings.length,
@@ -34,6 +53,9 @@ export function metadata(view, data, name, fallback, filtered) {
   const org = { '@id': site + '/#organization' };
   const website = { '@id': site + '/#website' };
   const identity = { name, url: site + '/', ...(name === 'Stock Markky' && { alternateName: ['Stockmarkky', 'stockmarkky.com'] }) };
+  // Warranty coverage varies by plan. Link to the published process at store level.
+  const merchant = { '@type': 'OnlineStore', ...org, ...identity, mainEntityOfPage: site + '/about',
+    hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: site + '/about#returns' } };
   const home = [name, '/'];
   const shop = ['Shop', '/catalogue'];
   let title = fallback, path, description, image, entity, crumbs = [home];
@@ -43,7 +65,7 @@ export function metadata(view, data, name, fallback, filtered) {
       path = '/';
       title = name + ' | AI tools, streaming & software subscriptions';
       description = 'Shop AI tools, streaming plans, design software and VPN subscriptions at ' + name + '. Compare prices in USD and receive your purchase online.';
-      entity = { '@type': 'Organization', ...org, ...identity, description: shorten(description), mainEntityOfPage: site + '/about',
+      entity = { ...merchant, description: shorten(description),
         logo: site + '/assets/cart-motion.svg', contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact' } };
       break;
     case 'about':
@@ -109,7 +131,7 @@ export function metadata(view, data, name, fallback, filtered) {
       return { title: fallback + ' · ' + name, hidden: true };
   }
   const graph = entity ? [entity] : [];
-  if (path !== '/') graph.push({ '@type': 'Organization', ...org, ...identity, mainEntityOfPage: site + '/about' });
+  if (path !== '/') graph.push(merchant);
   if (['index', 'about', 'product'].includes(view)) graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
   if (view === 'index') graph.push({ '@type': 'WebPage', url: site + '/', name: title, about: org, isPartOf: website });
   if (!hidden && ['catalogue','collection'].includes(view)) {
