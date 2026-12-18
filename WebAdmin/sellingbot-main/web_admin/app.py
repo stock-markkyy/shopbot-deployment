@@ -170,9 +170,6 @@ READ_ONLY_ADMIN_PAGES = {
     "secret_settings_form", "supplier_apis", "users", "wallet_reconciliation",
     "website_settings", "website_product_form", "website_image_preview",
 }
-# Backwards-compatible default keeps existing Railway/Atlas deployments working.
-# Set MONGO_TLS_ALLOW_INVALID_CERTIFICATES=0 after your MongoDB TLS chain is valid.
-MONGO_TLS_ALLOW_INVALID_CERTIFICATES = _env_bool("MONGO_TLS_ALLOW_INVALID_CERTIFICATES", True)
 
 _TTL_CACHE: dict[str, tuple[float, Any]] = {}
 
@@ -840,6 +837,7 @@ def create_app() -> Flask:
         except Exception as exc:
             app.logger.warning("Could not save generated admin panel secret key; sessions may reset after restart: %s", exc)
     app.config["SECRET_KEY"] = secret_key
+    app.config["SESSION_COOKIE_SECURE"] = True
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
@@ -848,8 +846,6 @@ def create_app() -> Flask:
     # when templates use the filter form, e.g. {{ value|fmt_dt }}.
     app.jinja_env.filters["fmt_dt"] = fmt_dt
     app.jinja_env.filters["mask_bot_token"] = mask_bot_token
-    if os.getenv("ADMIN_PANEL_COOKIE_SECURE", "0").lower() in {"1", "true", "yes"}:
-        app.config["SESSION_COOKIE_SECURE"] = True
 
     install_admin_security(app, sys.modules[__name__])
 
@@ -1035,7 +1031,8 @@ def _connect_db():
     client = MongoClient(
         mongo_uri,
         tls=True,
-        tlsAllowInvalidCertificates=MONGO_TLS_ALLOW_INVALID_CERTIFICATES,
+        tlsAllowInvalidCertificates=False,
+        tlsAllowInvalidHostnames=False,
         serverSelectionTimeoutMS=_env_int("MONGO_SERVER_SELECTION_TIMEOUT_MS", 10000, minimum=3000, maximum=60000),
         connectTimeoutMS=_env_int("MONGO_CONNECT_TIMEOUT_MS", 10000, minimum=3000, maximum=60000),
         socketTimeoutMS=_env_int("MONGO_SOCKET_TIMEOUT_MS", 20000, minimum=5000, maximum=120000),
@@ -1190,10 +1187,15 @@ def _usdt_tx_hash_exact_query(txn_hash: Any) -> dict:
     return {
         "$or": [
             {"usdt_transaction_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
-            {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"},
-             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
-            {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"},
-             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
+            {
+                "usdt_transaction_hash": {"$in": [None, ""]},
+                "method": {"$in": ["usdt", "polygon"]},
+                "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]},
+                "$or": [
+                    {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
+                    {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"}},
+                ],
+            },
         ]
     }
 
@@ -10435,7 +10437,7 @@ def get_bot_stats(db) -> dict[str, Any]:
                 "status": {"$in": ["delivered", "pending_stock"]},
                 "is_replacement": {"$ne": True},
                 "payment_method": {"$nin": ["replacement"]},
-                "refund_status": {"$nin": ["wallet_credited", "refund_requested", "refund_paid"]},
+                "refund_status": {"$nin": ["wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"]},
             }},
             {"$group": {"_id": None, "inr": {"$sum": paid_inr_expr()}, "usdt": {"$sum": paid_usdt_expr()}}},
         ]))
@@ -10469,7 +10471,7 @@ def get_user_order_stats(db, user_id: int) -> dict[str, Any]:
         o for o in orders
         if o.get("status") in {"delivered", "pending_stock"}
         and o.get("payment_method") != "replacement"
-        and o.get("refund_status") not in {"wallet_credited", "refund_requested", "refund_paid"}
+        and o.get("refund_status") not in {"wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"}
     ]
     paid_amounts = [order_paid_amounts(o) for o in paid_orders]
     return {
@@ -10549,7 +10551,7 @@ def buyer_ranking_revenue_eligible_expr() -> dict:
         "$and": [
             {"$in": ["$status", ["delivered", "pending_stock"]]},
             {"$ne": ["$pending_stock_cancelled", True]},
-            {"$not": [{"$in": [{"$ifNull": ["$refund_status", ""]}, ["wallet_credited", "refund_requested", "refund_paid"]]}]},
+            {"$not": [{"$in": [{"$ifNull": ["$refund_status", ""]}, ["wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"]]}]},
             {"$not": [{"$in": [{"$ifNull": ["$status", ""]}, ["cancelled", "refunded", "failed", "expired"]]}]},
         ]
     }

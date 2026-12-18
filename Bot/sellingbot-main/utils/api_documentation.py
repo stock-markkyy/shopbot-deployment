@@ -26,7 +26,7 @@ def text(summary=None, lang="en"):
         sections.append(tr(lang, "api_docs_endpoint_placeholder"))
     sections.extend([
         separator, tr(lang, "api_docs_auth_title"), tr(lang, "api_docs_auth_help"),
-        code("Authorization: Bearer YOUR_API_KEY"),
+        code("Authorization: Bearer YOUR_API_KEY"), code("X-API-Key: YOUR_API_KEY"),
         separator, tr(lang, "api_docs_products_title"), route("GET", "products"),
         separator, tr(lang, "api_docs_balance_title"), route("GET", "balance"),
         separator, tr(lang, "api_docs_order_title"), route("POST", "purchase"),

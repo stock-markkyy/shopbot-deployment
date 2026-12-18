@@ -12,6 +12,7 @@ Collections:
 from __future__ import annotations
 
 import logging
+import math
 import re
 import hashlib
 import time
@@ -23,9 +24,10 @@ from urllib.parse import parse_qsl, urlsplit
 
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError, OperationFailure
+from pymongo.errors import DuplicateKeyError, OperationFailure, PyMongoError
 from bson import ObjectId
-from config import MONGO_URI, DB_NAME, MONGO_TLS_ALLOW_INVALID_CERTIFICATES
+from utils.wallet_audit import change_wallet_async, event_id
+from config import MONGO_URI, DB_NAME
 
 _client: Optional[AsyncIOMotorClient] = None
 _db = None
@@ -412,7 +414,8 @@ def get_db():
         _client = AsyncIOMotorClient(
             MONGO_URI,
             tls=True,
-            tlsAllowInvalidCertificates=MONGO_TLS_ALLOW_INVALID_CERTIFICATES,
+            tlsAllowInvalidCertificates=False,
+            tlsAllowInvalidHostnames=False,
             serverSelectionTimeoutMS=30000,
         )
         _db = _client[DB_NAME]
@@ -2101,58 +2104,68 @@ async def get_refund_waiting_order_for_user(order_id: str, user_id: int) -> Opti
     })
 
 
-async def credit_cancelled_order_refund_to_wallet(order_id: str, user_id: int) -> Optional[dict]:
-    """One-time credit of a cancelled paid order into the user's wallet.
+async def _apply_pending_wallet_refund(order: dict) -> Optional[dict]:
+    db = get_db()
+    pending = {"_id": order["_id"], "refund_status": "wallet_credit_pending"}
+    await db.orders.update_one(pending, {"$set": {"refund_wallet_last_attempt_at": datetime.now(timezone.utc)}})
+    try:
+        user = await change_wallet_async(
+            db, int(order["user_id"]), order["refund_currency"], order["refund_amount"],
+            reference="refund-" + order["order_id"], source="refund",
+        )
+    except (PyMongoError, RuntimeError, ValueError):
+        logger.exception("Wallet refund needs retry or reconciliation for order %s", order["order_id"])
+        return None
+    if user is None:
+        logger.warning("Wallet refund is waiting for the wallet for order %s", order["order_id"])
+        return None
 
-    The atomic order update is the idempotency lock; repeated button clicks do
-    not add money twice. Admin-created/manual orders never enter
-    refund_status='waiting_user_choice', so they cannot be credited here.
-    """
+    now = datetime.now(timezone.utc)
+    updated = await db.orders.find_one_and_update(pending, {"$set": {
+        "refund_status": "wallet_credited",
+        "refund_wallet_credited_at": now,
+        "refund_completed_at": now,
+    }}, return_document=ReturnDocument.AFTER)
+    return updated or await db.orders.find_one({"_id": order["_id"], "refund_status": "wallet_credited"})
+
+
+async def credit_cancelled_order_refund_to_wallet(order_id: str, user_id: int) -> Optional[dict]:
+    """Save the exact credit before touching the wallet, then apply it idempotently."""
     clean_order_id = str(order_id or "").strip().upper()
     if not clean_order_id:
         return None
-    now = datetime.now(timezone.utc)
-    order = await get_db().orders.find_one_and_update(
-        {
-            "order_id": clean_order_id,
-            "user_id": int(user_id),
-            "refund_status": "waiting_user_choice",
-            "refund_wallet_enabled": {"$ne": False},
-            "$or": [
-                {"refund_wallet_credited_at": {"$exists": False}},
-                {"refund_wallet_credited_at": None},
-            ],
-        },
-        {
-            "$set": {
-                "refund_status": "wallet_credited",
-                "refund_choice": "wallet",
-                "refund_wallet_credited_at": now,
-                "refund_completed_at": now,
-            }
-        },
-        return_document=ReturnDocument.AFTER,
-    )
-    if not order:
-        return None
+    rows = get_db().orders
+    owned = {"order_id": clean_order_id, "user_id": int(user_id)}
+    waiting = {**owned, "refund_status": "waiting_user_choice",
+               "refund_wallet_enabled": {"$ne": False}, "refund_wallet_credited_at": None}
+    order = await rows.find_one(waiting)
+    if order:
+        currency, amount = _refund_currency_amount_from_order(order)
+        if not math.isfinite(amount) or amount <= 0:
+            await rows.update_one({**waiting, "_id": order["_id"]}, {"$set": {
+                "refund_status": "not_eligible", "refund_error": "No refundable amount was found.",
+            }})
+            return None
+        await rows.update_one({**waiting, "_id": order["_id"]}, {"$set": {
+            "refund_status": "wallet_credit_pending", "refund_choice": "wallet",
+            "refund_currency": currency, "refund_amount": amount,
+            "refund_wallet_requested_at": datetime.now(timezone.utc),
+            "wallet_refund_event_id": event_id(int(user_id), currency, "refund-" + clean_order_id),
+            "wallet_refund_event_delta": amount,
+        }})
+    pending = await rows.find_one({**owned, "refund_status": "wallet_credit_pending"})
+    if pending:
+        return await _apply_pending_wallet_refund(pending) or pending
+    return await rows.find_one({**owned, "refund_status": "wallet_credited"})
 
-    currency, amount = _refund_currency_amount_from_order(order)
-    if amount <= 0:
-        await get_db().orders.update_one(
-            {"order_id": clean_order_id, "refund_status": "wallet_credited"},
-            {"$set": {"refund_status": "not_eligible", "refund_error": "No refundable amount was found."}},
-        )
-        return None
 
-    field = "wallet_inr" if currency == "inr" else "wallet_usdt"
-    await get_db().users.update_one({"user_id": int(user_id)}, {"$inc": {field: round(amount, 2)}}, upsert=True)
-    await get_db().orders.update_one(
-        {"order_id": clean_order_id},
-        {"$set": {"refund_currency": currency, "refund_amount": round(amount, 2)}},
-    )
-    order["refund_currency"] = currency
-    order["refund_amount"] = round(amount, 2)
-    return order
+async def recover_pending_wallet_refunds(limit: int = 25) -> None:
+    """Resume recorded refunds after a restart or temporary database failure."""
+    rows = get_db().orders.find({"refund_status": "wallet_credit_pending"}).sort([
+        ("refund_wallet_last_attempt_at", 1), ("refund_wallet_requested_at", 1), ("_id", 1),
+    ]).limit(limit)
+    async for order in rows:
+        await _apply_pending_wallet_refund(order)
 
 
 async def submit_cancelled_order_refund_request(order_id: str, user_id: int, refund_details: str) -> Optional[dict]:
@@ -2436,7 +2449,7 @@ async def get_user_order_stats(user_id: int) -> dict:
         o for o in orders
         if o.get("status") in {"delivered", "pending_stock"}
         and o.get("payment_method") != "replacement"
-        and o.get("refund_status") not in {"wallet_credited", "refund_requested", "refund_paid"}
+        and o.get("refund_status") not in {"wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"}
     ]
     paid_amounts = [_order_paid_amounts(o) for o in paid_orders]
     total_inr = sum(v[0] for v in paid_amounts)
@@ -2470,7 +2483,7 @@ async def get_bot_stats() -> dict:
             "status": {"$in": ["delivered", "pending_stock"]},
             "is_replacement": {"$ne": True},
             "payment_method": {"$nin": ["replacement"]},
-            "refund_status": {"$nin": ["wallet_credited", "refund_requested", "refund_paid"]},
+            "refund_status": {"$nin": ["wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"]},
         }},
         {"$group": {
             "_id": None,
@@ -2519,7 +2532,7 @@ def _buyer_ranking_revenue_eligible_expr() -> dict:
         "$and": [
             {"$in": ["$status", ["delivered", "pending_stock"]]},
             {"$ne": ["$pending_stock_cancelled", True]},
-            {"$not": [{"$in": [{"$ifNull": ["$refund_status", ""]}, ["wallet_credited", "refund_requested", "refund_paid"]]}]},
+            {"$not": [{"$in": [{"$ifNull": ["$refund_status", ""]}, ["wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"]]}]},
             {"$not": [{"$in": [{"$ifNull": ["$status", ""]}, ["cancelled", "refunded", "failed", "expired"]]}]},
         ]
     }
@@ -3076,10 +3089,15 @@ def _usdt_tx_hash_exact_query(txn_hash: str) -> dict:
     return {
         "$or": [
             {"usdt_transaction_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
-            {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"},
-             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
-            {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"},
-             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
+            {
+                "usdt_transaction_hash": {"$in": [None, ""]},
+                "method": {"$in": ["usdt", "polygon"]},
+                "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]},
+                "$or": [
+                    {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
+                    {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"}},
+                ],
+            },
         ]
     }
 
@@ -3178,23 +3196,18 @@ async def record_usdt_manual_auto_check_result(
         "usdt_manual_auto_checked_at": datetime.now(timezone.utc),
     }
     if normalized_hash:
-        update["usdt_txn_hash"] = normalized_hash
-        update["usdt_txn_hash_key"] = make_usdt_tx_hash_key(network, normalized_hash)
+        update["usdt_submitted_hash"] = normalized_hash
     if network:
-        update["usdt_network"] = normalize_usdt_network_key(network)
+        update["usdt_manual_auto_check_network"] = normalize_usdt_network_key(network)
     if isinstance(extra, dict):
         for key, value in extra.items():
             if not key:
                 continue
             clean_key = str(key)[:80]
             clean_value = str(value or "")[:500]
-            if clean_key == "received_usdt" and clean_value:
-                update["usdt_transaction_amount"] = clean_value
-            elif clean_key == "expected_usdt" and clean_value:
-                update["usdt_expected_amount"] = clean_value
             update[f"usdt_manual_auto_check_{clean_key}"] = clean_value
     result_obj = await get_db().pending_payments.update_one(
-        {"ref_id": ref_id},
+        {"ref_id": ref_id, "status": {"$in": ["waiting", "usdt_manual_submitted"]}},
         {"$set": update},
     )
     return bool(result_obj.matched_count)

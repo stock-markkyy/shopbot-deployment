@@ -7,21 +7,17 @@ from flask import request
 from pymongo import ReturnDocument
 
 
-def request_key(payload=None, allow_legacy=True):
+def request_key():
     header = request.headers.get("Authorization", "").strip()
     key = request.headers.get("X-API-Key", "").strip()
     if header:
         scheme, _, bearer = header.partition(" ")
-        if scheme.lower() != "bearer" or not bearer.strip(): return None
-        if key and key != bearer.strip(): return None
+        if scheme.lower() != "bearer" or not bearer.strip():
+            return None
+        if key and key != bearer.strip():
+            return None
         key = bearer.strip()
-    body = payload.get("key", "") if isinstance(payload, dict) else ""
-    query = request.args.get("key", "")
-    if body and not isinstance(body, str): return None
-    if key:
-        if any(value and value != key for value in (body, query)): return None
-        return key
-    return body or (query if allow_legacy else "")
+    return key or None
 
 
 def rate_limit(db, identity, limit, window=60):

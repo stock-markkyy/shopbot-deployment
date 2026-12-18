@@ -210,6 +210,8 @@
       </label>
       <button type="submit" class="primary">Mark refund paid</button>
     </form>
+  {% elif order.refund_status == 'wallet_credit_pending' %}
+    <p class="muted">Wallet credit is pending. The bot will retry it automatically.</p>
   {% elif order.refund_status == 'wallet_credited' %}
     <p class="success-text">This amount was automatically credited to the user's wallet at {{ fmt_dt(order.refund_wallet_credited_at) }}.</p>
   {% elif order.refund_status == 'waiting_user_choice' %}
