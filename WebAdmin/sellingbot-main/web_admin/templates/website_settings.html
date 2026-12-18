@@ -8,6 +8,7 @@
 </header>
 <nav class="panel-jumps" aria-label="Storefront sections">
   <a href="#homepage">Homepage</a><a href="#website-support">Support email</a>
+  <a href="#email-alerts">Email alerts</a>
   <a href="#website-products">Product listings</a>
   <a href="{{ url_for('website_settings', view='seo') }}">SEO centre</a>
   <a href="{{ url_for('website_settings', view='content') }}">Blog &amp; reviews</a>
@@ -37,6 +38,26 @@
         <small class="muted">Leave the address blank to hide the Email button. Set the Telegram contact in <a href="{{ url_for('secret_settings_form') }}">Secret Settings</a>.</small>
         <div><button class="primary" type="submit">Save support options</button></div>
       </form>
+    </section>
+    <section class="panel" id="email-alerts">
+      <h2>Private email alerts</h2>
+      <p class="panel-hint">Only the owner can change this inbox. Your public support address and customer receipts are separate.</p>
+      <form class="stacked-form" method="post" action="{{ url_for('website_notifications') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Owner inbox<input name="email" type="email" maxlength="254" value="{{ alerts.email }}" required></label>
+        <label class="website-check"><input name="enabled" type="checkbox" value="1" {% if alerts.enabled %}checked{% endif %}> Email me when action is needed</label>
+        {% for key, title in alert_types.items() %}
+        <label class="website-check"><input type="checkbox" name="topic" value="{{ key }}" {% if key in alerts.topics %}checked{% endif %}> {{ title }}</label>
+        {% endfor %}
+        <small>We check about once a minute and group new requests together. Unpaid checkouts are excluded. Each open request is reported once per category.</small>
+        <div class="toolbar-actions">
+          <button class="primary" type="submit">Save alerts</button>
+          <button type="submit" name="action" value="test">Save and send test</button>
+        </div>
+      </form>
+      {% if alerts.test_status %}<p>Last test · {{ alerts.test_status }}</p>{% endif %}
+      {% if mail_health.checked %}<small>Last check · {{ fmt_dt(mail_health.checked) }} · {{ mail_health.health }}</small>{% endif %}
+      {% if mail_health.last_owner %}<p>Last owner alert accepted by email provider · {{ fmt_dt(mail_health.last_owner) }}</p>{% endif %}
     </section>
     <aside class="panel website-quick-links">
       <h2>Website payments</h2>

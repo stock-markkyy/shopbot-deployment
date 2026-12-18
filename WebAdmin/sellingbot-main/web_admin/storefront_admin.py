@@ -136,6 +136,40 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                                counts=counts, page=min(page, pages), pages=pages, total=len(matches),
                                public_url=public_storefront_url().rstrip("/"))
 
+    alert_types = {
+        "replacement": "Replacement requests and website support cases",
+        "manual": "Paid orders waiting for manual delivery",
+        "stock": "Paid orders waiting for stock or delivery review",
+        "payment": "Payment proofs awaiting review",
+        "refund": "Refund requests",
+        "payout": "Stock manager payout requests",
+    }
+
+    def mail_preferences():
+        return db.website_mail.find_one({"_id": "owner"}) or {
+            "email": "support@stockmarkky.com", "topics": list(alert_types), "enabled": True}
+
+    @app.post("/website/notifications")
+    @login_required
+    @owner_required
+    @csrf_required
+    def website_notifications():
+        email = normalize_email(request.form.get("email", ""))
+        topics = [key for key in alert_types if key in request.form.getlist("topic")]
+        enabled = request.form.get("enabled") == "1"
+        target = url_for("website_settings", _anchor="email-alerts")
+        if not email or any(ch in email for ch in ",;:") or (enabled and not topics):
+            flash("Enter a valid inbox and select at least one category when alerts are on.", "error")
+            return redirect(target)
+        settings = {"email": email, "topics": topics, "enabled": enabled,
+                    "updated": shop.utcnow(), "test_requested": request.form.get("action") == "test"}
+        settings["test_status"] = "Queued" if settings["test_requested"] else ""
+        db.website_mail.update_one({"_id": "owner"}, {"$set": settings}, upsert=True)
+        log_admin_action(db, "website_notifications", "Updated private email preferences")
+        flash("Saved. A test email is queued for the saved inbox." if settings["test_requested"]
+              else "Private email preferences saved.", "success")
+        return redirect(target)
+
     @app.get("/website")
     @login_required
     @owner_required
@@ -172,6 +206,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         if not isinstance(configuration, dict):
             configuration = {}
         return render_template("website_settings.html", configuration=configuration,
+                               alerts=mail_preferences(), alert_types=alert_types,
+                               mail_health=db.website_mail.find_one({"_id": "service"}) or {},
                                support_email=get_support_email(db, shop),
                                choices=[row for row in rows if not row["reason"]],
                                products=page_rows, page=page, total_pages=pages, q=q, total=len(matching),
