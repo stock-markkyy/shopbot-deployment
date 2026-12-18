@@ -35,9 +35,9 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
       <canvas className="hero-waves" data-hero-canvas aria-hidden="true" />
       <div className="wrap home-grid hero-grid">
         <div className="home-copy">
-          <div className="kicker">{context.shop_name} · Digital store</div>
+          <div className="kicker">{context.shop_name} · stockmarkky.com</div>
           <h1>{homepage.headline || <>Digital subscriptions<br className="desktop-break" /> and <span className="hero-accent">products.</span></>}</h1>
-          <p>{homepage.intro || 'Find a product, see the price upfront, and get your delivery in Orders.'}</p>
+          <p>{homepage.intro || 'Compare AI tools, streaming plans, design software and VPNs. Get your purchase online.'}</p>
           <div className="hero-actions">
             <a className="button primary hero-cta" href="#catalogue">Explore products ↓</a>
             <a className="text-link" href={allProducts}>Browse all products <Arrow /></a>
@@ -70,7 +70,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
     </section>
     <section className="wrap store-section">
       <h2>What does {context.shop_name} sell?</h2>
-      <p>{context.shop_name} is an online store for digital subscriptions. Compare AI tools, streaming plans, VPNs and design software by price and duration. Each listing shows whether you can order today.</p>
+      <p>Stockmarkky.com is the online store for {context.shop_name}. Compare AI tools, streaming plans, VPNs and design software by price and duration. Each listing shows whether you can order today.</p>
       {brands.length > 0 && <nav className="shop-pills" aria-label="Browse plans by brand">
         {brands.map(brand => <a href={brand.path} key={brand.path}>{brand.name}</a>)}
       </nav>}
@@ -269,6 +269,7 @@ export function Cart({ cart_items, maintenance, context }) {
 }
 
 const topics = [
+  ['store', 'What is Stockmarkky.com?', 'Stock Markky sells digital subscriptions. Your store wallet holds credit for purchases. If someone promises profits for sending money, contact the store before you pay.', '/about', 'Check store details'],
   ['profile', 'How do I change my profile photo or username?', 'Go to Account → Profile. Choose a JPG, PNG or WebP up to 5 MB, enter a unique username and select Save profile. You can also remove your photo here. Your sign-in email stays the same.', '/profile', 'Edit profile'],
   ['restock', 'Where is my restock email?', 'Check the inbox of the account you used when you requested the alert, including Spam and Promotions. Alerts apply to the exact plan you selected and do not reserve stock.', '/blog/where-restock-emails-go', 'Check your alert'],
   ['quantities', 'Why can’t I increase the quantity?', 'The + button stops at the current order limit for that plan. If you need more, contact support with the plan name and quantity before paying.', '/help#support-contact', 'Contact support'],
@@ -286,7 +287,7 @@ const topics = [
   ['password', 'How do I set or reset my password?', 'Enter your account email on the reset page. Verify the code from your inbox, then choose a new password.', '/password/reset', 'Reset password'],
 ];
 
-export function Help({ telegram_url, email_url }) {
+export function Help({ telegram_url, email_url, support_email }) {
   const hasSupport = Boolean(telegram_url || email_url);
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Home', '/' ]]} current="Help Centre" />
@@ -307,7 +308,7 @@ export function Help({ telegram_url, email_url }) {
         <p>Tell us what happened and include your order or deposit reference if you have one.</p>
         <p>Keep passwords, verification codes and private order links to yourself.</p>
         {telegram_url && <a className="button secondary" href={telegram_url} rel="noopener noreferrer">Telegram <Arrow direction="up" /></a>}
-        {email_url && <a className="button secondary" href={email_url}>Email <Arrow direction="up" /></a>}
+        {email_url && <a className="button secondary" href={email_url} style={{ overflowWrap: "anywhere" }}>{support_email} <Arrow direction="up" /></a>}
       </aside>}
     </div>
   </div>;

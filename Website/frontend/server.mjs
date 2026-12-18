@@ -66,8 +66,9 @@ const server = createServer(async (req, res) => {
       res.end('User-agent: *\nAllow: /\nSitemap: https://stockmarkky.com/sitemap.xml\n');
       return;
     }
-    if (pathname === '/sitemap.xml') delete req.headers.cookie;
-    if (pathname === '/browse-data' || pathname === '/sitemap.xml' || flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
+    const directory = pathname === '/sitemap.xml' || pathname === '/llms.txt';
+    if (directory) delete req.headers.cookie;
+    if (pathname === '/browse-data' || directory || flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
       proxy(req, res);
       return;
     }

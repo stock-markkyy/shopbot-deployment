@@ -48,11 +48,11 @@ export function Guides({ article, guides, brands = [] }) {
   </div>;
 }
 
-export function About({ context }) {
+export function About({ context, telegram_url, email_url, support_email }) {
   const name = context.shop_name;
   return <div className="wrap page compact-page">
     <Breadcrumbs links={[[ 'Home', '/' ]]} current={'About ' + name} />
-    <Heading title={'About ' + name}>{name} (Stockmarkky) is an online store for digital subscriptions at stockmarkky.com. We sell access to software and online services. We do not sell shares or offer investment services.</Heading>
+    <Heading title={'About ' + name}>Stockmarkky.com is the online store for {name}. We sell digital subscriptions for AI tools, streaming services, design software and VPNs.</Heading>
     <section className="store-section card">
       <h2>Who sells the plans?</h2>
       <p>When you order on stockmarkky.com, {name} handles checkout, digital delivery and order support. The brand on a listing identifies the service you’re buying. Check whether a plan uses your existing account or includes a separate account.</p>
@@ -62,6 +62,8 @@ export function About({ context }) {
       <Action href="/catalogue">Explore products</Action>
     </section>
     <section className="store-section card">
+      <h2>What is the store wallet for?</h2>
+      <p>Use your wallet balance to pay for products at {name}. Where direct payment is available, you can pay for a single order without adding funds to your wallet. We do not offer investments, sell shares or pay returns on wallet balances.</p>
       <h2>How digital delivery works</h2>
       <p>We deliver online without physical shipping or postage fees. Once your order is fulfilled, sign in and open Orders to see your purchase. If you used guest checkout, follow the private receipt link sent to your email. Keep that link and any activation codes private.</p>
       <div className="button-row"><Action href="/blog/finding-a-digital-order">Find an order</Action><Action href="/help#support-contact">Contact support</Action></div>
@@ -70,6 +72,13 @@ export function About({ context }) {
       <h2>Replacements and refunds</h2>
       <p>In Nigeria, we don’t accept returns for a change of mind after digital delivery. We review faulty purchases separately. This policy does not affect your statutory rights.</p>
       <p>Each plan has its own terms. Check the listing for warranty coverage before you order. If something goes wrong, open your receipt and look for “Request a replacement”. For help with a refund, <a className="text-link" href="/help#support-contact">contact support</a> with the order reference and a description of the issue.</p>
+    </section>
+    <section className="store-section card">
+      <h2>How can I check a message from {name}?</h2>
+      <p>Open <a className="text-link" href="/">stockmarkky.com</a> directly and check your order in Orders or your guest receipt. If a message promises profits or asks for another payment, check with <a href="/help#support-contact" className="text-link">store support</a> before you act.</p>
+      {email_url && <p>Email <a className="text-link" href={email_url}>{support_email}</a></p>}
+      {telegram_url && <p><a className="text-link" href={telegram_url} rel="noopener noreferrer">Contact the store on Telegram</a></p>}
+      <p>Share your order reference only. Keep your password, sign-in code, browser session data and private receipt link to yourself.</p>
     </section>
     <section className="store-section card">
       <h2>Customer experiences</h2>
