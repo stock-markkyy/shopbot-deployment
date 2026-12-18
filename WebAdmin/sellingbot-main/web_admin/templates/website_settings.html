@@ -63,7 +63,7 @@
           {% else %}
             <span class="website-list-image website-no-image" aria-hidden="true">—</span>
           {% endif %}
-          <div class="website-product-name"><strong>{{ product.name }}</strong><small>{{ product.group or 'Products' }} · {{ 'Image uploaded' if product.image_version else 'No image' }}</small>{% if product.manual_hours %}<small>At zero stock · Manual delivery within {{ product.manual_hours }}h</small>{% endif %}</div>
+          <div class="website-product-name"><strong>{{ product.name }}</strong><small>{{ product.group or 'Products' }} · {{ 'Image uploaded' if product.image_version else 'No image' }}</small>{% if product.manual_minutes %}<small>At zero stock · Manual delivery within {{ product.manual_minutes }} min</small>{% endif %}</div>
           <span class="badge {{ 'success-badge' if not product.reason else '' }}">{{ product.reason or 'Visible online' }}</span>
           <a class="website-action" href="{{ url_for('website_product_form', product_id=product.id) }}">Edit listing</a>
         </li>

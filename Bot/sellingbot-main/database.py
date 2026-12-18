@@ -2014,6 +2014,7 @@ async def get_active_preorder_backorder_quantity(product_name: str) -> int:
             "$match": {
                 "product_name": _name_regex(product_name),
                 "status": {"$in": ["pending", "pending_stock"]},
+                "manual_delivery": {"$ne": True},
                 "is_replacement": {"$ne": True},
             }
         },
@@ -2029,6 +2030,7 @@ async def get_active_preorder_backorder_quantity_map() -> dict[str, int]:
         {
             "$match": {
                 "status": {"$in": ["pending", "pending_stock"]},
+                "manual_delivery": {"$ne": True},
                 "is_replacement": {"$ne": True},
             }
         },
@@ -2203,6 +2205,26 @@ async def claim_restock_notification_slot(
     return bool(result.modified_count)
 
 
+def manual_estimate(product, listing, custom=None):
+    if not listing or listing.get("hidden") or not product.get("enabled", True):
+        return 0
+    minutes = listing.get("manual_minutes", (listing.get("manual_hours") or 0) * 60)
+    if type(minutes) is not int or not 1 <= minutes <= 43200:
+        return 0
+    texts = (product.get("description"), product.get("description_en"), product.get("description_es"), listing, custom)
+    return 0 if any("/api/auth/session" in str(v).casefold() for v in texts) else minutes
+
+
+async def manual_delivery_minutes(product, stock):
+    if stock != 0 or not product.get("_id"):
+        return 0
+    key = {"_id": product["_id"]}
+    listing = await get_db().storefront_listings.find_one(key, {"image_data": 0, "logo_data": 0})
+    if not manual_estimate(product, listing):
+        return 0
+    return manual_estimate(product, listing, await get_db().website_copy.find_one(key))
+
+
 @timed('catalogue')
 async def get_all_products_with_availability(include_disabled: bool = False, *, shop_group_key: str | None = None) -> list[dict]:
     """Return products with stock/preorder availability using bulk queries.
@@ -2285,6 +2307,17 @@ async def get_all_products_with_availability(include_disabled: bool = False, *, 
             product["external_supplier_stock"] = available
             product["available_stock"] = max(0, product["actual_stock"] + available - product["pending_stock_quantity"])
     await asyncio.gather(*(load_external(product) for product in products))
+    empty = {row["_id"]: row for row in products if not row["available_stock"]}
+    if empty:
+        active = {}
+        async for listing in get_db().storefront_listings.find(
+                {"_id": {"$in": list(empty)}, "$or": [{"manual_minutes": {"$gt": 0}}, {"manual_hours": {"$gt": 0}}]},
+                {"image_data": 0, "logo_data": 0}):
+            active[listing["_id"]] = listing
+        if active:
+            copies = {row["_id"]: row async for row in get_db().website_copy.find({"_id": {"$in": list(active)}})}
+            for key, listing in active.items():
+                empty[key]["manual_minutes"] = manual_estimate(empty[key], listing, copies.get(key))
     return products
 
 
@@ -2320,6 +2353,7 @@ async def create_order(
     amount_usdt: float,
     username: str = "",
     is_preorder: bool = False,
+    manual_minutes: int = 0,
 ) -> str:
     """Create an order with duplicate-safe order-id generation.
 
@@ -2353,6 +2387,12 @@ async def create_order(
         "delivered_at": None,
         **instruction_fields,
     }
+
+    if manual_minutes:
+        if is_preorder or not 1 <= manual_minutes <= 43200:
+            raise ValueError("Invalid manual delivery estimate")
+        order_doc_base.update(manual_delivery=True, manual_minutes=manual_minutes, order_source="telegram",
+                              stock_reservation_enabled=False)
 
     for attempt in range(25):
         # Keep the familiar 8-character IDs first; fall back to a longer ID only
@@ -2584,6 +2624,7 @@ async def update_order_status(
     if delivery_token:
         query["delivery_lock_token"] = delivery_token
     if status == "pending_stock":
+        query["manual_delivery"] = {"$ne": True}
         # Never let a late duplicate worker overwrite an already-delivered order
         # or an order that another worker is actively finalizing.
         query["status"] = {"$nin": ["delivered", "expired", "cancelled", "rejected"]}
@@ -4262,7 +4303,7 @@ async def expire_stale_unpaid_payments_and_orders(timeout_minutes: int = 30) -> 
         "approved", "confirmed", "completed",
     }
     pending_orders = await database.orders.find(
-        {"status": "pending", "stock_reservation_enabled": {"$ne": True}},
+        {"status": "pending", "stock_reservation_enabled": {"$ne": True}, "wallet_charge_applied_at": None},
         {"order_id": 1, "created_at": 1},
     ).to_list(length=None)
     for order in pending_orders:

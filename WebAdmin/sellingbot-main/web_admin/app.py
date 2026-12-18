@@ -5432,9 +5432,11 @@ def register_routes(app: Flask) -> None:
         target = url_for("order_detail", order_id=ref)
         eligible = {"order_id": ref, "status": "manual_paid", "manual_delivery": True,
                     "delivery_revoked": {"$ne": True}, "payment_verified_at": {"$ne": None},
-                    "paid_at": {"$ne": None}, "amount_usdt": {"$gt": 0},
-                    "$or": [{"order_source": "storefront_guest", "guest_order": True},
-                            {"order_source": "storefront", "payment_method": "api_wallet_usdt"}]}
+                    "paid_at": {"$ne": None},
+                    "$or": [{"order_source": "storefront_guest", "guest_order": True, "amount_usdt": {"$gt": 0}},
+                            {"order_source": "storefront", "payment_method": "api_wallet_usdt", "amount_usdt": {"$gt": 0}},
+                            {"order_source": "telegram", "user_id": {"$gt": 0},
+                             "$or": [{"amount_usdt": {"$gt": 0}}, {"amount_inr": {"$gt": 0}}]}]}
         order = app.db.orders.find_one(eligible)
         if not order:
             flash("This order is no longer awaiting manual delivery.", "warning")
@@ -5452,7 +5454,18 @@ def register_routes(app: Flask) -> None:
         result = app.db.orders.update_one({**eligible, "_id": order["_id"], "quantity": len(items)}, {"$set": fields})
         if result.modified_count:
             log_admin_action(app.db, "manual_order_delivered", ref)
-            flash("Delivery is available on the customer's private order page.", "success")
+            if order.get("order_source") == "telegram":
+                try:
+                    sent = send_order_items(order["user_id"], {**order, **fields}, items)
+                except Exception:
+                    app.logger.exception("Telegram delivery needs review for %s", ref)
+                    sent = False
+                if sent:
+                    flash("Delivery saved and submitted to Telegram.", "success")
+                else:
+                    flash("Delivery saved in /orders. Check Telegram delivery and use Resend if needed.", "warning")
+            else:
+                flash("Delivery is available on the customer's private order page.", "success")
         else:
             flash("Order changed. Check its current delivery status.", "warning")
         return redirect(target)
@@ -9757,6 +9770,7 @@ def get_active_preorder_backorder_quantity(db, product_name: str) -> int:
         {"$match": {
             "product_name": name_regex(product_name),
             "status": {"$in": ["pending", "pending_stock"]},
+            "manual_delivery": {"$ne": True},
             "is_replacement": {"$ne": True},
         }},
         {"$group": {"_id": None, "total": {"$sum": "$quantity"}}},
@@ -9932,6 +9946,7 @@ def _active_preorder_backorder_quantity_map(db) -> dict[str, int]:
     rows = db.orders.aggregate([
         {"$match": {
             "status": {"$in": ["pending", "pending_stock"]},
+            "manual_delivery": {"$ne": True},
             "is_replacement": {"$ne": True},
         }},
         {"$group": {"_id": "$product_name", "total": {"$sum": {"$ifNull": ["$quantity", 1]}}}},
@@ -10682,6 +10697,26 @@ def complete_order(db, user_id: int, ref_id: str) -> None:
         return
 
     delivery_token = order.get("delivery_lock_token")
+    if order.get("manual_delivery"):
+        verified = db.pending_payments.find_one({
+            "ref_id": ref_id, "user_id": user_id, "pay_type": "order", "method": order["payment_method"],
+            "status": {"$in": ["confirmed", "approved"]}}, {"_id": 1})
+        if not verified or order["user_id"] != user_id or order.get("order_source") != "telegram":
+            clear_order_delivery_lock(db, ref_id, delivery_token)
+            return
+        now = utcnow()
+        result = db.orders.update_one(
+            {"order_id": ref_id, "status": "pending", "delivery_lock_token": delivery_token},
+            {"$set": {"status": "manual_paid", "paid_at": now, "payment_verified_at": now},
+             "$unset": {"delivery_lock_token": "", "delivery_lock_at": ""}})
+        if result.modified_count:
+            minutes = order["manual_minutes"]
+            delete_payment_message(db, ref_id)
+            notice = (f"Pago confirmado · {ref_id}\nEntrega manual estimada en {minutes} min por Telegram."
+                      if get_user_language_sync(db, user_id) == "es"
+                      else f"Payment confirmed · {ref_id}\nEstimated manual delivery within {minutes} min via Telegram.")
+            send_telegram_message(user_id, notice + "\n/orders")
+        return
     product_name = order.get("product_name", "")
     quantity = int(order.get("quantity", 1) or 1)
     if order.get("status") != "pending_stock" and has_pending_stock_ahead(db, product_name, order.get("created_at"), order.get("order_id")):
@@ -10857,6 +10892,7 @@ def update_order_status(
     if delivery_token:
         query["delivery_lock_token"] = delivery_token
     if status == "pending_stock":
+        query["manual_delivery"] = {"$ne": True}
         query["status"] = {"$nin": ["delivered", "expired", "cancelled", "rejected"]}
         if not delivery_token:
             query["$or"] = [

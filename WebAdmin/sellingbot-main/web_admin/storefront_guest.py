@@ -32,8 +32,8 @@ def settle_payment(db, row, now, *, shop):
         "payment_method": row["method"], "created_at": now, "paid_at": now,
         "stock_reservation_enabled": True,
     }
-    if row.get("manual_hours"):
-        order.update(status="manual_paid", manual_delivery=True, manual_hours=row["manual_hours"],
+    if row.get("manual_minutes") or row.get("manual_hours"):
+        order.update(status="manual_paid", manual_delivery=True, manual_minutes=row.get("manual_minutes") or row["manual_hours"] * 60,
                      stock_reservation_enabled=False, payment_verified_at=now)
     try:
         db.orders.update_one({"_id": ref, "guest_order": True}, {"$setOnInsert": order}, upsert=True)

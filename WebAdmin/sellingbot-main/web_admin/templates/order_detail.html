@@ -26,14 +26,14 @@
 {% if order.status == 'manual_paid' and order.manual_delivery %}
 <section class="panel">
   <h2>Manual delivery · {{ order.product_name }} × {{ order.quantity }}</h2>
-  <p>Payment confirmed {{ fmt_dt(order.paid_at) }}. The customer expects delivery within {{ order.manual_hours }} hours. Restocking will leave this order in your queue.</p>
+  <p>Payment confirmed {{ fmt_dt(order.paid_at) }}. The customer expects delivery within {{ order.get("manual_minutes", (order.manual_hours or 0) * 60) }} min. Restocking will leave this order in your queue.</p>
   {% if current_admin_role == 'owner' %}
   <form method="post" action="{{ url_for('manual_delivery', order_id=order.order_id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Private delivery details · one line per unit
       <textarea name="items" rows="5" maxlength="100000" required autocomplete="off" spellcheck="false"></textarea>
     </label>
-    <label><input type="checkbox" name="confirm" value="{{ order.order_id }}" required> I checked these details and want to publish them on this customer's order page.</label>
+    <label><input type="checkbox" name="confirm" value="{{ order.order_id }}" required> I checked these details and want to {% if order.order_source == 'telegram' %}send them to the customer via Telegram as a TXT file{% else %}publish them on this customer's order page{% endif %}.</label>
     <button class="primary" type="submit">Deliver order</button>
   </form>
   {% endif %}

@@ -101,11 +101,11 @@
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       <fieldset>
         <legend>When stock reaches zero</legend>
-        <label class="website-check"><input type="checkbox" name="manual_enabled" value="1" {% if fields.manual_hours %}checked{% endif %}> Accept payment for manual delivery</label>
-        <label>Estimated delivery time in hours after payment confirmation
-          <input type="number" name="manual_hours" min="1" max="720" value="{{ fields.manual_hours or 24 }}">
+        <label class="website-check"><input type="checkbox" name="manual_enabled" value="1" {% if fields.manual_minutes %}checked{% endif %}> Accept payment for manual delivery</label>
+        <label>Estimated delivery time in minutes after payment confirmation
+          <input type="number" name="manual_minutes" min="1" max="43200" value="{{ fields.manual_minutes or 30 }}">
         </label>
-        <p>Shoppers confirm the wait and pay now. Deliver each paid order in <a href="{{ url_for('orders', filter='status:manual_paid') }}">Orders → Manual delivery</a>. Restocking resumes normal checkout for new buyers. Existing orders still need your attention.</p>
+        <p>Applies to the website and Telegram bot. At zero stock this takes priority over preorder. Shoppers confirm the wait and pay now. Deliver each paid order in <a href="{{ url_for('orders', filter='status:manual_paid') }}">Orders → Manual delivery</a>. Restocking resumes normal checkout for new buyers. Existing orders still need your attention.</p>
       </fieldset>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}
       <fieldset id="search-editor" class="stacked-form" data-search-editor data-suggestions='{{ suggestions|tojson }}' data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">

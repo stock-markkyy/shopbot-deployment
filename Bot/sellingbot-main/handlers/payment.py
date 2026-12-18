@@ -3,6 +3,7 @@ handlers/payment.py — Payment flows: USDT BEP20, UPI, Binance Pay.
 """
 
 import asyncio
+from datetime import datetime, timezone
 import logging
 import io
 from decimal import Decimal, InvalidOperation
@@ -562,6 +563,9 @@ async def handle_check_usdt(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     await _delete_payment_msg(context, ref_id)
                     await query.answer(tr(lang, "payment_already_processed_delivered"), show_alert=True)
                     return
+                if order_status == "manual_paid":
+                    await query.answer("Pago confirmado" if lang == "es" else "Payment confirmed")
+                    return
                 if order_status == "pending_stock":
                     await _delete_payment_msg(context, ref_id)
                     await query.answer(tr(lang, "payment_received_waiting_stock"), show_alert=True)
@@ -857,7 +861,7 @@ async def _on_usdt_confirmed(context, user_id: int, ref_id: str, transaction: di
         status = pending.get("status")
         if pending.get("pay_type") == "order" and status in {"confirmed", "approved"}:
             order = await db.get_order(ref_id)
-            if order and order.get("status") in {"delivered", "pending_stock", "expired", "cancelled", "rejected"}:
+            if order and order.get("status") in {"delivered", "manual_paid", "pending_stock", "expired", "cancelled", "rejected"}:
                 await _delete_payment_msg_by_bot(context.bot, ref_id)
                 logger.info("USDT payment already confirmed; order already terminal/queued ref=%s order_status=%s", ref_id, order.get("status"))
                 return
@@ -1116,6 +1120,9 @@ async def handle_check_binance(update: Update, context: ContextTypes.DEFAULT_TYP
                     await _delete_payment_msg(context, ref_id)
                     await query.answer(tr(lang, "payment_already_processed_delivered"), show_alert=True)
                     return
+                if order_status == "manual_paid":
+                    await query.answer("Pago confirmado" if lang == "es" else "Payment confirmed")
+                    return
                 if order_status == "pending_stock":
                     await _delete_payment_msg(context, ref_id)
                     await query.answer(tr(lang, "payment_received_waiting_stock"), show_alert=True)
@@ -1172,7 +1179,7 @@ async def _on_binance_confirmed(context, user_id: int, ref_id: str, transaction:
         status = pending.get("status")
         if pending.get("pay_type") == "order" and status in {"confirmed", "approved"}:
             order = await db.get_order(ref_id)
-            if order and order.get("status") in {"delivered", "pending_stock", "expired", "cancelled", "rejected"}:
+            if order and order.get("status") in {"delivered", "manual_paid", "pending_stock", "expired", "cancelled", "rejected"}:
                 await _delete_payment_msg_by_bot(context.bot, ref_id)
                 logger.info("Binance payment already confirmed; order already terminal/queued ref=%s order_status=%s", ref_id, order.get("status"))
                 return
@@ -1543,6 +1550,36 @@ async def complete_order(bot, user_id: int, ref_id: str):
         return
 
     delivery_token = order.get("delivery_lock_token")
+    if order.get("manual_delivery"):
+        # Recovery can see a wallet order before the debit has succeeded.
+        method = order["payment_method"]
+        verified = order.get("wallet_charge_applied_at") if method.startswith("wallet_") else (
+            await db.get_db().pending_payments.find_one({
+                "ref_id": ref_id, "user_id": user_id, "pay_type": "order", "method": method,
+                "status": {"$in": ["confirmed", "approved"]}}, {"_id": 1}))
+        if not verified or order["user_id"] != user_id or order.get("order_source") != "telegram":
+            await db.clear_order_delivery_lock(ref_id, delivery_token)
+            return
+        now = datetime.now(timezone.utc)
+        result = await db.get_db().orders.update_one(
+            {"order_id": ref_id, "status": "pending", "delivery_lock_token": delivery_token},
+            {"$set": {"status": "manual_paid", "paid_at": now, "payment_verified_at": now},
+             "$unset": {"delivery_lock_token": "", "delivery_lock_at": ""}})
+        if result.modified_count:
+            minutes = order["manual_minutes"]
+            lang = await _lang_for_user(user_id)
+            notice = (f"Pago confirmado · {ref_id}\nEntrega manual estimada en {minutes} min por Telegram."
+                      if lang == "es" else f"Payment confirmed · {ref_id}\nEstimated manual delivery within {minutes} min via Telegram.")
+            try:
+                await _delete_payment_msg_by_bot(bot, ref_id)
+                await bot.send_message(user_id, notice + "\n/orders")
+            except Exception:
+                logger.exception("Manual order receipt failed for %s", ref_id)
+            try:
+                await send_admin_message(bot, f"Manual delivery · {ref_id} · {minutes} min\nWebAdmin → Orders → Manual delivery")
+            except Exception:
+                logger.exception("Manual order alert failed for %s", ref_id)
+        return
     product_name = order["product_name"]
     quantity = int(order.get("quantity", 1) or 1)
 
@@ -2203,10 +2240,23 @@ async def start_pending_stock_recovery_watcher(application):
     logger.info("✅ Pending-stock recovery watcher started.")
 
 
+async def recover_manual_orders(bot):
+    # An interruption between payment and queueing must never trigger a stock delivery.
+    cursor = db.get_db().orders.find(
+        {"status": "pending", "order_source": "telegram", "manual_delivery": True},
+        {"order_id": 1, "user_id": 1, "wallet_charge_applied_at": 1})
+    async for order in cursor:
+        ref = order["order_id"]
+        if order.get("wallet_charge_applied_at") or await db.get_db().pending_payments.find_one(
+                {"ref_id": ref, "pay_type": "order", "status": {"$in": ["confirmed", "approved"]}}, {"_id": 1}):
+            await complete_order(bot, order["user_id"], ref)
+
+
 async def _pending_stock_recovery_watcher(application):
     while True:
         try:
             await recover_pending_stock_orders(application.bot)
+            await recover_manual_orders(application.bot)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -2329,7 +2379,7 @@ async def _recover_confirmed_usdt_payments(application):
                 continue
 
             order = await db.get_order(ref_id)
-            if order and order.get("status") not in {"delivered", "pending_stock", "expired"}:
+            if order and order.get("status") not in {"delivered", "manual_paid", "pending_stock", "expired"}:
                 await complete_order(application.bot, int(user_id), ref_id)
         except Exception as exc:
             logger.exception("Could not recover confirmed BEP20 payment ref=%s: %s", ref_id, exc)
@@ -2382,7 +2432,7 @@ async def resume_pending_usdt_payments(application):
             continue
 
         order = await db.get_order(ref_id)
-        if order and order.get("status") not in {"delivered", "pending_stock", "expired"}:
+        if order and order.get("status") not in {"delivered", "manual_paid", "pending_stock", "expired"}:
             _start_payment_worker(
                 application, complete_order(application.bot, int(user_id), ref_id), finish_on_shutdown=True
             )
@@ -2490,7 +2540,7 @@ async def _recover_confirmed_binance_payments(application):
                 continue
 
             order = await db.get_order(ref_id)
-            if order and order.get("status") not in {"delivered", "pending_stock", "expired"}:
+            if order and order.get("status") not in {"delivered", "manual_paid", "pending_stock", "expired"}:
                 await complete_order(application.bot, int(user_id), ref_id)
         except Exception as exc:
             logger.exception("Could not recover confirmed Binance Pay payment ref=%s: %s", ref_id, exc)

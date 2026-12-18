@@ -345,6 +345,12 @@ def _preorder_is_open(product: dict, stock_count: int | None = None) -> bool:
     return stock_count <= 0 and db.product_preorder_enabled(product) and capacity > 0
 
 
+def _manual_notice(minutes, lang):
+    if lang == "es":
+        return f"⏱ Sin existencias. Paga ahora y acepta la entrega manual por Telegram en un plazo estimado de {minutes} min tras confirmar el pago."
+    return f"⏱ Out of stock. Pay now and wait for manual delivery via Telegram. Estimated delivery within {minutes} min after payment confirmation."
+
+
 def _product_availability(product: dict, lang: str) -> tuple[str, str, str]:
     if not product.get("enabled", True):
         return "🚫", tr(lang, "stock_disabled"), "danger"
@@ -355,6 +361,8 @@ def _product_availability(product: dict, lang: str) -> tuple[str, str, str]:
         return "✅", tr(lang, "stock_count", count=stock_count), "success"
     if stock_count > 0:
         return "⛔", tr(lang, "stock_below_minimum"), "danger"
+    if product.get("manual_minutes"):
+        return "⏱", f"Manual · {product['manual_minutes']} min", "primary"
     if db.product_preorder_enabled(product):
         capacity = int(product.get("preorder_capacity_remaining", 0) or 0)
         maximum = _preorder_limit_for_product(product, capacity)
@@ -612,6 +620,7 @@ def _format_dt(value) -> str:
 def _status_emoji(status: str) -> str:
     return {
         "pending": "⏳",
+        "manual_paid": "⏱",
         "pending_stock": "⏳",
         "delivered": "✅",
         "failed": "❌",
@@ -627,6 +636,8 @@ def _status_emoji(status: str) -> str:
 
 
 def _status_label(status: str, lang: str = "en") -> str:
+    if status == "manual_paid":
+        return "Pagado · Entrega manual pendiente" if lang == "es" else "Paid · Awaiting manual delivery"
     if (status or "").lower() == "revoked":
         return tr(lang, "status_revoked")
     key = {
@@ -684,6 +695,7 @@ def _format_user_orders_text(orders: list[dict], page: int = 0, total_count: int
             f"{tr(lang, 'payment_method')}: `{str(order.get('payment_method', 'N/A')).upper()}`",
             f"{tr(lang, 'product')}: *{order.get('product_name', 'N/A')}* x{order.get('quantity', 0)}",
             f"{tr(lang, 'status')}: {_status_emoji(display_status)} {_status_label(display_status, lang)}",
+            *([f"⏱ {order['manual_minutes']} min"] if display_status == "manual_paid" and order.get("manual_minutes") else []),
             f"{tr(lang, 'fetch_again')}: {tr(lang, 'delivery_disabled_by_admin') if order.get('delivery_revoked') else _getorder_shortcut(order_id)}",
             "",
         ])
@@ -853,6 +865,8 @@ def _format_order_delivery_text(order: dict, *, is_refetch: bool = False, lang: 
             f"{tr(lang, 'payment_method')}: {str(order.get('payment_method', 'N/A')).upper()}\n"
             f"{tr(lang, 'status')}: {_status_emoji(status)} {_status_label(status, lang)}"
         )
+        if status == "manual_paid" and order.get("manual_minutes"):
+            details += f"\n⏱ {order['manual_minutes']} min"
         if order.get("api_error_code") == "insufficient_balance":
             details += "\n\n" + tr(lang, "api_failed_balance")
         if _is_cancelled_pending_stock_order(order):
@@ -1693,6 +1707,17 @@ async def _show_quantity_prompt(query, user_id: int, product_name: str, *, back_
     preorder_capacity = 0
     preorder_max_qty = 0
 
+    manual = await db.manual_delivery_minutes(product, stock_count)
+    if manual:
+        low, high = _get_order_quantity_limits(product)
+        prompt = "Introduce la cantidad" if lang == "es" else "Enter quantity"
+        _shop_flow[user_id] = {"step": "quantity", "product": product, "manual_minutes": manual}
+        await query.edit_message_text(compact_blank_lines(product_heading(
+            f"{html.escape(product_emoji_label(product))}\n{_product_details_block(product, lang)}\n"
+            f"{html.escape(_price_label(product, payment_settings, lang=lang))}\n\n"
+            f"{_manual_notice(manual, lang)}\n\n{prompt} ({low}–{high})")),
+            parse_mode="HTML", reply_markup=back_keyboard)
+        return
     if stock_count <= 0:
         back_keyboard = await _stock_watch_keyboard(product, user_id, lang, back_keyboard)
         status = await _preorder_status_for_user(product, user_id)
@@ -1813,7 +1838,18 @@ async def handle_quantity_input(update: Update, context: ContextTypes.DEFAULT_TY
     stock_count = (await db.get_combined_available_stock_count(product) if external_supplier_available
                    else await db.get_available_stock_count(product["name"]))
     is_preorder = bool(state.get("is_preorder"))
-    if is_preorder:
+    manual = state.get("manual_minutes", 0)
+    if manual:
+        if (await db.manual_delivery_minutes(product, stock_count) != manual
+                or product["_id"] != state["product"]["_id"]):
+            _shop_flow.pop(user_id, None)
+            await update.message.reply_text(tr(lang, "qty_or_stock_changed"))
+            return True
+        low, high = _get_order_quantity_limits(product)
+        if not low <= qty <= high:
+            await update.message.reply_text(tr(lang, "min_purchase" if qty < low else "max_purchase", min_qty=low, max_qty=high))
+            return True
+    elif is_preorder:
         min_qty, product_max_qty = _get_order_quantity_limits(product, None)
         status = await _preorder_status_for_user(product, user_id)
         preorder_capacity = int(status["total_remaining"] or 0)
@@ -1876,6 +1912,7 @@ async def handle_quantity_input(update: Update, context: ContextTypes.DEFAULT_TY
 
     _shop_flow[user_id] = {
         "step": "payment",
+        "manual_minutes": manual,
         "product": product,
         "quantity": qty,
         "total_inr": total_inr,
@@ -1911,9 +1948,15 @@ async def handle_quantity_input(update: Update, context: ContextTypes.DEFAULT_TY
 
     buttons.append([InlineKeyboardButton(tr(lang, "btn_cancel"), callback_data="pay:cancel")])
 
+    if manual:
+        # Bind every payment button to the summary containing the accepted estimate.
+        token = uuid.uuid4().hex[:12]
+        _shop_flow[user_id]["manual_token"] = token
+        buttons = [[InlineKeyboardButton(btn.text, callback_data=f"{btn.callback_data}:{token}") for btn in row] for row in buttons]
     summary_key = "preorder_order_summary" if is_preorder else "order_summary"
     await update.message.reply_text(
-        tr(lang, summary_key, product=product_emoji_label(product), quantity=qty, total=_price_label(product, payment_settings, quantity=qty, lang=lang)),
+        tr(lang, summary_key, product=product_emoji_label(product), quantity=qty, total=_price_label(product, payment_settings, quantity=qty, lang=lang))
+        + ("\n\n" + _manual_notice(manual, lang) if manual else ""),
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(buttons)
     )
@@ -1934,6 +1977,8 @@ async def _finalize_wallet_order_after_charge(context: ContextTypes.DEFAULT_TYPE
     except Exception as exc:
         import logging
         logging.getLogger(__name__).exception("Wallet order finalization failed for %s: %s", order_id, exc)
+        if (await db.get_order(order_id) or {}).get("manual_delivery"):
+            return  # The recovery watcher retries verified orders without using stock.
         try:
             await db.mark_order_pending_stock(order_id)
         except Exception:
@@ -1949,7 +1994,7 @@ async def _finalize_wallet_order_after_charge(context: ContextTypes.DEFAULT_TYPE
 
     # Final safety check: complete_order should have changed the status.
     order = await db.get_order(order_id)
-    if order and order.get("status") == "pending":
+    if order and order.get("status") == "pending" and not order.get("manual_delivery"):
         await db.mark_order_pending_stock(order_id)
         try:
             await context.bot.send_message(
@@ -1994,8 +2039,12 @@ async def _create_checkout_order(
     total_usdt: float,
     is_preorder: bool,
     lang: str,
+    *, manual_minutes: int = 0,
 ) -> str | None:
     product_name = str(product.get("name") or "")
+    if manual_minutes:
+        return await db.create_order(user_id, product_name, qty, method, total_inr, total_usdt, username,
+                                     manual_minutes=manual_minutes)
     if not is_preorder:
         from utils.stock_reservations import reserve_stock_async
         order_id = await db.create_order(user_id, product_name, qty, method, total_inr, total_usdt, username, is_preorder=False)
@@ -2049,6 +2098,10 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
         await query.edit_message_text(tr(lang, "session_expired_shop"))
         return
 
+    method, _, token = method.partition(":")
+    if token != state.get("manual_token", ""):
+        await query.edit_message_text(tr(lang, "session_expired_shop"))
+        return
     if method == "cancel":
         _shop_flow.pop(user_id, None)
         await query.edit_message_text(tr(lang, "order_cancelled"))
@@ -2066,7 +2119,18 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
     external_supplier_available = bool(product.get("external_supplier_available")) or await db.product_has_external_supplier_fallback(product)
     stock_count = (await db.get_combined_available_stock_count(product) if external_supplier_available
                    else await db.get_available_stock_count(product["name"]))
-    if is_preorder:
+    manual = state.get("manual_minutes", 0)
+    if manual:
+        low, high = _get_order_quantity_limits(product)
+        currency = "inr" if method in {"upi", "wallet_inr"} else "usdt"
+        total = round(float(product.get("price_" + currency) or 0) * qty, 2)
+        if (not low <= qty <= high or total <= 0 or total != state["total_" + currency]
+                or product["_id"] != state["product"]["_id"]
+                or manual != await db.manual_delivery_minutes(product, stock_count)):
+            _shop_flow.pop(user_id, None)
+            await query.edit_message_text(tr(lang, "qty_or_stock_changed"), reply_markup=InlineKeyboardMarkup([_back_button(lang)]))
+            return
+    elif is_preorder:
         min_qty, product_max_qty = _get_order_quantity_limits(product, None)
         status = await _preorder_status_for_user(product, user_id)
         preorder_capacity = int(status["total_remaining"] or 0)
@@ -2103,17 +2167,18 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
         _shop_flow.pop(user_id, None)
         return
 
+    if _shop_flow.get(user_id) is not state:
+        return
+    _shop_flow.pop(user_id, None)
     # Delete the order summary message
     try:
         await query.delete_message()
     except Exception:
         pass
 
-    _shop_flow.pop(user_id, None)
-
     # ── Wallet payment (instant, no verification) ──
     if method == "wallet_inr":
-        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, "wallet_inr", total_inr, 0, is_preorder, lang)
+        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, "wallet_inr", total_inr, 0, is_preorder, lang, manual_minutes=manual)
         if not order_id:
             return
         from utils.wallet_audit import event_id
@@ -2128,7 +2193,7 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
         return
 
     if method == "wallet_usdt":
-        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, "wallet_usdt", 0, total_usdt, is_preorder, lang)
+        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, "wallet_usdt", 0, total_usdt, is_preorder, lang, manual_minutes=manual)
         if not order_id:
             return
         from utils.wallet_audit import event_id
@@ -2152,7 +2217,7 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
                 "⚠️ Too many active USDT payments are using this exact amount right now. Please try again in a few minutes."
             )
             return
-        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, method, total_inr, total_usdt, is_preorder, lang)
+        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, method, total_inr, total_usdt, is_preorder, lang, manual_minutes=manual)
         if not order_id:
             return
         description = f"{tr(lang, 'order_id')} `{order_id}` | {product['name']} x{qty}"
@@ -2169,7 +2234,7 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
         )
 
     elif method == "upi":
-        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, method, total_inr, total_usdt, is_preorder, lang)
+        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, method, total_inr, total_usdt, is_preorder, lang, manual_minutes=manual)
         if not order_id:
             return
         description = f"{tr(lang, 'order_id')} `{order_id}` | {product['name']} x{qty}"
@@ -2193,7 +2258,7 @@ async def handle_payment_method_select(update: Update, context: ContextTypes.DEF
                 "⚠️ Too many active Binance Pay payments are using this exact amount right now. Please try again in a few minutes."
             )
             return
-        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, method, total_inr, total_usdt, is_preorder, lang)
+        order_id = await _create_checkout_order(context, user_id, query.from_user.username or "", product, qty, method, total_inr, total_usdt, is_preorder, lang, manual_minutes=manual)
         if not order_id:
             return
         description = f"{tr(lang, 'order_id')} `{order_id}` | {product['name']} x{qty}"

@@ -17,7 +17,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from web_admin.storefront_auth import normalize_email
 from web_admin.storefront_listings import (
-    BRANDS, listing_asset, LISTING_FIELDS, PRODUCT_FIELDS, SETTINGS_KEY, SUPPORT_SETTINGS_KEY, ListingError, get_support_email,
+    BRANDS, listing_asset, delivery_minutes, LISTING_FIELDS, PRODUCT_FIELDS, SETTINGS_KEY, SUPPORT_SETTINGS_KEY, ListingError, get_support_email,
     image_response, listings_by_product, lookup_product, prepare_image, unpublished_reason,
 )
 
@@ -55,7 +55,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         source = with_description(product)
         effective = public_text(source, saved, custom)
         display_group, display_child = placement(source, saved)
-        form_fields = dict(saved, website_subgroup=display_child)
+        form_fields = dict(saved, manual_minutes=delivery_minutes(saved), website_subgroup=display_child)
         if saved.get("website_category") or display_group != automatic_category(product):
             form_fields["website_category"] = display_group
         suggestions = {"seo_slug": default_slug}
@@ -161,7 +161,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 "id": shop.public_api_product_id(product),
                 "key": str(product["_id"]),
                 "group": " › ".join(filter(None, placement(product, listing))),
-                "manual_hours": listing.get("manual_hours", 0),
+                "manual_minutes": delivery_minutes(listing),
                 "reason": unpublished_reason(product, listing),
                 "image_version": listing.get("image_version", ""),
             })
@@ -255,14 +255,15 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 [request.form.get(f"q{i}", "").strip(), request.form.get(f"a{i}", "").strip()]
                 for i in range(6)]}
         try:
-            if "manual_hours" in request.form or "manual_enabled" in request.form:
-                hours = request.form.get("manual_hours", "") if request.form.get("manual_enabled") == "1" else "0"
-                if hours == "0" and request.form.get("manual_enabled") != "1":
-                    fields["manual_hours"] = 0
-                elif hours.isascii() and hours.isdigit() and len(hours) <= 3 and 1 <= int(hours) <= 720:
-                    fields["manual_hours"] = int(hours)
-                else:
-                    raise ListingError("Enter a manual delivery estimate from 1 to 720 hours.")
+            if "manual_hours" in request.form:
+                raise ListingError("Reload the listing and enter delivery time in minutes.")
+            if "manual_minutes" in request.form or "manual_enabled" in request.form:
+                fields["manual_minutes"] = 0
+                if request.form.get("manual_enabled") == "1":
+                    minutes = request.form.get("manual_minutes", "")
+                    if not (minutes.isascii() and minutes.isdigit() and len(minutes) <= 5 and 1 <= int(minutes) <= 43200):
+                        raise ListingError("Enter a delivery estimate from 1 to 43,200 minutes.")
+                    fields["manual_minutes"] = int(minutes)
             for key,limit in (("website_name",100),("family",80),("variant",60),("warranty",500)):
                 if key in request.form:
                     fields[key] = " ".join(request.form[key].split())
@@ -335,7 +336,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 if "faq_locked" in request.form and not request.form.get("discard_faq"):
                     draft["faq"] = previous.get("faq", [])
             effective = public_text(source, fields, draft or previous)
-            if fields.get("manual_hours") and (effective.get("safety_notice") or session_risk(
+            if fields.get("manual_minutes") and (effective.get("safety_notice") or session_risk(
                     source.get("description"), source.get("description_en"), fields, draft or previous)):
                 raise ListingError("Review the safety warning before enabling manual delivery.")
             if effective.get("safety_notice") and draft is not None:
@@ -358,6 +359,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         update = {"$set": {**fields, "updated_at": shop.utcnow()}}
         if remove:
             update["$unset"] = dict.fromkeys(("image_data", "image_version", "image_width", "image_height"), "")
+        if "manual_minutes" in fields:
+            update.setdefault("$unset", {})["manual_hours"] = ""
         if request.form.get("remove_logo") and "card_brand" in fields:
             update.setdefault("$unset", {}).update(logo_data="", logo_version="")
         if fields.get("website_category") == "":
