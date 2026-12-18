@@ -41,29 +41,6 @@ logger = logging.getLogger(__name__)
 
 USDT_PAYMENT_QUANT = Decimal("0.001")
 USDT_LEGACY_PAYMENT_QUANT = Decimal("0.000001")
-MANUAL_USDT_BEP20_HASH_TOLERANCE = Decimal("0.01")
-MANUAL_USDT_POLYGON_HASH_TOLERANCE = Decimal("0.07")
-
-
-def _decimal_setting(value, default: Decimal) -> Decimal:
-    try:
-        parsed = Decimal(str(value).strip())
-    except (InvalidOperation, TypeError, ValueError):
-        return default
-    return parsed if parsed >= 0 else default
-
-
-def _manual_usdt_hash_tolerance_for_network(network: str | None, payment_settings: dict | None = None) -> Decimal:
-    network_key = normalize_usdt_network(network)
-    default = MANUAL_USDT_POLYGON_HASH_TOLERANCE if network_key == "polygon" else MANUAL_USDT_BEP20_HASH_TOLERANCE
-    method_key = "usdt_polygon" if network_key == "polygon" else "usdt_bep20"
-    if isinstance(payment_settings, dict):
-        method_settings = payment_settings.get(method_key) or {}
-        if isinstance(method_settings, dict):
-            return _decimal_setting(method_settings.get("manual_verify_tolerance_usdt"), default)
-    return default
-
-
 def _decimal_usdt(value) -> Decimal | None:
     """Normalize expected USDT amounts while keeping old 6-decimal pending rows valid."""
     try:
@@ -131,8 +108,7 @@ async def _is_exact_usdt_match(ref_id: str, method: str, transaction: dict | Non
     """Return True only when the detected USDT amount exactly matches the unique amount.
 
     Tolerance-based auto-verification is disabled. If a buyer underpays,
-    rounds the amount, or forgets the unique decimals, the payment must go
-    through Manual Verify instead of being auto-delivered.
+    rounds the amount, or omits the unique decimals, leave the payment unconfirmed.
     """
     pending = await db.get_pending_by_ref(ref_id)
     if not pending:
@@ -330,6 +306,18 @@ def _render_payment_template(template: str, pending: dict | None = None) -> str:
             .replace("{TIME_LEFT}", _format_payment_time_left(remaining)))
 
 
+async def _check_usdt_invoice(pending, expected, wallet, network):
+    created_at = db.created_at_to_timestamp(pending.get("created_at"))
+    if created_at is None:
+        from utils.bscscan import UsdtCheckResult
+
+        return UsdtCheckResult(errors=["Payment request time could not be verified"])
+    return await check_usdt_received_detailed(
+        expected, wallet_address=wallet, network=network,
+        min_timestamp=created_at, max_timestamp=_payment_expire_at(pending),
+    )
+
+
 async def _try_auto_confirm_before_manual(update: Update, context: ContextTypes.DEFAULT_TYPE, pending: dict) -> bool:
     """Silently run one auto-check before opening manual verification.
 
@@ -347,7 +335,7 @@ async def _try_auto_confirm_before_manual(update: Update, context: ContextTypes.
         if method in {"usdt", "polygon"}:
             network = _usdt_network_for_pending(pending)
             wallet = await _get_usdt_wallet_for_pending(pending)
-            result = await check_usdt_received_detailed(pending.get("unique_usdt"), wallet_address=wallet, network=network)
+            result = await _check_usdt_invoice(pending, pending.get("unique_usdt"), wallet, network)
             if result.found:
                 if await _is_exact_usdt_match(ref_id, method, result.tx or {}):
                     try:
@@ -516,7 +504,7 @@ async def _poll_usdt(context, user_id: int, ref_id: str, unique_usdt: float, usd
         try:
             network_key = normalize_usdt_network(network or _usdt_network_for_pending(pending))
             wallet = usdt_wallet or await _get_usdt_wallet_for_pending(pending)
-            result = await check_usdt_received_detailed(unique_usdt, wallet_address=wallet, network=network_key)
+            result = await _check_usdt_invoice(pending, unique_usdt, wallet, network_key)
             found = result.found
             if not found:
                 logger.info(
@@ -582,7 +570,7 @@ async def handle_check_usdt(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 network = _usdt_network_for_pending(pending)
                 wallet = await _get_usdt_wallet_for_pending(pending)
-                result = await check_usdt_received_detailed(pending["unique_usdt"], wallet_address=wallet, network=network)
+                result = await _check_usdt_invoice(pending, pending["unique_usdt"], wallet, network)
                 found = result.found
                 if not found:
                     logger.info("Expired Check Payment did not find USDT ref=%s amount=%s reason=%s", ref_id, pending.get("unique_usdt"), result.short_error_text())
@@ -613,7 +601,7 @@ async def handle_check_usdt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         network = _usdt_network_for_pending(pending)
         wallet = await _get_usdt_wallet_for_pending(pending)
-        result = await check_usdt_received_detailed(pending["unique_usdt"], wallet_address=wallet, network=network)
+        result = await _check_usdt_invoice(pending, pending["unique_usdt"], wallet, network)
         found = result.found
         if not found:
             logger.info("Manual Check Payment did not find USDT ref=%s amount=%s reason=%s", ref_id, pending.get("unique_usdt"), result.short_error_text())
@@ -677,21 +665,18 @@ async def _try_auto_confirm_submitted_usdt_hash(
     user_id = int(pending.get("user_id") or update.effective_user.id)
     network = _usdt_network_for_pending(pending)
     try:
-        payment_settings = await _current_payment_settings()
-    except Exception as exc:
-        logger.warning("Could not load payment settings for manual TxHash tolerance; using defaults: %s", exc)
-        payment_settings = None
-    tolerance = _manual_usdt_hash_tolerance_for_network(network, payment_settings)
-    try:
         wallet = await _get_usdt_wallet_for_pending(pending)
         min_ts = db.created_at_to_timestamp(pending.get("created_at"))
+        if min_ts is None:
+            return "review"
         result = await verify_usdt_tx_hash_detailed(
             txn_hash,
             pending.get("unique_usdt") or pending.get("expected_usdt"),
             wallet_address=wallet,
             network=network,
             min_timestamp=min_ts,
-            amount_tolerance=tolerance,
+            max_timestamp=_payment_expire_at(pending),
+            amount_tolerance=0,
         )
     except Exception as exc:
         logger.exception("Manual USDT tx-hash auto-check crashed ref=%s hash=%s: %s", ref_id, txn_hash, exc)
@@ -706,7 +691,7 @@ async def _try_auto_confirm_submitted_usdt_hash(
 
     if not result.found:
         reason = public_usdt_error_text(result.errors)
-        extra = {"expected_usdt": pending.get("unique_usdt") or pending.get("expected_usdt"), "tolerance_usdt": tolerance}
+        extra = {"expected_usdt": pending.get("unique_usdt") or pending.get("expected_usdt"), "tolerance_usdt": 0}
         received_usdt = extract_usdt_received_amount_from_error(result.errors)
         if received_usdt:
             extra["received_usdt"] = received_usdt
@@ -844,10 +829,10 @@ async def _on_usdt_confirmed(context, user_id: int, ref_id: str, transaction: di
 
     # Claim the payment atomically. If another worker/button already claimed it,
     # use the latest row and only retry safe idempotent completion paths.
-    if transaction and not await _is_exact_usdt_match(ref_id, "usdt", transaction):
+    if not transaction or not await _is_exact_usdt_match(ref_id, "usdt", transaction):
         logger.info("USDT confirmation skipped because amount was not exact ref=%s", ref_id)
         return
-    pending = await db.confirm_pending_usdt_payment_if_waiting(ref_id, transaction) if transaction else await db.confirm_pending_payment_if_waiting(ref_id)
+    pending = await db.confirm_pending_usdt_payment_if_waiting(ref_id, transaction)
     if not pending:
         pending = await db.get_pending_by_ref(ref_id)
         if not pending:
@@ -1085,7 +1070,7 @@ async def _check_binance_pending_payment(pending: dict):
     return await check_binance_pay_received_detailed(
         pending.get("unique_usdt") or pending.get("expected_usdt"),
         pending.get("created_at"),
-        used_transaction_ids=used_ids,
+        used_transaction_ids=used_ids, expires_at=_payment_expire_at(pending),
     )
 
 
@@ -2271,7 +2256,7 @@ async def _scan_waiting_usdt_payments(application):
         try:
             network = _usdt_network_for_pending(pending)
             wallet = await _get_usdt_wallet_for_pending(pending)
-            result = await check_usdt_received_detailed(float(unique_usdt), wallet_address=wallet, network=network)
+            result = await _check_usdt_invoice(pending, float(unique_usdt), wallet, network)
         except Exception as exc:
             logger.exception("Global BEP20 check crashed ref=%s: %s", ref_id, exc)
             continue
@@ -2427,7 +2412,7 @@ async def _scan_waiting_binance_payments(application):
             history.transactions,
             unique_usdt,
             pending.get("created_at"),
-            used_transaction_ids=used_ids,
+            used_transaction_ids=used_ids, expires_at=_payment_expire_at(pending),
         )
         if not result.found:
             logger.info(

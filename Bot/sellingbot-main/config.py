@@ -181,7 +181,7 @@ ETHERSCAN_API_KEY: str = _secret_str("etherscan_api_key", BSCSCAN_API_KEY or POL
 BSC_RPC_URL: str = _secret_str("bsc_rpc_url", "https://bsc-rpc.publicnode.com") or "https://bsc-rpc.publicnode.com"
 BSC_RPC_URLS: str = _secret_str(
     "bsc_rpc_urls",
-    "https://bsc-rpc.publicnode.com,https://bsc.drpc.org,https://rpc.ankr.com/bsc",
+    "https://bsc-rpc.publicnode.com,https://bsc-dataseed.bnbchain.org,https://bsc.drpc.org,https://rpc.ankr.com/bsc",
 )
 POLYGON_RPC_URL: str = _secret_str("polygon_rpc_url", "https://polygon-rpc.com") or "https://polygon-rpc.com"
 POLYGON_RPC_URLS: str = _secret_str(

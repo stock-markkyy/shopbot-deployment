@@ -18,6 +18,7 @@ settings.shopbot.runtime_config.insert_one({"key": "telegram_bot_token", "value"
 with patch.dict(os.environ, MONGO_URI="mongodb://localhost", DB_NAME="shopbot"), \
         patch("pymongo.MongoClient", return_value=settings):
     from utils import bscscan as chain
+from utils import binance_pay
 from utils.data_guard import GuardedDatabase
 from utils.stock_reservations import sweep_reservations
 from web_admin import app as shop, buyer_api, storefront as sf, storefront_auth as auth
@@ -111,24 +112,37 @@ def transfer(url, case="ok", ref=TX, c=None):
     amount = Decimal(row["web_pay_amount"]) + Decimal({"less": "-0.000001", "more": "0.000001"}.get(case, "0"))
     ts = {"old": row["created_at"]-1, "late": row["web_pay_before"]}.get(case, row["created_at"]+1)
 
+    block_hash = "0x" + "b" * 64
+
     async def rpc(provider, method, params):
+        if method == "eth_chainId":
+            return hex(1 if case == "wrong_chain" else int(cfg.chainid))
         if method == "eth_blockNumber":
             return hex(100 if case == "pending" else 160)
         if method == "eth_getBlockByNumber":
-            return dict(timestamp=hex(ts))
+            if params[0] == "finalized":
+                return dict(number=hex(99 if case == "not_final" else 100), hash=block_hash)
+            return dict(number=hex(100), hash=("0x" + "c"*64 if case == "wrong_block" else block_hash),
+                        timestamp=hex(ts))
         assert method == "eth_getTransactionReceipt"
         if case == "unavailable":
             return None
         log = dict(topics=[chain.TRANSFER_TOPIC, "0x"+"0"*64, chain._address_to_topic(row["web_method"]["destination"])],
-                   address=cfg.contract, data=hex(int(amount*10**cfg.decimals)))
-        return dict(status="0x0" if case == "failed" else "0x1", transactionHash=ref, blockNumber=hex(100), logs=[log])
+                   address=("0x" + "3"*40 if case == "wrong_token" else cfg.contract),
+                   data=hex(int(amount*10**cfg.decimals)))
+        receipt = dict(transactionHash="0x" + "d"*64 if case == "wrong_hash" else ref,
+                       blockNumber=hex(100), blockHash=block_hash, logs=[log])
+        if case != "missing_status":
+            receipt["status"] = "0x0" if case == "failed" else "0x1"
+        return receipt
     with patch.object(chain, "_rpc_call", rpc):
         assert post(url, c, reference=ref) == url
     return payment(url)["status"]
 
 
 @pytest.mark.parametrize("method", ["bep20", "polygon"])
-@pytest.mark.parametrize("case", ["ok", "pending", "failed", "less", "more", "old", "late", "unavailable"])
+@pytest.mark.parametrize("case", ["ok", "pending", "failed", "less", "more", "old", "late", "unavailable",
+                                  "missing_status", "not_final", "wrong_chain", "wrong_block", "wrong_token", "wrong_hash"])
 def test_wallet_deposits(method, case):
     register()
     url = deposit(method)
@@ -137,6 +151,62 @@ def test_wallet_deposits(method, case):
         assert transfer(url, case) == "web_payment_open" and balance() == 0
     assert transfer(url) == transfer(url) == "completed"
     assert balance() == 10 and db.wallet_ledger.count_documents({}) == 1
+
+
+def review_bins(row, *, approve=True, provider_amount=None, provider_reference="Example0001"):
+    async def history(start, end, *, settings):
+        amount = row["web_pay_amount"] if provider_amount is None else provider_amount
+        return binance_pay.BinancePayHistoryResult([dict(
+            transactionId=provider_reference, currency="USDT", amount=amount, orderType="C2C",
+            transactionTime=row["created_at"] * 1000,
+        )])
+
+    with patch.object(binance_pay, "fetch_binance_pay_history", history):
+        return pay.review_deposit(
+            db, row, approve=approve, reviewer="qa", now=shop.utcnow(), verified_reference="Example0001",
+            binance_settings={}, settle=lambda db, row, now: guest.settle_payment(db, row, now, shop=shop),
+        )
+
+
+def test_binance_review_needs_verified_incoming_payment():
+    url = direct(method="binance")
+    post(url, reference="Example0001")
+    row = payment(url)
+    for amount, reference in (("-1.80", "Example0001"), ("1.79", "Example0001"), (row["web_pay_amount"], "Different01")):
+        with pytest.raises(pay.DepositError):
+            review_bins(row, provider_amount=amount, provider_reference=reference)
+        assert payment(url)["status"] == pay.REVIEW
+        assert not db.orders.find_one()
+    assert review_bins(row)
+    other = direct(method="binance")
+    assert payment(other)["web_pay_amount"] != row["web_pay_amount"]
+    # Legacy Binance invoices could share the same quoted amount.
+    db.pending_payments.update_one({"_id": payment(other)["_id"]}, {"$set": {"web_pay_amount": row["web_pay_amount"]}})
+    post(other, reference="Example0001")
+    with pytest.raises(pay.DepositError, match="already assigned"):
+        review_bins(payment(other))
+    assert db.orders.count_documents({}) == 1
+
+
+def test_manual_reference_requires_provider_confirmation_and_is_claimed_once():
+    register()
+    method = {"id": "custom", "kind": "manual", "rate": "1", "unit": "USDT"}
+    uid = db.users.find_one()["user_id"]
+    for index in range(2):
+        now = shop.utcnow()
+        row = pay.create_deposit(db, form_id=f"{index:032x}", user_id=uid, method=method,
+                                 amount_text="10", minimum=Decimal("1.00"), now=now, timeout_minutes=30)
+        pay.submit_manual(db, row, "Statement01", now)
+        row = db.pending_payments.find_one({"_id": row["_id"]})
+        with pytest.raises(pay.DepositError):
+            pay.review_deposit(db, row, approve=True, reviewer="qa", now=now, verified_reference="Statement01")
+        approval = dict(approve=True, reviewer="qa", now=now, verified_reference="statement01", provider_checked=True)
+        if index:
+            with pytest.raises(pay.DepositError):
+                pay.review_deposit(db, row, **approval)
+        else:
+            assert pay.review_deposit(db, row, **approval)
+    assert balance() == 10
 
 
 def test_quantity_and_funding():
@@ -168,8 +238,7 @@ def test_history_and_recovery(wallet, method):
         post(url, reference="Example0001")
         guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
         assert stock() == ["C"] and payment(url)["status"] == pay.REVIEW
-        assert pay.review_deposit(db, payment(url), approve=True, reviewer="qa", now=shop.utcnow(),
-                                  settle=lambda db, row, now: guest.settle_payment(db, row, now, shop=shop))
+        assert review_bins(payment(url))
     else:
         assert transfer(url) == "completed"
     assert get(url)["items"] == ["A", "B"] and stock() == ["C"]
@@ -696,8 +765,7 @@ def test_manual_payment_review(approve):
     get(url)
     post(url, reference="Example0001")
     assert payment(url)["status"] == pay.REVIEW and not db.orders.find_one()
-    assert pay.review_deposit(db, payment(url), approve=approve, reviewer="qa", now=shop.utcnow(),
-                              settle=lambda db, row, now: guest.settle_payment(db, row, now, shop=shop))
+    assert review_bins(payment(url), approve=approve)
     if approve:
         assert get("/orders")["orders"][0]["status"] == "paid"
     else:
