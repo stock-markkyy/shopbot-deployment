@@ -2,7 +2,7 @@
 {% block title %}Website Listing{% endblock %}
 {% block page_styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='website-admin.css') }}?v=7">
-<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=12"></script>
+<script defer src="{{ url_for('static', filename='website-admin.js') }}?v=13"></script>
 {% endblock %}
 {% block content %}
 <header class="page-header">
@@ -34,6 +34,8 @@
     <div class="website-card-preview" data-card-preview>
       <div class="art-preview" data-art>
         <div class="logo-box">
+          <span hidden data-icon="telegram"><svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#209ee5"/><path fill="white" d="M19 48 78 24Q83 22 82 28L72 76Q71 81 66 78L45 63Q42 61 46 57L68 36 37 56Q34 58 30 56L19 52Q14 50 19 48Z"/><path fill="#ffe690" d="M76 64 81 75 94 76 84 85 87 97 76 90 65 97 68 85 58 76 71 75Z"/></svg></span>
+          <span hidden data-icon="surfshark"><svg aria-hidden="true" viewBox="0 0 100 100"><path fill="#12b8b6" d="M50 2 91 17V46Q90 79 50 98 10 79 9 46V17Z"/><path fill="#fff" d="M69 25Q55 17 40 22C23 28 22 44 35 51L55 60Q62 66 50 69 38 70 29 61L24 73Q39 84 55 80C75 76 77 57 61 50L42 41Q34 35 46 33 57 31 66 38Z"/></svg></span>
           <span hidden data-icon="spotify"><svg aria-hidden="true" viewBox="0 0 100 100" class="brand-svg-spotify"><circle cx="50" cy="50" r="48" fill="#50ee95"></circle><path d="M20 36Q50 25 81 41M24 51Q50 42 76 56M29 65Q50 59 70 70" fill="none" stroke="#101312" stroke-width="7" stroke-linecap="round"></path></svg></span>
 <span hidden data-icon="youtube"><svg aria-hidden="true" viewBox="0 0 100 100"><rect x="2" y="16" width="96" height="68" rx="19" fill="#e00"></rect><path d="M41 34V66L68 50Z" fill="#fff"></path></svg></span>
 <span hidden data-icon="nordvpn"><svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#2653ee"></circle><path d="M9 70L34 33L42 44L54 23L91 70L63 46L68 63L53 49L41 63L39 50Z" fill="#fff"></path></svg></span>
@@ -48,7 +50,7 @@
       </div>
       <img data-preview-image alt="" {% if listing.image_version %}src="{{ url_for('website_image_preview', product_id=product_id, version=listing.image_version) }}"{% else %}hidden{% endif %}>
       <div class="website-card-preview-details">
-        <strong>{{ product.name }}</strong>
+        <strong>{{ fields.website_name or product.name }}</strong>
         <span data-category-label data-default="{{ automatic }}">{{ listing.website_category or automatic }}</span>
         {% if product.price_usdt %}<p>{{ money_usdt(product.price_usdt) }}</p>{% endif %}
       </div>
@@ -59,6 +61,8 @@
     <p class="panel-hint">Save all changes applies the listing, SEO, <a href="#public-copy">description and FAQs</a> together.</p>
     <div class="stacked-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Website product name<input name="website_name" maxlength="100" value="{{ fields.website_name or '' }}" placeholder="{{ product.name }}"></label>
+      <small>This name appears on the website. Clear it to use the inventory name. Stock and order records keep their original names.</small>
       <label>Plan group<input name="family" maxlength="80" placeholder="Spotify Premium" value="{{ fields.family|default('') }}"></label>
       <small>Use exactly the same group on related plans. Leave blank to list separately. Each plan keeps its own stock, price and checkout.</small>
       <label>Plan option (variant label)<input name="variant" maxlength="60" placeholder="3 months · Individual" value="{{ fields.variant|default('') }}"></label>

@@ -62,7 +62,7 @@ def automatic_articles(db, shop, slug=None):
         listing = settings.get(row["_id"], {})
         if unpublished_reason(row, listing) or listing.get("seo_hidden"):
             continue
-        name = row["name"]
+        name = listing.get("website_name") or row["name"]
         group, _ = placement(row, listing)
         product = {k: listing.get(k, "") for k in ("variant", "warranty", "plan_details", "seo_description")}
         product.update(name=name, group=group, term=_plan_term(name), db_key=row["_id"],

@@ -11,7 +11,7 @@
   const category = field('website_category');
   const subgroup = field('website_subgroup');
   const palette = {spotify:'#10854d',youtube:'#dc201c',nordvpn:'#2465ed',capcut:'#6744b9',
-    lovable:'#c83674',netflix:'#d91f26',chatgpt:'#10a37f',canva:'#00a8cc'};
+    lovable:'#c83674',netflix:'#d91f26',chatgpt:'#10a37f',canva:'#00a8cc',telegram:'#118ed7',surfshark:'#079693'};
   function asset(name, img) {
     const input = field(name), remove = field('remove_' + name);
     const saved = img.getAttribute('src');
@@ -48,9 +48,11 @@
   const photo = asset('image', preview.querySelector('[data-preview-image]'));
   const logo = asset('logo', preview.querySelector('[data-custom-logo]'));
   function draw() {
+    const title = field('website_name');
+    if (title) preview.querySelector('strong').textContent = title.value.trim() || title.placeholder;
     label.textContent = [category.value.trim() || label.dataset.default, subgroup.value.trim()].filter(Boolean).join(' › ');
     const text = (preview.querySelector('strong').textContent + ' ' + label.textContent).toLowerCase();
-    const auto = ['spotify','youtube','nord|vpn','capcut','lovable','netflix','chatgpt|gpt|openai','canva']
+    const auto = ['spotify','youtube','nord[ -]?vpn','capcut','lovable','netflix','chatgpt|gpt|openai','canva','telegram','surfshark']
       .findIndex(pattern => new RegExp(pattern).test(text));
     const key = brand.value || Object.keys(palette)[auto];
     art.hidden = photo(!mode.checked);
@@ -65,7 +67,7 @@
     draw();
   });
   colour.addEventListener('input', () => { tint.checked = true; mode.checked = true; draw(); });
-  for (const input of [category, subgroup, tint, mode]) input.addEventListener('input', draw);
+  for (const input of [category, subgroup, tint, mode, field('website_name')]) input.addEventListener('input', draw);
   draw();
 })();
 

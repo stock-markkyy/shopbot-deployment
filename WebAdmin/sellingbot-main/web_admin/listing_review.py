@@ -30,7 +30,7 @@ def placement(product, listing):
 
 def public_text(product, listing, custom):
     from .storefront import _plan_term
-    name = product["name"]
+    name = listing.get("website_name") or product["name"]
     group, subgroup = placement(product, listing)
     source = product.get("description_en") or product.get("description") or ""
     item = dict(name=name, term=_plan_term(name), group=group, subgroup=subgroup,

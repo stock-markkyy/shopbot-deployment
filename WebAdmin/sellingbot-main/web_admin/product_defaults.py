@@ -6,6 +6,8 @@ from .pass_copy import prepare_pass, session_risk
 from .storefront_listings import BRANDS
 
 ADVICE = {
+    "telegram": "Check the gift duration and recipient before activation. A Premium gift does not require sharing your password or login code.",
+    "surfshark": "Confirm the device allowance, supported platforms and warranty terms for this Surfshark plan.",
     "chatgpt": "Confirm the ChatGPT tier, account requirements and renewal terms. Never share private session data or verification codes.",
     "spotify": "Check whether you can keep your playlists and whether your Spotify account region is supported.",
     "nordvpn": "Check that NordVPN supports each device you use and confirm the simultaneous connection limit.",

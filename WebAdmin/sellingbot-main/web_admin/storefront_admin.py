@@ -25,6 +25,11 @@ from web_admin.storefront_listings import (
 def register_website_routes(app, shop, login_required, owner_required, csrf_required, log_admin_action):
 
     db = app.db
+    from .catalogue_dec18 import apply_catalogue_edits
+    try:
+        apply_catalogue_edits(db, shop)
+    except Exception:
+        app.logger.exception("December storefront copy update did not complete")
 
     def public_storefront_url():
         return app.config.get("STOREFRONT_EXTERNAL_URL") or app.config["STOREFRONT_MOUNT"]
@@ -44,7 +49,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         published = not unpublished_reason(product, listing)
         storefront_url = public_storefront_url()
         saved = submitted if submitted is not None else listing
-        base = unicodedata.normalize("NFKD", product["name"]).encode("ascii", "ignore").decode()
+        base = unicodedata.normalize("NFKD", saved.get("website_name") or product["name"]).encode("ascii", "ignore").decode()
         default_slug = re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
         custom = db.website_copy.find_one({"_id": product["_id"]}) or {}
         source = with_description(product)
@@ -56,7 +61,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         suggestions = {"seo_slug": default_slug}
         for key in ("seo_title", "seo_description", "plan_details", "image_alt"):
             suggestions[key] = (public_text(source, {**saved, key:""}, custom) if saved.get(key) else effective)[key]
-        suggestions["seo_brand"] = brand_for(product["name"], saved.get("card_brand"))
+        suggestions["seo_brand"] = brand_for(effective["name"], saved.get("card_brand"))
         suggestions["copy"] = public_text(source, saved, {})["description"][:3000]
         suggestions["faq"] = public_text(source, saved, {"copy":custom.get("copy")})["faq"]
         if effective.get("safety_notice"):
@@ -87,7 +92,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             published = not reason
             if published and listing.get("seo_hidden"):
                 reason = "Excluded from search"
-            rows.append(dict(name=name, group=group, title=item["seo_title"], summary=item["seo_description"],
+            rows.append(dict(name=item["name"], group=group, title=item["seo_title"], summary=item["seo_description"],
                              brand=item["brand_name"], id=shop.public_api_product_id(product), reason=reason,
                              warnings=item["warnings"], published=published, automatic=automatic, details=bool(item["plan_details"]),
                              faq=bool(item["faq"]), safety=item.get("safety_notice"), missing_alt=not item["image_alt"]))
@@ -152,7 +157,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         for product in products:
             listing = metadata.get(product["_id"], {})
             rows.append({
-                "name": product.get("name", ""),
+                "name": listing.get("website_name") or product.get("name", ""),
                 "id": shop.public_api_product_id(product),
                 "key": str(product["_id"]),
                 "group": " › ".join(filter(None, placement(product, listing))),
@@ -249,7 +254,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 [request.form.get(f"q{i}", "").strip(), request.form.get(f"a{i}", "").strip()]
                 for i in range(6)]}
         try:
-            for key,limit in (("family",80),("variant",60),("warranty",500)):
+            for key,limit in (("website_name",100),("family",80),("variant",60),("warranty",500)):
                 if key in request.form:
                     fields[key] = " ".join(request.form[key].split())
                     if len(fields[key])>limit:
