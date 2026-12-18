@@ -202,6 +202,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           <p>Delivery is online. There’s no parcel or shipping charge. After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>
         </details>
         <details><summary>What if I need a replacement or refund?</summary>
+          <p>In Nigeria, we don’t accept change-of-mind returns after digital delivery. We review faulty purchases separately. <a className="text-link" href="/about#returns">Read our return policy</a>.</p>
           <p>Check the warranty and terms on this plan before you pay. If your purchase doesn’t work, open the receipt and choose “Request a replacement” where available. For refund questions, <a className="text-link" href="/help#support-contact">contact support</a> with your order reference. Keep passwords and activation codes private.</p>
         </details>
         {available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}
