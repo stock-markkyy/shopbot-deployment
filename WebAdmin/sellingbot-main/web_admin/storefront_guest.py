@@ -33,6 +33,9 @@ def settle_payment(db, row, now, *, shop):
         "payment_method": row["method"], "created_at": now, "paid_at": now,
         "stock_reservation_enabled": True,
     }
+    if row.get("manual_hours"):
+        order.update(status="manual_paid", manual_delivery=True, manual_hours=row["manual_hours"],
+                     stock_reservation_enabled=False, payment_verified_at=now)
     try:
         db.orders.update_one({"_id": ref, "guest_order": True}, {"$setOnInsert": order}, upsert=True)
     except DuplicateKeyError:
@@ -42,7 +45,8 @@ def settle_payment(db, row, now, *, shop):
         {"_id": row["_id"], "status": "web_payment_verified"},
         {"$set": {"status": "completed", "guest_paid_at": now}},
     )
-    deliver_paid_order(db, shop, ref)
+    if not order.get("manual_delivery"):
+        deliver_paid_order(db, shop, ref)
     return True
 
 
@@ -84,6 +88,14 @@ def sweep_invoices(db, now):
     verification. A paid or submitted invoice must never lose this race to a
     timer. The exact hold comparison also guards against a concurrent delivery.
     """
+    # Manual invoices have no reservation to drive expiry.
+    for has_hash, grace in ((True, HASH_GRACE_SECONDS), (False, 300)):
+        db.pending_payments.update_many({
+            "pay_type": PAY_TYPE, "manual_hours": {"$gt": 0}, "status": "web_payment_open",
+            "web_last_hash": {"$ne": None} if has_hash else None,
+            "web_pay_before": {"$lte": now.timestamp() - grace},
+            "$or": [{"web_check_until": None}, {"web_check_until": {"$lte": now.timestamp()}}],
+        }, {"$set": {"status": "web_payment_expired"}, "$unset": {"web_open_amount": ""}})
     products = db.products.find({"stock_reservation_count": {"$gt": 0}},
                                 {"name": 1, "stock_reservations": 1})
     for product in products:

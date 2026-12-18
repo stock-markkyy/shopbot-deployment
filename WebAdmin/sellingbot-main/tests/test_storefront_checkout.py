@@ -619,3 +619,82 @@ def test_public_title_and_art_do_not_rename_inventory():
     assert client.get(original).status_code == 301
     assert client.get(p["preview_image"]).data.startswith(b"RIFF")
     assert db.products.find_one()["name"] == "Sample plan 1 month"
+
+
+def manual_listing(hours=12):
+    db.products.update_one({}, {"$set": {"stock": []}})
+    db.storefront_listings.update_one({"_id": db.products.find_one()["_id"]},
+                                      {"$set": {"manual_hours": hours}}, upsert=True)
+
+
+def test_manual_wallet_requires_consent_and_preserves_stock():
+    register()
+    db.users.update_one({}, {"$set": {"wallet_usdt": 10}})
+    manual_listing()
+    assert get("/product/"+pid)["product"]["manual_hours"] == 12
+    args = dict(ticket=get(checkout)["ticket"], quantity=2)
+    post(checkout, **args)
+    assert balance() == 10 and not db.orders.find_one()
+    args["manual_ack"] = "1"
+    manual_listing(3)
+    post(checkout, **args)
+    assert balance() == 10 and not db.orders.find_one()
+    manual_listing()
+    url = post(checkout, **args)
+    assert db.orders.find_one()["status"] == "manual_paid"
+    assert get(url)["order"]["manual_hours"] == 12
+    db.products.update_one({}, {"$set": {"stock": ["A", "B"]}})
+    assert post(checkout, **args) == url
+    assert balance() == 6.4 and stock() == ["A", "B"]
+    assert get(checkout)["product"]["manual_hours"] == 0
+
+
+def test_manual_guest_verified_only_and_replay():
+    manual_listing(0)
+    assert not get(checkout)["guest_ticket"]
+    manual_listing()
+    args = dict(guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL, quantity=1, method="polygon")
+    assert post(checkout+"/guest", **args) == checkout
+    args["manual_ack"] = "1"
+    url = post(checkout+"/guest", **args)
+    assert payment(url)["guest_stock_held"] is False
+    assert transfer(url, "late") == "web_payment_open" and not db.orders.find_one()
+    manual_listing(0)
+    db.products.update_one({}, {"$set": {"stock": ["X"]}})
+    assert transfer(url) == transfer(url) == "completed"
+    assert get(url)["order"]["status"] == "manual_paid"
+    assert not guest.deliver_paid_order(db, shop, payment(url)["ref_id"])
+    assert stock() == ["X"] and db.orders.count_documents({}) == 1
+    db.orders.update_one({}, {"$set": {"status": "delivered", "items": ["Y"]}})
+    guest.settle_payment(db, payment(url), shop.utcnow(), shop=shop)
+    assert get(url)["items"] == ["Y"] and stock() == ["X"]
+
+
+def test_manual_guest_stale_and_expired():
+    manual_listing()
+    args = dict(guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL, quantity=1, method="polygon", manual_ack="1")
+    db.products.update_one({}, {"$set": {"stock": ["X"]}})
+    assert post(checkout+"/guest", **args) == checkout
+    manual_listing()
+    url = post(checkout+"/guest", **args)
+    guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+    assert payment(url)["status"] == "web_payment_expired" and not db.orders.find_one()
+    assert transfer(url, "late") == "web_payment_expired"
+    assert transfer(url) == "completed" and get(url)["order"]["status"] == "manual_paid"
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_manual_payment_review(approve):
+    register(False)
+    manual_listing()
+    url = post(checkout+"/guest", guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL,
+               quantity=1, method="binance", manual_ack="1")
+    get(url)
+    post(url, reference="Example0001")
+    assert payment(url)["status"] == pay.REVIEW and not db.orders.find_one()
+    assert pay.review_deposit(db, payment(url), approve=approve, reviewer="qa", now=shop.utcnow(),
+                              settle=lambda db, row, now: guest.settle_payment(db, row, now, shop=shop))
+    if approve:
+        assert get("/orders")["orders"][0]["status"] == "manual_paid"
+    else:
+        assert not db.orders.find_one()

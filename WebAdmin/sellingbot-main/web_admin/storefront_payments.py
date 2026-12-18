@@ -175,7 +175,7 @@ def settle_deposit(db, row, now):
 
 def proof_query(row):
     statuses = ["web_payment_open"]
-    if row.get("guest_stock_held") and row.get("pay_type") == "guest_order":
+    if (row.get("guest_stock_held") or row.get("manual_hours")) and row.get("pay_type") == "guest_order":
         statuses.append("web_payment_expired")
     return {"_id": row["_id"], "status": {"$in": statuses}}
 
@@ -251,7 +251,7 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_depos
     # Late proof is valid only for a transfer inside the original window.
     eligible = proof_query(row)
     update = {"$set": {"web_last_hash": txn_hash}}
-    if row.get("guest_stock_held") and row["status"] == "web_payment_open":
+    if (row.get("guest_stock_held") or row.get("manual_hours")) and row["status"] == "web_payment_open":
         # Guard an in-flight check across the cleanup deadline. A retry can
         # never hold inventory beyond one extra buffer or widen the pay window.
         deadline = row["web_pay_before"] + HASH_GRACE_SECONDS

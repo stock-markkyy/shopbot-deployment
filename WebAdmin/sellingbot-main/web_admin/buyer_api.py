@@ -171,7 +171,7 @@ def cached_buyer_order(order):
                     "message": "Order is processing or requires review. Do not submit it with a new client_order_id."}), 202
 
 
-def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
+def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, manual_hours=0, validate_manual=None):
     """Fulfill one idempotent order from an authenticated customer's wallet."""
     uid = int(user["user_id"])
     client_id = payload.get("client_order_id", "")
@@ -250,9 +250,12 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
         if existing is not None:
             return existing
         available = shop.get_available_stock_count(app.db, product["name"])
-        if available < quantity and not shop.normalize_supplier_fallbacks(product):
+        if manual_hours:
+            if expected_unit_price is None or not validate_manual or not validate_manual(product, manual_hours):
+                return shop.buyer_api_error("Review availability and confirm manual delivery before paying.", 409)
+        elif available < quantity and not shop.normalize_supplier_fallbacks(product):
             return shop.buyer_api_error("Inventory not enough", 409)
-        if available < quantity:
+        if not manual_hours and available < quantity:
             pending_overhang = max(0, shop.get_pending_stock_quantity(app.db, product['name']) - shop.get_stock_count(app.db, product['name']))
             if pending_overhang and max(0, available + shop.get_external_supplier_available_stock(app.db, product) - pending_overhang) < quantity:
                 return shop.buyer_api_error("Inventory reserved for earlier paid orders", 409)
@@ -268,26 +271,29 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
             order["api_client_order_id"] = client_id
         if expected_unit_price is not None:
             order["order_source"] = "storefront"
+            if manual_hours:
+                order.update(manual_delivery=True, manual_hours=manual_hours, stock_reservation_enabled=False)
         try:
             order["_id"] = app.db.orders.insert_one(order).inserted_id
         except DuplicateKeyError:
             existing = existing_request()
             return existing if existing is not None else shop.buyer_api_error("Order conflict. Please retry.", 409)
         debit_path = f"api_wallet_debits.{order_id}"
-        capacity = None
-        if expected_unit_price is not None:
-            capacity = shop.get_external_supplier_available_stock(app.db, product) if available < quantity else 0
-        reservation = reserve_stock(app.db, order_id, product["name"], quantity, uid,
-            website_capacity=capacity,
-            protected=True, partial=bool(shop.normalize_supplier_fallbacks(product)),
-            pending_quantity=shop.get_pending_stock_quantity(app.db, product["name"]))
-        if not reservation.get("ok"):
-            response = {"success": False, "status": "failed", "code": "out_of_stock", "message": "Inventory not enough",
-                        "orderCode": order_id, "client_order_id": client_id, "retryable": False}
-            app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rejected_before_charge",
-                "api_error_code": "out_of_stock", "api_error_message": "Inventory not enough", "failed_at": shop.utcnow(),
-                "api_error_response": response, "api_response_status": 409}})
-            return jsonify(response), 409
+        if not manual_hours:
+            capacity = None
+            if expected_unit_price is not None:
+                capacity = shop.get_external_supplier_available_stock(app.db, product) if available < quantity else 0
+            reservation = reserve_stock(app.db, order_id, product["name"], quantity, uid,
+                website_capacity=capacity,
+                protected=True, partial=bool(shop.normalize_supplier_fallbacks(product)),
+                pending_quantity=shop.get_pending_stock_quantity(app.db, product["name"]))
+            if not reservation.get("ok"):
+                response = {"success": False, "status": "failed", "code": "out_of_stock", "message": "Inventory not enough",
+                            "orderCode": order_id, "client_order_id": client_id, "retryable": False}
+                app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"status": "failed", "api_stage": "rejected_before_charge",
+                    "api_error_code": "out_of_stock", "api_error_message": "Inventory not enough", "failed_at": shop.utcnow(),
+                    "api_error_response": response, "api_response_status": 409}})
+                return jsonify(response), 409
         updated_user = change_wallet(app.db, uid, "usdt", -amount, reference="api-purchase-" + order_id, source="api_purchase",
             conditions={"api_enabled": {"$ne": False}, "blocked": {"$ne": True}, "wallet_usdt": {"$gte": amount}, debit_path: {"$exists": False}},
             extra={"$set": {debit_path: amount}})
@@ -309,6 +315,18 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
                 "api_error_response": response, "api_response_status": status}})
             release_stock(app.db, order_id, product["name"])
             return jsonify(response), status
+        if manual_hours:
+            paid = shop.utcnow()
+            response = {"success": True, "orderCode": order_id, "status": "manual_paid", "client_order_id": client_id}
+            saved = app.db.orders.update_one({"_id": order["_id"], "status": "api_processing"}, {"$set": {
+                "status": "manual_paid", "paid_at": paid, "payment_verified_at": paid, "api_stage": "complete",
+                "api_purchase_response": response, "api_response_status": 200,
+                "api_balance_after": updated_user.get("wallet_usdt")}})
+            if not saved.modified_count:
+                raise RuntimeError("Could not record paid manual order")
+            committed = True
+            app.db.users.update_one({"_id": user["_id"]}, {"$unset": {debit_path: ""}})
+            return jsonify(response)
         app.db.orders.update_one({"_id": order["_id"]}, {"$set": {"api_stage": "charged", "paid_at": shop.utcnow()}})
         fulfillment = shop.fulfill_product_items(app.db, product["name"], quantity, order_id=order_id, reserve_pending=True)
         items = fulfillment.get("items") or []
@@ -346,7 +364,7 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None):
         if order and order.get("_id"):
             # A lost database acknowledgement may have committed delivery.
             latest = app.db.orders.find_one({"_id": order["_id"]}) or {}
-            if latest.get("status") == "delivered":
+            if latest.get("status") in {"delivered", "manual_paid"}:
                 return cached_buyer_order(latest)
             if items and fulfillment.get("source") == "local_stock" and not fulfillment.get("reserved_local"):
                 shop.restore_admin_send_stock_items(app.db, product["name"], items, username="api", stock_upload_kind="api_rollback", note=f"API rollback {order['order_id']}")

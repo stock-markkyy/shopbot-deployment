@@ -29,6 +29,7 @@ from utils.stock_reservations import reserve_stock, release_stock
 from utils.group_notifications import settings as group_settings
 from web_admin.admin_security import active_path
 from web_admin.api_security import rate_limit
+from web_admin.pass_copy import session_risk
 from web_admin.buyer_api import purchase_with_wallet
 from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
@@ -331,6 +332,23 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 stock_cache.update(timestamp=now, revision=revision, products=available_products())
             return stock_cache["products"]
 
+    def manual_window(row, listing):
+        hours = listing.get("manual_hours")
+        if (type(hours) is not int or not 1 <= hours <= 720 or listing.get("hidden")
+                or row.get("available_stock") != 0 or row.get("api_enabled") is False):
+            return 0
+        custom = db.website_copy.find_one({"_id": row["_id"]})
+        if session_risk(row.get("description"), row.get("description_en"), listing, custom):
+            return 0
+        return hours
+
+    def accepts_manual(row, hours):
+        if not row or request.form.get("manual_ack") != "1":
+            return False
+        current = next(iter(available_products({"_id": row["_id"]})), None)
+        listing = db.storefront_listings.find_one({"_id": row["_id"]}, listing_settings.LISTING_FIELDS)
+        return bool(current and listing and manual_window(current, listing) == hours)
+
     def normalize_product(row, prices=None, listing=None):
         wallet = g.wallet
         override = (prices or {}).get(shop.product_name_key(row["name"]))
@@ -352,7 +370,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         logo_url = url_for("product_image", product_id=product_id, version="logo-" + logo) if logo else ""
         url = url_for("product_image", product_id=product_id, version=version) if version else ""
         brand_name = media.get("seo_brand") or brand_for(name, brand)
-        return {"family":media.get("family",""),"variant":media.get("variant",""),"warranty":media.get("warranty",""),
+        return {"manual_hours": manual_window(row, media), "family":media.get("family",""),"variant":media.get("variant",""),"warranty":media.get("warranty",""),
                 "ngn":tools.rate(db,shop), "public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
                 "seo_title": media.get("seo_title", ""), "seo_description": media.get("seo_description", ""),
                 "seo_hidden": bool(media.get("seo_hidden")), "brand_name": brand_name,
@@ -497,6 +515,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         current = next(iter(available_products({"_id": product["db_key"]})), None)
         if not current or shop.public_api_product_id(current) != product_id:
             abort(404)
+        product["manual_hours"] = manual_window(current, db.storefront_listings.find_one(
+            {"_id": current["_id"]}, listing_settings.LISTING_FIELDS) or {})
         product["stock"] = current["available_stock"]
         product["available"] = min(product["stock"], product["max"]) >= product["min"]
         custom = db.website_copy.find_one({"_id": product["db_key"]}) or {}
@@ -1302,19 +1322,25 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         name = product["name"]
         owner = direct_key(email)
         timeout = max(1, shop.get_runtime_int(db, "payment_timeout_minutes", 30))
-        pending = shop.get_pending_stock_quantity(db, name)
-        capacity = 0
-        if shop.get_stock_count(db, name) - pending < quantity:
-            capacity = shop.get_external_supplier_available_stock(db, name)
-        hold = reserve_stock(db, ref, name, quantity, 0, minutes=timeout, protected=True,
-                             partial=bool(capacity), pending_quantity=pending,
-                             website_capacity=capacity, direct_product=product)
-        if not hold.get("ok"):
-            existing = guest.find_payment(db, ref)
-            if guest_owns(existing):
-                return redirect(url_for("guest_order", ref_id=ref))
-            flash("Stock or price changed. Review availability before paying.")
-            return redirect(back)
+        manual = fields.get("manual_hours", 0)
+        if manual:
+            if not accepts_manual(product, manual):
+                flash("Review the latest availability and confirm manual delivery before paying.")
+                return redirect(back)
+        else:
+            pending = shop.get_pending_stock_quantity(db, name)
+            capacity = 0
+            if shop.get_stock_count(db, name) - pending < quantity:
+                capacity = shop.get_external_supplier_available_stock(db, name)
+            hold = reserve_stock(db, ref, name, quantity, 0, minutes=timeout, protected=True,
+                                 partial=bool(capacity), pending_quantity=pending,
+                                 website_capacity=capacity, direct_product=product)
+            if not hold.get("ok"):
+                existing = guest.find_payment(db, ref)
+                if guest_owns(existing):
+                    return redirect(url_for("guest_order", ref_id=ref))
+                flash("Stock or price changed. Review availability before paying.")
+                return redirect(back)
         # A concurrent replay can finish and discard its hold between our
         # initial lookup and reservation. Never leave a second hold behind.
         existing = guest.find_payment(db, ref)
@@ -1326,7 +1352,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         try:
             row = deposits.create_payment_quote(
                 db, {"_id": ref, "ref_id": ref, "pay_type": guest.PAY_TYPE, "user_id": 0,
-                     **owner, "guest_stock_held": True, "guest_cart_revision": fields.get("cart_revision"),
+                     **owner, "guest_stock_held": not manual, "manual_hours": manual, "guest_cart_revision": fields.get("cart_revision"),
                      "guest_browser": digest, "guest_email": email, "guest_product_id": product_id,
                      "guest_product_key": product["_id"], "guest_product_name": name, "guest_quantity": quantity},
                 method, amount, shop.utcnow(), timeout,
@@ -1489,7 +1515,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         ticket = None
         cart_line = session.get("cart", {}).get(product_id, {})
-        maximum = min(product["stock"], product["max"])
+        maximum = product["max"] if product["manual_hours"] else min(product["stock"], product["max"])
         previous = session.get("checkout_quantity") if session.get("checkout_product") == product_id else None
         selected = request.args.get("quantity", "")
         requested = int(selected) if re.fullmatch(r"[1-9][0-9]{0,4}", selected) else previous
@@ -1500,16 +1526,16 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         cart_revision = cart_line.get("revision")
         session.update(checkout_product=product_id, checkout_quantity=initial_quantity)
         if g.wallet:
-            ticket = quote.dumps({"user": g.wallet["user_id"], "product": product_id,
+            ticket = quote.dumps({"manual_hours": product["manual_hours"], "user": g.wallet["user_id"], "product": product_id,
                                   "price": str(product["price"]), "id": "web-" + secrets.token_hex(16),
                                   "cart_revision": cart_revision})
         maintenance = shop.get_setting(db, "maintenance_mode", False)
         guest_ticket, methods = None, {}
-        if guest_ready() and not maintenance and product["available"]:
+        if guest_ready() and not maintenance and (product["available"] or product["manual_hours"]):
             methods, _ = available_deposits()
             if methods:
                 session.setdefault("guest_browser", secrets.token_urlsafe(24))
-                guest_ticket = guest_quote.dumps({"browser": guest_browser_digest(), "product": product_id,
+                guest_ticket = guest_quote.dumps({"manual_hours": product["manual_hours"], "browser": guest_browser_digest(), "product": product_id,
                                                   "price": str(found["price_usdt"]), "ref": "GS-" + secrets.token_hex(16).upper(),
                                                   "cart_revision": cart_revision})
                 product["guest_price"] = found["price_usdt"]
@@ -1549,7 +1575,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             with work_guard(db, wait=False):
                 response = make_response(purchase_with_wallet(app, shop, g.wallet, {
                     "client_order_id": fields["id"], "product_id": product_id, "quantity": quantity,
-                }, expected_unit_price=Decimal(fields["price"])))
+                }, expected_unit_price=Decimal(fields["price"]),
+                    manual_hours=fields.get("manual_hours", 0), validate_manual=accepts_manual))
         except RuntimeError:
             flash("The shop is temporarily busy. Check your orders before retrying.")
             return redirect(url_for("orders"))
@@ -1584,7 +1611,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if status == "delivered":
             query.update(status="delivered", delivery_revoked={"$ne": True})
         elif status == "open":
-            query.update(status={"$in": ["pending", "pending_stock", "api_processing", "paid", "processing", "guest_paid", "guest_review"]},
+            query.update(status={"$in": ["pending", "pending_stock", "api_processing", "paid", "processing", "manual_paid", "guest_paid", "guest_review"]},
                          delivery_revoked={"$ne": True})
         elif status == "closed":
             query["$and"].append({"$or": [
