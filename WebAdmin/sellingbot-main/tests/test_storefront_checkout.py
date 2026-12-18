@@ -1007,3 +1007,97 @@ def test_public_brand_links_follow_catalogue_and_search_visibility():
     db.storefront_listings.update_one({}, {"$set": {"seo_hidden": True}})
     assert not get("/")["brands"] and not get("/blog/choosing-a-chatgpt-plan")["brands"]
     assert brand["path"] not in client.get("/sitemap.xml").text
+
+
+def set_up_korapay():
+    app.config.update(SHOP_KORAPAY_ENABLED=True, SHOP_KORAPAY_SECRET="sk_live_fixture")
+    shop.set_setting(db, "website_naira", {"enabled": True, "rate": 1500})
+
+
+def test_korapay_requires_a_nigeria_account_for_payment_selection():
+    set_up_korapay()
+    anonymous = app.test_client()
+    anonymous_checkout = get(checkout, anonymous)
+    assert "korapay" not in {m["id"] for m in anonymous_checkout["guest_methods"]}
+    assert direct(method="korapay", c=anonymous, ticket=anonymous_checkout["guest_ticket"]) == checkout
+    assert not db.pending_payments.find_one({"method": "korapay"})
+
+    register()
+    assert "korapay" in {m["id"] for m in get(checkout)["guest_methods"]}
+    assert "korapay" in {m["id"] for m in get("/deposit")["methods"]}
+
+    db.storefront_accounts.update_one({"_id": EMAIL}, {"$set": {"country": "GH"}})
+    non_nigerian = get(checkout)
+    assert "korapay" not in {m["id"] for m in non_nigerian["guest_methods"]}
+    assert direct(method="korapay", ticket=non_nigerian["guest_ticket"]) == checkout
+    assert "korapay" not in {m["id"] for m in get("/deposit")["methods"]}
+    assert deposit("korapay") == "/deposit"
+    assert not db.pending_payments.find_one({"method": "korapay"})
+
+
+def test_korapay_direct_order_verifies_checkout_amount_before_delivery(monkeypatch):
+    set_up_korapay()
+    register(False)
+    url = direct(2, "korapay")
+    row = payment(url)
+    ref = "SMK-" + row["ref_id"]
+    checkout_url = "https://checkout.korapay.com/" + ref + "/pay"
+    result = {"reference": ref, "currency": "NGN", "status": "success", "amount": "5400", "amount_paid": "5390"}
+    calls = []
+
+    def provider(config, verb, path, **kwargs):
+        calls.append((verb, path))
+        if verb == "POST":
+            assert kwargs["json"]["amount"] == 5400
+            assert kwargs["json"]["customer"] == {"email": EMAIL}
+            return {"reference": ref, "checkout_url": checkout_url}
+        assert path == "/" + ref
+        return result
+
+    monkeypatch.setattr(sf.korapay, "provider_call", provider)
+    assert stock() == ["C"]
+    assert get(url)["korapay_ready"]
+    post(url, korapay_action="start")
+    post(url, korapay_action="start")
+    assert get(url)["korapay_checkout_url"] == checkout_url
+    assert calls == [("POST", "/initialize")]
+    assert client.get("/payments/korapay/return", query_string={"reference": ref}).location == url
+    post(url)
+    assert not db.orders.find_one() and payment(url)["korapay_needs_review"]
+    result["amount_paid"] = "5400"
+    post(url)
+    post(url)
+    assert payment(url)["korapay_verified_reference"] == ref
+    assert get(url)["items"] == ["A", "B"]
+    assert db.orders.count_documents({}) == 1 and stock() == ["C"]
+
+
+def test_korapay_wallet_recovers_from_signed_provider_notification(monkeypatch):
+    import hashlib
+    import hmac
+    import json
+
+    set_up_korapay()
+    register()
+    url = deposit("korapay")
+    ref = "SMK-" + payment(url)["ref_id"]
+
+    def provider(config, verb, path, **kwargs):
+        if verb == "POST":
+            return {"reference": ref, "checkout_url": "https://checkout.korapay.com/" + ref + "/pay"}
+        return {"reference": ref, "currency": "NGN", "status": "success", "amount": "15000.00", "amount_paid": "15000.00"}
+
+    monkeypatch.setattr(sf.korapay, "provider_call", provider)
+    get(url)
+    post(url, korapay_action="start")
+    data = {"reference": ref, "status": "success", "currency": "NGN", "amount": 15000}
+    signature = hmac.new(b"sk_live_fixture", json.dumps(data, separators=(",", ":")).encode(), hashlib.sha256).hexdigest()
+    payload = {"event": "charge.success", "data": data}
+    notification = app.test_client()
+    assert notification.post("/payments/korapay/webhook", data=json.dumps(payload), content_type="application/json",
+                             headers={"x-korapay-signature": signature}).status_code == 204
+    assert balance() == 0
+    sf.korapay.retry_due(db, shop, app.config, shop.utcnow())
+    post(url)
+    assert balance() == 10 and payment(url)["status"] == "completed"
+    assert db.wallet_ledger.count_documents({"source": "storefront_topup"}) == 1

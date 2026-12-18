@@ -1,3 +1,21 @@
+{% if method.kind == 'korapay' %}
+  <h2>Pay with KoraPay</h2>
+  <p>Amount due <strong>₦{{ row.web_pay_amount }}</strong></p>
+  {% if expired %}
+    <p>If you already paid, check the payment below.</p>
+  {% elif korapay_checkout_url %}
+    <a class="button primary" href="{{ korapay_checkout_url }}">Continue to KoraPay</a>
+  {% elif korapay_ready %}
+    <form method="post" action="{{ payment_check_url }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button type="submit" class="button primary" name="korapay_action" value="start">Open KoraPay checkout</button>
+    </form>
+  {% endif %}
+  <form method="post" action="{{ payment_check_url }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <button type="submit" class="button secondary">Check payment</button>
+  </form>
+{% else %}
         {% if method.kind == 'crypto' and expired %}
           <h2>Verify an earlier transfer</h2><p class="notice">If you sent the transfer before the payment window ended, check it below.</p>
         {% else %}
@@ -23,3 +41,5 @@
             <button type="submit" class="button primary">{{ 'Check transfer' if method.kind == 'crypto' else 'Submit for review' }} {{ ui.arrow() }}</button>
           </form>
         </div>
+
+{% endif %}

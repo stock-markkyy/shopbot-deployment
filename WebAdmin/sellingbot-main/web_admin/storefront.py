@@ -35,6 +35,7 @@ from web_admin.buyer_api import purchase_with_wallet
 from web_admin import storefront_payments as deposits
 from web_admin import storefront_listings as listing_settings
 from web_admin import storefront_guest as guest
+from web_admin import storefront_korapay as korapay
 from web_admin.storefront_views import page_response
 from web_admin.product_copy import hierarchy
 from web_admin.product_guides import guide_slug, is_product_guide, make_guide
@@ -209,6 +210,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         PERMANENT_SESSION_LIFETIME=timedelta(days=7), SESSION_REFRESH_EACH_REQUEST=False,
         SHOP_SECRET_CONFIGURED=len(secret) >= 32, SHOP_NAME=_display_shop_name(os.getenv("STOREFRONT_NAME", "").strip() or "Stock Markky"),
         SHOP_URL=shop_url,
+        SHOP_KORAPAY_ENABLED=os.getenv("STOREFRONT_KORAPAY_ENABLED") == "1",
+        SHOP_KORAPAY_SECRET=os.getenv("STOREFRONT_KORAPAY_SECRET_KEY", "").strip(),
         SHOP_TELEGRAM_REDIRECT_URI=shop_url + telegram_callback_path if shop_url else "",
         SHOP_BOT_URL=f"https://t.me/{bot_name}" if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", bot_name) else "",
         SHOP_SMTP_HOST=os.getenv("STOREFRONT_SMTP_HOST", "").strip(),
@@ -229,6 +232,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-wallet-checkout")
     guest_quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-guest-checkout")
     db.pending_payments.create_index("guest_account_key", sparse=True)
+    db.pending_payments.create_index([("method", 1), ("status", 1), ("korapay_check_at", 1)],
+                                     name="website_korapay_checks",
+                                     partialFilterExpression={"method": korapay.METHOD})
     stock_cache = {"timestamp": 0.0, "products": []}
     stock_lock = threading.Lock()
 
@@ -244,7 +250,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     @app.before_request
     def session_account():
-        if request.endpoint in {"static", "product_image", "healthcheck", "legacy_shop"}:
+        if request.endpoint in {"static", "product_image", "healthcheck", "legacy_shop", "korapay_webhook"}:
             return
         if request.endpoint in {"login", "wallet", "deposit", "signup"}:
             remember_quantity(request.args.get("product"), request.args.get("quantity"))
@@ -1002,7 +1008,59 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def available_deposits():
         settings = shop.get_payment_settings(db)
         manual = shop.get_setting(db, deposits.METHODS_KEY, [])
-        return deposits.deposit_methods(settings, manual, crypto_ready=app.config["SHOP_CRYPTO_DEPOSITS"]), deposits.deposit_minimum(settings)
+        methods = deposits.deposit_methods(settings, manual, crypto_ready=app.config["SHOP_CRYPTO_DEPOSITS"])
+        kora = korapay.method(app.config, g.account, tools.rate(db, shop))
+        if kora:
+            methods[kora["id"]] = kora
+        return methods, deposits.deposit_minimum(settings)
+
+    def korapay_details(row, *, owned, seconds):
+        if (row.get("method") != korapay.METHOD or not owned
+                or row["status"] != "web_payment_open" or seconds <= 0):
+            return {}
+        ready = bool(korapay.method(app.config, g.account, row["web_method"].get("rate")))
+        return {"korapay_ready": ready,
+                "korapay_checkout_url": korapay.valid_checkout_url(row.get("korapay_checkout_url")) if ready else None}
+
+    def check_korapay(row, *, owner):
+        now = shop.utcnow()
+        if request.form.get("korapay_action") == "start":
+            if not owner:
+                abort(403)
+            korapay.start_checkout(db, app.config, row, g.account, now)
+        elif not korapay.verify_payment(db, shop, app.config, row, now):
+            flash("KoraPay has not confirmed this payment yet. Check again after paying.")
+
+    @app.post(korapay.WEBHOOK_PATH)
+    def korapay_webhook():
+        payload = request.get_json(silent=True)
+        try:
+            authenticated = korapay.authentic_event(app.config, payload, request.headers.get("x-korapay-signature", ""))
+        except (ValueError, TypeError, UnicodeError):
+            authenticated = False
+        if not authenticated:
+            abort(401)
+        if payload.get("event") == "charge.success" and payload["data"].get("status") == "success":
+            try:
+                with work_guard(db, wait=False):
+                    korapay.wake_payment(db, payload["data"].get("reference"), shop.utcnow())
+            except RuntimeError:
+                return "", 503
+        return "", 204
+
+    @app.get(korapay.RETURN_PATH)
+    def korapay_return():
+        ref_id = korapay.invoice_id(request.args.get("reference", ""))
+        if not ref_id:
+            abort(404)
+        row = db.pending_payments.find_one(korapay.invoice_filter(ref_id))
+        if not g.account:
+            return redirect(url_for("login"))
+        if row and row.get("pay_type") == guest.PAY_TYPE and account_owns(row):
+            return redirect(direct_destination(row))
+        if row and row.get("pay_type") == "wallet" and g.wallet and row.get("user_id") == g.wallet["user_id"]:
+            return redirect(url_for("deposit_detail", ref_id=ref_id))
+        abort(404)
 
     @app.get("/deposit")
     def deposit():
@@ -1053,7 +1111,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         row = own_deposit(ref_id)
         seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
         return render_page("deposit_detail.html", row=row, checkout_product=session.get("checkout_product"),
-                               seconds_left=seconds_left, expired=row["web_method"]["kind"] == "crypto" and seconds_left == 0)
+                               seconds_left=seconds_left, expired=row["web_method"]["kind"] in {"crypto", korapay.METHOD} and seconds_left == 0,
+                               **korapay_details(row, owned=True, seconds=seconds_left))
 
     @app.get("/deposit/<ref_id>/status")
     def deposit_status(ref_id):
@@ -1088,6 +1147,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 if row["status"] == "web_payment_verified":
                     if not deposits.settle_deposit(db, row, shop.utcnow()):
                         flash("This deposit is confirmed and waiting to be added to your wallet.")
+                elif row.get("method") == korapay.METHOD and row["status"] in korapay.UNPAID:
+                    check_korapay(row, owner=True)
                 elif row["status"] == "web_payment_open":
                     reference = request.form.get("reference", "").strip()
                     if row["web_method"]["kind"] == "crypto":
@@ -1421,7 +1482,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         order = db.orders.find_one({"_id": ref_id, "guest_order": True}) if row["status"] == "completed" else None
         items = (order.get("items") or []) if order and order.get("status") == "delivered" and not order.get("delivery_revoked") else []
         seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
-        return render_page("guest_order.html", account_order=account_owns(row), row=row, order=order, items=items, seconds_left=seconds_left, **receipt(order,row.get("guest_product_id")))
+        owned = account_owns(row)
+        return render_page("guest_order.html", account_order=owned, row=row, order=order, items=items,
+                           seconds_left=seconds_left, **korapay_details(row, owned=owned, seconds=seconds_left),
+                           **receipt(order, row.get("guest_product_id")))
 
     @app.post("/guest/orders/<ref_id>/access")
     def guest_access(ref_id):
@@ -1518,6 +1582,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 now = shop.utcnow()
                 if row["status"] in {"web_payment_verified", "completed"}:
                     settle(db, row, now)
+                elif row.get("method") == korapay.METHOD and row["status"] in korapay.UNPAID:
+                    check_korapay(row, owner=account_owns(row))
                 elif row["status"] in {"web_payment_open", "web_payment_expired"}:
                     reference = request.form.get("reference", "").strip()
                     if row["web_method"]["kind"] == "crypto":

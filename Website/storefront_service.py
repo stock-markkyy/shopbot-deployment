@@ -6,6 +6,7 @@ import time
 
 from utils.data_guard import GuardedDatabase, work_guard
 from web_admin import app as shop
+from web_admin import storefront_korapay as korapay
 from web_admin.buyer_api import ensure_api_indexes
 from web_admin.storefront import SHOP_PATH, create_storefront_app, log_email_setup, redirect_storefront_path
 from web_admin.storefront_auth import TELEGRAM_CALLBACK_PATH
@@ -20,6 +21,16 @@ def retry_guest_orders(storefront):
         except Exception as error:
             storefront.logger.error("Website order retries unavailable (%s)", type(error).__name__)
         time.sleep(10)
+
+
+def retry_korapay(storefront):
+    while True:
+        try:
+            with storefront.app_context(), work_guard(storefront.db):
+                korapay.retry_due(storefront.db, shop, storefront.config, shop.utcnow())
+        except Exception as error:
+            storefront.logger.warning("KoraPay recovery will retry (%s)", type(error).__name__)
+        time.sleep(15)
 
 
 def create_app(*, start_worker=True):
@@ -41,6 +52,9 @@ def create_app(*, start_worker=True):
         return redirect_storefront_path("", path)
 
     if start_worker:
+        if korapay.secret_key(storefront.config):
+            threading.Thread(target=retry_korapay, args=(storefront,), daemon=True,
+                             name="korapay-payments").start()
         from web_admin.shop_features import worker, order_mail_worker
         threading.Thread(target=order_mail_worker, args=(storefront, shop), daemon=True,
                          name="order-email").start()
