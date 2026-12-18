@@ -1823,21 +1823,15 @@ async def handle_upi_decision(update: Update, context: ContextTypes.DEFAULT_TYPE
     user_id = pending["user_id"]
 
     if action == "upi_approve":
-        await db.update_pending_status(ref_id, "approved", reviewed=True, reviewed_by=query.from_user.id)
-        if query.message and query.message.photo:
-            await query.edit_message_caption(
-                f"✅ UPI payment approved for `{ref_id}`", parse_mode="Markdown"
-            )
-        else:
-            await query.edit_message_text(
-                f"✅ UPI payment approved for `{ref_id}`", parse_mode="Markdown"
-            )
-        # Trigger delivery via context
-        context.application.create_task(
-            deliver_after_approval(context, user_id, ref_id, pending)
-        )
+        await context.bot.send_message(query.from_user.id, "Verify and approve this payment in WebAdmin → Payment Reviews.")
+        return
     else:
-        await db.update_pending_status(ref_id, "rejected", reviewed=True, reviewed_by=query.from_user.id)
+        result = await db.get_db().pending_payments.update_one(
+            {"ref_id": ref_id, "status": "upi_submitted"},
+            {"$set": {"status": "rejected", "reviewed_by": query.from_user.id}},
+        )
+        if not result.modified_count:
+            return
         if pending.get("pay_type") == "order":
             await db.update_order_status(ref_id, "failed")
         if query.message and query.message.photo:
@@ -1933,20 +1927,15 @@ async def handle_usdt_manual_decision(update: Update, context: ContextTypes.DEFA
     user_id = pending["user_id"]
 
     if action == "usdtm_approve":
-        await db.update_pending_status(ref_id, "confirmed", reviewed=True, reviewed_by=query.from_user.id)
-        if query.message and query.message.photo:
-            await query.edit_message_caption(
-                f"✅ Manual USDT approved for `{ref_id}`", parse_mode="Markdown"
-            )
-        else:
-            await query.edit_message_text(
-                f"✅ Manual USDT approved for `{ref_id}`", parse_mode="Markdown"
-            )
-        context.application.create_task(
-            deliver_after_approval(context, user_id, ref_id, pending)
-        )
+        await context.bot.send_message(query.from_user.id, "Verify and approve this payment in WebAdmin → Payment Reviews.")
+        return
     else:
-        await db.update_pending_status(ref_id, "rejected", reviewed=True, reviewed_by=query.from_user.id)
+        result = await db.get_db().pending_payments.update_one(
+            {"ref_id": ref_id, "status": "usdt_manual_submitted"},
+            {"$set": {"status": "rejected", "reviewed_by": query.from_user.id}},
+        )
+        if not result.modified_count:
+            return
         if pending.get("pay_type") == "order":
             await db.update_order_status(ref_id, "failed")
         if query.message and query.message.photo:
@@ -2015,15 +2004,15 @@ async def handle_binance_decision(update: Update, context: ContextTypes.DEFAULT_
     user_id = pending["user_id"]
 
     if action == "binance_approve":
-        await db.update_pending_status(ref_id, "approved", reviewed=True, reviewed_by=query.from_user.id)
-        await query.edit_message_caption(
-            f"✅ Binance Pay approved for `{ref_id}`", parse_mode="Markdown"
-        )
-        context.application.create_task(
-            deliver_after_approval(context, user_id, ref_id, pending)
-        )
+        await context.bot.send_message(query.from_user.id, "Verify and approve this payment in WebAdmin → Payment Reviews.")
+        return
     else:
-        await db.update_pending_status(ref_id, "rejected", reviewed=True, reviewed_by=query.from_user.id)
+        result = await db.get_db().pending_payments.update_one(
+            {"ref_id": ref_id, "status": "binance_submitted"},
+            {"$set": {"status": "rejected", "reviewed_by": query.from_user.id}},
+        )
+        if not result.modified_count:
+            return
         if pending.get("pay_type") == "order":
             await db.update_order_status(ref_id, "failed")
         await query.edit_message_caption(

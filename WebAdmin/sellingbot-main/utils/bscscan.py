@@ -18,6 +18,7 @@ Why multiple sources?
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -45,6 +46,9 @@ ETHERSCAN_V2_BASE = "https://api.etherscan.io/v2/api"
 USDT_QUANT = Decimal("0.001")
 USDT_LEGACY_QUANT = Decimal("0.000001")
 LOOKBACK_SECONDS = int(USDT_LOOKBACK_SECONDS or 3600)
+# Leave time for several providers within the storefront's verification deadline.
+RECEIPT_PROVIDER_TIMEOUT_SECONDS = 3.5
+BSC_OFFICIAL_RPC = "https://bsc-dataseed.bnbchain.org"
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,7 @@ def _split_rpc_urls(value: str, defaults: list[str]) -> list[str]:
 _DEFAULT_BSC_RPCS = [
     BSC_RPC_URL,
     "https://bsc-rpc.publicnode.com",
+    BSC_OFFICIAL_RPC,
     "https://bsc.drpc.org",
     "https://rpc.ankr.com/bsc",
 ]
@@ -110,6 +115,11 @@ _DEFAULT_POLYGON_RPCS = [
     "https://rpc.ankr.com/polygon",
 ]
 
+_BSC_RPC_URLS = _split_rpc_urls(BSC_RPC_URLS, _DEFAULT_BSC_RPCS)
+# Existing installations can have the previous default list saved in WebAdmin.
+if _BSC_RPC_URLS == ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org", "https://rpc.ankr.com/bsc"]:
+    _BSC_RPC_URLS.insert(1, BSC_OFFICIAL_RPC)
+
 NETWORKS: dict[str, UsdtNetworkConfig] = {
     "bep20": UsdtNetworkConfig(
         key="bep20",
@@ -119,7 +129,7 @@ NETWORKS: dict[str, UsdtNetworkConfig] = {
         decimals=18,
         legacy_base_url="https://api.bscscan.com/api",
         legacy_api_key=BSCSCAN_API_KEY,
-        rpc_urls=_split_rpc_urls(BSC_RPC_URLS, _DEFAULT_BSC_RPCS),
+        rpc_urls=_BSC_RPC_URLS,
         rpc_block_chunk_size=max(10, int(BSC_RPC_BLOCK_CHUNK_SIZE or 450)),
         required_confirmations=max(1, int(BEP20_REQUIRED_CONFIRMATIONS or 3)),
         estimated_block_time_seconds=3.0,
@@ -186,59 +196,49 @@ async def check_usdt_received_detailed(
     *,
     wallet_address: str | None = None,
     network: str | None = None,
+    min_timestamp: float | int | None = None,
+    max_timestamp: float | int | None = None,
 ) -> UsdtCheckResult:
-    """Return detailed verification status for an expected incoming USDT transfer."""
+    """Discover candidate hashes and confirm them against a finalized receipt."""
     cfg = NETWORKS[normalize_usdt_network(network)]
     result = UsdtCheckResult()
     expected = _to_decimal(expected_amount)
-    if expected is None:
-        result.errors.append(f"Invalid expected amount: {expected_amount!r}")
-        logger.warning("USDT %s check skipped: invalid expected amount %r", cfg.key, expected_amount)
+    wallet = (wallet_address or "").strip()
+    if expected is None or not expected.is_finite() or expected <= 0 or not _address_to_topic(wallet):
+        result.errors.append("Invalid payment amount or receiving wallet")
         return result
 
-    wallet_address = (wallet_address or "").strip()
-    if not _address_to_topic(wallet_address):
-        result.errors.append(f"Invalid or missing {cfg.display_name} wallet address in Payment Settings")
-        logger.warning("USDT %s check skipped: invalid payment settings wallet %r", cfg.key, wallet_address)
-        return result
+    checked = set()
 
-    # 1) Try the legacy chain-specific explorer endpoint.
-    tx, error = await _details_via_legacy_explorer(cfg, expected, lookback, wallet_address)
-    if tx:
-        result.found = True
-        result.source = tx.get("source", f"legacy_{cfg.key}_explorer")
-        result.tx = tx
-        return result
-    if error:
-        result.errors.append(error)
+    async def verify_candidate(tx):
+        if not tx:
+            return None
+        tx_hash = _normalize_tx_hash(tx.get("hash") or tx.get("txhash"))
+        if not tx_hash or tx_hash in checked:
+            return None
+        checked.add(tx_hash)
+        verified = await verify_usdt_tx_hash_detailed(
+            tx_hash, expected, wallet_address=wallet, network=cfg.key, amount_tolerance=0,
+            min_timestamp=min_timestamp, max_timestamp=max_timestamp,
+        )
+        if verified.found:
+            return verified
+        result.errors.extend(verified.errors)
+        return None
 
-    # 2) Try Etherscan V2 if an API key exists.
+    sources = [_details_via_legacy_explorer]
     if ETHERSCAN_API_KEY:
-        tx, error = await _details_via_etherscan_v2(cfg, expected, lookback, wallet_address)
-        if tx:
-            result.found = True
-            result.source = tx.get("source", "etherscan_v2")
-            result.tx = tx
-            return result
+        sources.append(_details_via_etherscan_v2)
+    for source in sources:
+        tx, error = await source(cfg, expected, lookback, wallet)
         if error:
             result.errors.append(error)
-    else:
-        result.errors.append("ETHERSCAN_API_KEY missing; skipping Etherscan V2")
+        if verified := await verify_candidate(tx):
+            return verified
 
-    # 3) Fallback: read Transfer logs directly from RPC providers.
-    tx, rpc_errors = await _details_via_rpc_logs(cfg, expected, lookback, wallet_address)
-    if tx:
-        result.found = True
-        result.source = tx.get("source", f"{cfg.key}_rpc_logs")
-        result.tx = tx
-        return result
-    result.errors.extend(rpc_errors)
-
-    logger.info(
-        "USDT auto-check not found. network=%s expected=%s wallet=%s errors=%s",
-        cfg.key, expected, wallet_address, result.short_error_text(),
-    )
-    return result
+    tx, errors = await _details_via_rpc_logs(cfg, expected, lookback, wallet)
+    result.errors.extend(errors)
+    return await verify_candidate(tx) or result
 
 
 async def get_usdt_tx_details(
@@ -259,6 +259,7 @@ async def verify_usdt_tx_hash_detailed(
     wallet_address: str | None = None,
     network: str | None = None,
     min_timestamp: float | int | None = None,
+    max_timestamp: float | int | None = None,
     amount_tolerance: float | str | Decimal = Decimal("0.01"),
 ) -> UsdtCheckResult:
     """Verify one submitted USDT tx hash against the expected payment.
@@ -276,12 +277,12 @@ async def verify_usdt_tx_hash_detailed(
         return result
 
     expected = _to_decimal(expected_amount)
-    if expected is None:
+    if expected is None or not expected.is_finite() or expected <= 0:
         result.errors.append(f"Invalid expected amount: {expected_amount!r}")
         return result
 
     tolerance = _to_decimal(amount_tolerance) or Decimal("0")
-    if tolerance < 0:
+    if not tolerance.is_finite() or tolerance < 0:
         tolerance = Decimal("0")
 
     wallet_address = (wallet_address or "").strip()
@@ -292,28 +293,32 @@ async def verify_usdt_tx_hash_detailed(
 
     for rpc_url in cfg.rpc_urls:
         try:
-            latest_hex = await _rpc_call(rpc_url, "eth_blockNumber", [])
-            latest_block = int(latest_hex, 16)
-            receipt = await _rpc_call(rpc_url, "eth_getTransactionReceipt", [normalized_hash])
+            async with asyncio.timeout(RECEIPT_PROVIDER_TIMEOUT_SECONDS):
+                chain_id, latest_hex, receipt = await asyncio.gather(
+                    _rpc_call(rpc_url, "eth_chainId", []),
+                    _rpc_call(rpc_url, "eth_blockNumber", []),
+                    _rpc_call(rpc_url, "eth_getTransactionReceipt", [normalized_hash]),
+                )
+                if _parse_int(chain_id) != int(cfg.chainid):
+                    result.errors.append(f"RPC did not identify as {cfg.display_name}")
+                    continue
+                latest_block = _parse_int(latest_hex)
+                if latest_block is None or not isinstance(receipt, dict):
+                    result.errors.append(f"Transaction not found on {cfg.display_name}")
+                    continue
+                if str(receipt.get("transactionHash") or "").lower() != normalized_hash:
+                    result.errors.append("Receipt does not identify the requested transaction")
+                    continue
+                tx, error = await _match_receipt_transfer(
+                    cfg=cfg, receipt=receipt, expected=expected, tolerance=tolerance,
+                    wallet_address=wallet_address, wallet_topic=wallet_topic,
+                    latest_block=latest_block, rpc_url=rpc_url, min_timestamp=min_timestamp,
+                    max_timestamp=max_timestamp,
+                )
         except Exception as exc:
-            result.errors.append(f"{_safe_rpc_name(rpc_url)} receipt lookup failed: {exc}")
+            result.errors.append(f"{_safe_rpc_name(rpc_url)} verification unavailable: {type(exc).__name__}")
             continue
 
-        if not receipt:
-            result.errors.append(f"{_safe_rpc_name(rpc_url)} did not find this tx on {cfg.display_name}")
-            continue
-
-        tx, error = await _match_receipt_transfer(
-            cfg=cfg,
-            receipt=receipt,
-            expected=expected,
-            tolerance=tolerance,
-            wallet_address=wallet_address,
-            wallet_topic=wallet_topic,
-            latest_block=latest_block,
-            rpc_url=rpc_url,
-            min_timestamp=min_timestamp,
-        )
         if tx:
             result.found = True
             result.source = tx.get("source", f"{cfg.key}_rpc_receipt")
@@ -422,6 +427,9 @@ async def _details_via_rpc_logs(
     errors: list[str] = []
 
     for rpc_url in cfg.rpc_urls:
+        if rpc_url == BSC_OFFICIAL_RPC:
+            # BNB Chain's public endpoint serves receipts and finality, but disables eth_getLogs.
+            continue
         try:
             latest_hex = await _rpc_call(rpc_url, "eth_blockNumber", [])
             latest_block = int(latest_hex, 16)
@@ -526,10 +534,11 @@ async def _match_receipt_transfer(
     latest_block: int,
     rpc_url: str,
     min_timestamp: float | int | None = None,
+    max_timestamp: float | int | None = None,
 ) -> tuple[dict | None, str | None]:
     status = str(receipt.get("status") or "").lower()
-    if status and status not in {"0x1", "1"}:
-        return None, "Transaction exists but failed on-chain"
+    if status not in {"0x1", "1"}:
+        return None, "Transaction execution did not report success"
 
     block_number = _parse_int(receipt.get("blockNumber"))
     if block_number is None:
@@ -542,17 +551,28 @@ async def _match_receipt_transfer(
             f"requires {cfg.required_confirmations}"
         )
 
-    tx_timestamp = await _receipt_block_timestamp(rpc_url, receipt.get("blockNumber"))
-    if min_timestamp is not None:
-        try:
-            min_ts = float(min_timestamp)
-        except (TypeError, ValueError):
-            min_ts = None
-        if min_ts is not None:
-            if tx_timestamp is None:
-                return None, "Could not verify transaction time"
-            if tx_timestamp < min_ts:
-                return None, "Transaction is older than this payment request"
+    block_hash = str(receipt.get("blockHash") or "").lower()
+    if not re.fullmatch(r"0x[a-f0-9]{64}", block_hash):
+        return None, "Receipt does not identify its block"
+    block, finalized = await asyncio.gather(
+        _rpc_call(rpc_url, "eth_getBlockByNumber", [hex(block_number), False]),
+        _rpc_call(rpc_url, "eth_getBlockByNumber", ["finalized", False]),
+    )
+    if (not isinstance(block, dict) or _parse_int(block.get("number")) != block_number
+            or str(block.get("hash") or "").lower() != block_hash):
+        return None, "Receipt block does not match the canonical chain"
+    finalized_number = _parse_int(finalized.get("number")) if isinstance(finalized, dict) else None
+    if (finalized_number is None or not block_number <= finalized_number <= latest_block
+            or not re.fullmatch(r"0x[a-fA-F0-9]{64}", str(finalized.get("hash") or ""))
+            or (finalized_number == block_number and str(finalized["hash"]).lower() != block_hash)):
+        return None, "Transaction block finality could not be verified"
+    tx_timestamp = _parse_int(block.get("timestamp"))
+    if tx_timestamp is None or not 0 < tx_timestamp <= int(time.time()) + 15:
+        return None, "Could not verify transaction time"
+    if min_timestamp is not None and tx_timestamp < int(min_timestamp):
+        return None, "Transaction is older than this payment request"
+    if max_timestamp is not None and tx_timestamp >= max_timestamp:
+        return None, "Transaction is after the payment deadline"
 
     contract = cfg.contract.lower()
     actual_values: list[str] = []
@@ -595,27 +615,15 @@ async def _match_receipt_transfer(
             "source": f"{cfg.key}_rpc_receipt:{_safe_rpc_name(rpc_url)}",
             "blockNumber": receipt.get("blockNumber"),
             "confirmations": confirmations,
-            "timeStamp": str(int(tx_timestamp)) if tx_timestamp is not None else "",
+            "blockHash": block_hash,
+            "finalized": True,
+            "timeStamp": str(tx_timestamp),
         }, None
 
     if actual_values:
         return None, f"Transaction found, but amount does not match. Received: {', '.join(actual_values[:3])} USDT"
     return None, f"Transaction found, but it is not a {cfg.display_name} transfer to your payment wallet"
 
-
-async def _receipt_block_timestamp(rpc_url: str, block_number) -> int | None:
-    if not block_number:
-        return None
-    try:
-        block = await _rpc_call(rpc_url, "eth_getBlockByNumber", [block_number, False])
-        if not isinstance(block, dict):
-            return None
-        return _parse_int(block.get("timestamp"))
-    except Exception:
-        return None
-
-
-# ───────────────────────── HELPERS ─────────────────────────
 
 async def _http_get_json(url: str, params: dict[str, Any]) -> dict:
     timeout = aiohttp.ClientTimeout(total=15)
@@ -651,19 +659,18 @@ def _match_api_transfer(cfg: UsdtNetworkConfig, transfers: list[dict], expected:
         try:
             if int(tx.get("timeStamp", "0") or 0) < cutoff:
                 continue
-        except ValueError:
+        except (TypeError, ValueError):
             continue
 
-        if tx.get("to", "").lower() != wallet:
+        if str(tx.get("to") or "").lower() != wallet:
             continue
 
-        if tx.get("contractAddress", cfg.contract).lower() != contract:
+        if str(tx.get("contractAddress") or "").lower() != contract:
             continue
 
         try:
-            decimals = int(tx.get("tokenDecimal", str(cfg.decimals)) or cfg.decimals)
-            value = Decimal(tx.get("value", "0")) / (Decimal(10) ** decimals)
-        except (InvalidOperation, ValueError):
+            value = Decimal(int(tx.get("value", "0"))) / (Decimal(10) ** cfg.decimals)
+        except (InvalidOperation, TypeError, ValueError):
             continue
 
         match = _amount_match_details(value, expected)
@@ -696,7 +703,7 @@ def _to_decimal(value: float | str | Decimal) -> Decimal | None:
 
 def _normalize_tx_hash(txn_hash: str | None) -> str:
     raw = str(txn_hash or "").strip()
-    match = re.search(r"0x[a-fA-F0-9]{64}", raw)
+    match = re.fullmatch(r"0x[a-fA-F0-9]{64}", raw, re.IGNORECASE)
     return match.group(0).lower() if match else ""
 
 
@@ -725,11 +732,7 @@ def _parse_int(value) -> int | None:
 
 def _api_tx_has_required_confirmations(cfg: UsdtNetworkConfig, tx: dict) -> bool:
     confirmations = _parse_int(tx.get("confirmations"))
-    if confirmations is None:
-        # Most explorer token-transfer APIs include confirmations. If missing, do
-        # not block a valid result because the RPC fallback also enforces the rule.
-        return True
-    return confirmations >= cfg.required_confirmations
+    return confirmations is not None and confirmations >= cfg.required_confirmations
 
 
 def _amount_match_details(actual: Decimal, expected: Decimal) -> dict | None:
@@ -756,7 +759,7 @@ def _amount_match_details_with_tolerance(actual: Decimal, expected: Decimal, tol
     """Return match metadata when actual is within manual verification tolerance."""
     try:
         expected_q = _expected_decimal(expected)
-        diff = abs(actual - expected_q).quantize(USDT_LEGACY_QUANT)
+        diff = abs(actual - expected_q)
         if diff > tolerance:
             return None
     except Exception:

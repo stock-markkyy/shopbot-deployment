@@ -121,7 +121,8 @@ def create_payment_quote(db, row, method, amount, now, timeout_minutes, *, owner
     # Expired quotes no longer occupy an amount. The old invoice can still be checked
     # using the transaction timestamp and its original payment window.
     crypto = method["kind"] == "crypto"
-    if crypto:
+    unique_amount = crypto or method["id"] == "binance"
+    if unique_amount:
         db.pending_payments.update_many(
             {"web_pay_before": {"$lte": start}, "web_open_amount": {"$exists": True}},
             {"$unset": {"web_open_amount": ""}},
@@ -129,14 +130,16 @@ def create_payment_quote(db, row, method, amount, now, timeout_minutes, *, owner
     row.update(web_deposit=True, method=method["id"], web_method=method, status="web_payment_open",
                currency="usdt", expected_usdt=float(amount), created_at=start,
                web_pay_before=start + timeout_minutes * 60)
-    for _ in range(12 if crypto else 1):
-        if crypto:
+    for _ in range(12 if unique_amount else 1):
+        if unique_amount:
             # Leave the bot's 3-decimal transfer amounts in their own range.
             millistep, microstep = divmod(secrets.randbelow(10 * 999), 999)
             suffix = millistep * 1000 + microstep + 1
             total = amount.quantize(MINOR, rounding=ROUND_UP) + suffix * MICRO
-            row.update(web_open_amount=f"{method['network']}:{total:.6f}",
-                       web_pay_amount=f"{total:.6f}", usdt_network=method["network"])
+            scope = method["network"] if crypto else "binance"
+            row.update(web_open_amount=f"{scope}:{total:.6f}", web_pay_amount=f"{total:.6f}")
+            if crypto:
+                row["usdt_network"] = scope
         else:
             total = (amount * Decimal(method["rate"])).quantize(MINOR, rounding=ROUND_UP)
             row["web_pay_amount"] = f"{total:.2f}"
@@ -173,30 +176,86 @@ def settle_deposit(db, row, now):
 def submit_manual(db, row, reference, now):
     if not REFERENCE.fullmatch(reference):
         raise DepositError("Enter the transaction reference shown by your payment provider.")
+    db.pending_payments.update_one(
+        {"_id": row["_id"], "status": "web_payment_open"},
+        {"$set": {"status": REVIEW, "web_reference": reference, "web_submitted_at": now}},
+    )
+
+
+def manual_settlement_fields(db, row, reference):
+    """Claim the independently verified provider reference when the review commits."""
+    if not REFERENCE.fullmatch(reference):
+        raise DepositError("Enter the transaction ID shown in the receiving account.")
+    key = reference.casefold()
+    legacy_ref = {"$regex": f"^{re.escape(reference)}$", "$options": "i"}
+    rows = db.pending_payments
     try:
-        db.pending_payments.update_one(
-            {"_id": row["_id"], "status": "web_payment_open"},
-            {"$set": {"status": REVIEW, "web_reference": reference,
-                      "web_proof_key": f"{row['method']}:{reference.casefold()}", "web_submitted_at": now}},
-        )
-    except DuplicateKeyError as error:
-        raise DepositError("That payment reference has already been submitted.") from error
+        rows.create_index("manual_verified_reference", unique=True, sparse=True)
+    except OperationFailure as error:
+        raise DepositError("Manual payment reference checks are unavailable.") from error
+    if rows.find_one({"_id": {"$ne": row["_id"]}, "status": {"$in": ["approved", "completed", "web_payment_verified"]},
+                      "$or": [{"upi_txn_id": legacy_ref},
+                              {"web_reference": legacy_ref, "web_method.kind": "manual", "method": {"$ne": "binance"}}]},
+                     {"_id": 1}):
+        raise DepositError("That transaction is already assigned to another payment.")
+    return {"manual_verified_reference": key, "payment_verification_source": "provider_statement"}
 
 
-def review_deposit(db, row, *, approve, reviewer, now, settle=settle_deposit):
+def binance_settlement_fields(db, row, reference, *, settings, deadline):
+    from utils.binance_pay import check_binance_pay_received_detailed
+
+    if not REFERENCE.fullmatch(reference):
+        raise DepositError("Enter the Binance Pay transaction ID shown in the receiving account.")
+    try:
+        created = float(row["created_at"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise DepositError("The payment creation time could not be verified.") from error
+    expected = row.get("web_pay_amount") or (row.get("payment_details") or {}).get("binance_unique_usdt") or row.get("unique_usdt") or row.get("expected_usdt")
+
+    async def fetch():
+        return await asyncio.wait_for(check_binance_pay_received_detailed(
+            expected, created, transaction_id=reference, expires_at=deadline, settings=settings,
+        ), timeout=20)
+
+    try:
+        result = asyncio.run(fetch())
+    except TimeoutError as error:
+        raise DepositError("Binance Pay verification timed out. Try again in a moment.") from error
+    if not result.found:
+        raise DepositError("No matching incoming payment was verified in Binance Pay. Check the transaction ID and API setup.")
+    tx_id = result.transaction["transactionId"].casefold()
+    rows = db.pending_payments
+    try:
+        rows.create_index("binance_transaction_id", unique=True, sparse=True)
+    except OperationFailure as error:
+        raise DepositError("Binance Pay transaction uniqueness could not be verified.") from error
+    if rows.find_one({"_id": {"$ne": row["_id"]},
+                      "binance_transaction_id": {"$regex": f"^{re.escape(tx_id)}$", "$options": "i"}}, {"_id": 1}):
+        raise DepositError("That Binance Pay transaction is already assigned to another payment.")
+    return {"binance_transaction_id": tx_id, "binance_auto_verified": True,
+            "payment_verification_source": "binance_pay_history"}
+
+
+def review_deposit(db, row, *, approve, reviewer, now, settle=settle_deposit,
+                   verified_reference="", provider_checked=False, binance_settings=None):
     if approve and row["status"] in {"web_payment_verified", "completed"}:
         return settle(db, row, now)
     fields = {"status": "web_payment_verified" if approve else "rejected",
               "reviewed_at": now, "reviewed_by": reviewer}
     update = {"$set": fields}
-    if approve and row["method"] == "binance":
-        try:
-            db.pending_payments.create_index("binance_transaction_id", unique=True, sparse=True)
-        except OperationFailure as error:
-            raise DepositError("Binance Pay transaction IDs could not be checked. Review the payment index before approving.") from error
-        fields["binance_transaction_id"] = row["web_reference"]
-    if not approve:
-        update["$unset"] = {"web_proof_key": ""}
+    if row["status"] != REVIEW:
+        return False
+    if approve:
+        if verified_reference.casefold() != str(row.get("web_reference") or "").casefold():
+            raise DepositError("The receiving account transaction ID must match the reference on this payment.")
+        if row["method"] == "binance":
+            fields.update(binance_settlement_fields(db, row, verified_reference,
+                                                   settings=binance_settings, deadline=row["web_pay_before"]))
+        else:
+            if not provider_checked:
+                raise DepositError("Confirm the incoming payment in the receiving account before approving.")
+            fields.update(manual_settlement_fields(db, row, verified_reference))
+    update["$unset"] = {"web_proof_key": "", "web_open_amount": ""}
     try:
         reviewed = db.pending_payments.find_one_and_update(
             {"_id": row["_id"], "status": REVIEW}, update, return_document=ReturnDocument.AFTER,
@@ -238,7 +297,7 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_depos
     db.pending_payments.update_one({"_id": row["_id"], "status": "web_payment_open"},
                                    {"$set": {"web_last_hash": txn_hash}})
     result = verify_transfer(row, txn_hash)
-    if not result.found:
+    if not result.found or (result.tx or {}).get("finalized") is not True:
         raise DepositError("A confirmed transfer didn’t match yet. Check the network and exact amount, or try again after it confirms.")
     tx = result.tx or {}
     try:
@@ -253,7 +312,7 @@ def verify_crypto(db, row, txn_hash, *, find_used_hash, now, settle=settle_depos
         verified = db.pending_payments.find_one_and_update(
             {"_id": row["_id"], "status": "web_payment_open"},
             {"$set": {"status": "web_payment_verified", "confirmed_at": now, "usdt_auto_verified": True,
-                      "usdt_transaction_hash": txn_hash, "usdt_txn_hash_key": f"{row['usdt_network']}:{txn_hash}",
+                      "usdt_transaction_hash": txn_hash, "usdt_finalized": True,
                       "usdt_transaction_amount": row["web_pay_amount"], "usdt_expected_amount": row["web_pay_amount"],
                       "usdt_match_type": "exact"}},
             return_document=ReturnDocument.AFTER,

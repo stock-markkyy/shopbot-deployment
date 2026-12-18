@@ -26,7 +26,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument, UpdateOne
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, OperationFailure
 from bson import ObjectId
 from config import MONGO_URI, DB_NAME, MONGO_TLS_ALLOW_INVALID_CERTIFICATES, is_admin_id
 from utils.update_context import current_upserts, timed
@@ -3810,8 +3810,10 @@ def _usdt_tx_hash_exact_query(txn_hash: str) -> dict:
     return {
         "$or": [
             {"usdt_transaction_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
-            {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
-            {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"}},
+            {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"},
+             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
+            {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"},
+             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
         ]
     }
 
@@ -3832,125 +3834,58 @@ async def find_used_usdt_tx_hash(txn_hash: str | None, exclude_ref_id: str | Non
     return await get_db().pending_payments.find_one(query)
 
 
-async def confirm_pending_usdt_payment_if_waiting(ref_id: str, transaction: dict | None = None) -> Optional[dict]:
-    """Atomically mark a waiting BEP20 payment as confirmed.
+async def _claim_usdt_payment(ref_id: str, transaction: dict | None, status: str, *, manual=False):
+    tx = transaction or {}
+    tx_hash = _usdt_tx_hash_from_transaction(tx)
+    if tx.get("finalized") is not True or not is_valid_usdt_tx_hash(tx_hash):
+        return None
+    if await find_used_usdt_tx_hash(tx_hash, exclude_ref_id=ref_id):
+        return None
 
-    When a transaction hash is available, store it and refuse to reuse the same
-    hash for another order/top-up. This is important now that tiny USDT rounding
-    differences are tolerated.
-    """
-    tx_hash = _usdt_tx_hash_from_transaction(transaction)
-    database = get_db()
-    update = {
+    network = normalize_usdt_network_key(tx.get("network"))
+    rows = get_db().pending_payments
+    now = datetime.now(timezone.utc)
+    fields = {
         "status": "confirmed",
-        "confirmed_at": datetime.now(timezone.utc),
-    }
-
-    if tx_hash:
-        duplicate = await find_used_usdt_tx_hash(tx_hash, exclude_ref_id=ref_id)
-        if duplicate:
-            return None
-        update.update({
-            "usdt_auto_verified": True,
-            "usdt_transaction_hash": tx_hash,
-            "usdt_txn_hash_key": make_usdt_tx_hash_key((transaction or {}).get("network"), tx_hash),
-            "usdt_network": normalize_usdt_network_key((transaction or {}).get("network")),
-            "usdt_transaction_amount": str((transaction or {}).get("match_actual_usdt") or (transaction or {}).get("value_usdt") or ""),
-            "usdt_expected_amount": str((transaction or {}).get("match_expected_usdt") or ""),
-            "usdt_amount_difference": str((transaction or {}).get("match_difference_usdt") or ""),
-            "usdt_match_type": str((transaction or {}).get("match_type") or ""),
-            "usdt_transaction_source": str((transaction or {}).get("source") or ""),
-        })
-
-    try:
-        return await database.pending_payments.find_one_and_update(
-            {"ref_id": ref_id, "status": "waiting"},
-            {"$set": update},
-            return_document=ReturnDocument.AFTER,
-        )
-    except DuplicateKeyError:
-        # A concurrent verifier already used the same BEP20 transaction hash.
-        return None
-
-
-async def confirm_expired_usdt_payment(ref_id: str, transaction: dict | None = None) -> Optional[dict]:
-    """Mark an expired BEP20 row as confirmed when a late transaction is found."""
-    tx_hash = _usdt_tx_hash_from_transaction(transaction)
-    database = get_db()
-    update = {
-        "status": "confirmed",
-        "confirmed_at": datetime.now(timezone.utc),
-    }
-    if tx_hash:
-        duplicate = await find_used_usdt_tx_hash(tx_hash, exclude_ref_id=ref_id)
-        if duplicate:
-            return None
-        update.update({
-            "usdt_auto_verified": True,
-            "usdt_transaction_hash": tx_hash,
-            "usdt_txn_hash_key": make_usdt_tx_hash_key((transaction or {}).get("network"), tx_hash),
-            "usdt_network": normalize_usdt_network_key((transaction or {}).get("network")),
-            "usdt_transaction_amount": str((transaction or {}).get("match_actual_usdt") or (transaction or {}).get("value_usdt") or ""),
-            "usdt_expected_amount": str((transaction or {}).get("match_expected_usdt") or ""),
-            "usdt_amount_difference": str((transaction or {}).get("match_difference_usdt") or ""),
-            "usdt_match_type": str((transaction or {}).get("match_type") or ""),
-            "usdt_transaction_source": str((transaction or {}).get("source") or ""),
-        })
-    try:
-        return await database.pending_payments.find_one_and_update(
-            {"ref_id": ref_id, "status": "expired"},
-            {"$set": update},
-            return_document=ReturnDocument.AFTER,
-        )
-    except DuplicateKeyError:
-        return None
-
-
-async def confirm_manual_usdt_payment_if_waiting(ref_id: str, transaction: dict | None = None) -> Optional[dict]:
-    """Atomically confirm a waiting payment from a manually submitted tx hash.
-
-    Used only after the submitted transaction hash has been verified on-chain
-    against the correct network, USDT contract, receiver wallet, confirmations,
-    payment creation time, and manual amount tolerance.
-    """
-    tx_hash = _usdt_tx_hash_from_transaction(transaction)
-    if not tx_hash:
-        return None
-
-    duplicate = await find_used_usdt_tx_hash(tx_hash, exclude_ref_id=ref_id)
-    if duplicate:
-        return None
-
-    network = normalize_usdt_network_key((transaction or {}).get("network"))
-    update = {
-        "status": "confirmed",
-        "confirmed_at": datetime.now(timezone.utc),
+        "confirmed_at": now,
         "usdt_auto_verified": True,
-        "usdt_manual_hash_auto_verified": True,
-        "usdt_txn_hash": tx_hash,
+        "usdt_finalized": True,
         "usdt_transaction_hash": tx_hash,
-        "usdt_txn_hash_key": make_usdt_tx_hash_key(network, tx_hash),
         "usdt_network": network,
-        "usdt_transaction_amount": str((transaction or {}).get("match_actual_usdt") or (transaction or {}).get("value_usdt") or ""),
-        "usdt_expected_amount": str((transaction or {}).get("match_expected_usdt") or ""),
-        "usdt_amount_difference": str((transaction or {}).get("match_difference_usdt") or ""),
-        "usdt_match_type": str((transaction or {}).get("match_type") or ""),
-        "usdt_transaction_source": str((transaction or {}).get("source") or ""),
-        "usdt_manual_auto_check_result": "passed",
-        "usdt_manual_auto_check_reason": "",
-        "usdt_manual_auto_checked_at": datetime.now(timezone.utc),
+        "usdt_transaction_amount": str(tx.get("match_actual_usdt") or tx.get("value_usdt") or ""),
+        "usdt_expected_amount": str(tx.get("match_expected_usdt") or ""),
+        "usdt_amount_difference": str(tx.get("match_difference_usdt") or ""),
+        "usdt_match_type": str(tx.get("match_type") or ""),
+        "usdt_transaction_source": str(tx.get("source") or ""),
     }
-
+    if manual:
+        fields.update(usdt_manual_hash_auto_verified=True, usdt_manual_auto_check_result="passed",
+                      usdt_manual_auto_check_reason="", usdt_manual_auto_checked_at=now)
     try:
-        return await get_db().pending_payments.find_one_and_update(
-            {"ref_id": ref_id, "status": "waiting"},
-            {"$set": update},
-            return_document=ReturnDocument.AFTER,
+        await rows.create_index("usdt_transaction_hash", unique=True,
+                                name="uniq_usdt_transaction_hash_nonempty",
+                                partialFilterExpression={"usdt_transaction_hash": {"$type": "string", "$gt": ""}})
+        return await rows.find_one_and_update(
+            {"ref_id": ref_id, "status": status, "method": {"$in": ["usdt", "polygon"]}},
+            {"$set": fields}, return_document=ReturnDocument.AFTER,
         )
     except DuplicateKeyError:
         return None
+    except OperationFailure:
+        logger.error("Could not safely claim a USDT payment; verify the transaction index")
+        return None
 
 
+async def confirm_pending_usdt_payment_if_waiting(ref_id: str, transaction: dict | None = None):
+    return await _claim_usdt_payment(ref_id, transaction, "waiting")
+
+
+async def confirm_expired_usdt_payment(ref_id: str, transaction: dict | None = None):
+    return await _claim_usdt_payment(ref_id, transaction, "expired")
+
+
+async def confirm_manual_usdt_payment_if_waiting(ref_id: str, transaction: dict | None = None):
+    return await _claim_usdt_payment(ref_id, transaction, "waiting", manual=True)
 
 
 async def record_usdt_manual_auto_check_result(
@@ -4006,13 +3941,13 @@ async def confirm_pending_binance_payment_if_waiting(ref_id: str, transaction: d
     reused for another order/top-up. A unique sparse index is created at bot
     startup; this helper also performs a defensive duplicate check for older DBs.
     """
-    tx_id = str((transaction or {}).get("transactionId") or (transaction or {}).get("tranId") or "").strip()
+    tx_id = str((transaction or {}).get("transactionId") or (transaction or {}).get("tranId") or "").strip().casefold()
     if not tx_id:
         return None
 
     database = get_db()
     duplicate = await database.pending_payments.find_one({
-        "binance_transaction_id": tx_id,
+        "binance_transaction_id": {"$regex": f"^{re.escape(tx_id)}$", "$options": "i"},
         "ref_id": {"$ne": ref_id},
     })
     if duplicate:
@@ -4033,6 +3968,7 @@ async def confirm_pending_binance_payment_if_waiting(ref_id: str, transaction: d
         update["binance_payer_id"] = str(payer.get("binanceId") or "").strip()
 
     try:
+        await database.pending_payments.create_index("binance_transaction_id", unique=True, sparse=True)
         return await database.pending_payments.find_one_and_update(
             {"ref_id": ref_id, "method": "binance", "status": "waiting"},
             {"$set": update},
@@ -4139,8 +4075,7 @@ async def set_usdt_manual_details(ref_id: str, txn_hash: str, screenshot_file_id
     if duplicate:
         return False
     update = {
-        "usdt_txn_hash": normalized_hash,
-        "usdt_txn_hash_key": make_usdt_tx_hash_key(network, normalized_hash),
+        "usdt_submitted_hash": normalized_hash,
         "usdt_network": normalize_usdt_network_key(network),
         "status": "usdt_manual_submitted",
     }
@@ -4374,7 +4309,7 @@ async def get_used_binance_transaction_ids() -> set[str]:
         {"binance_transaction_id": {"$exists": True, "$ne": ""}},
         {"binance_transaction_id": 1},
     ).to_list(length=None)
-    return {str(row.get("binance_transaction_id") or "").strip() for row in rows if row.get("binance_transaction_id")}
+    return {str(row["binance_transaction_id"]).strip().casefold() for row in rows if row.get("binance_transaction_id")}
 
 
 async def get_used_usdt_transaction_hashes() -> set[str]:
