@@ -68,6 +68,11 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
         </> : <div className="empty"><h3>No products listed yet</h3><p>New listings will appear here when the shop adds them.</p></div>}
       </div>
     </section>
+    <section className="wrap store-section">
+      <h2>Shop digital subscriptions at {context.shop_name}</h2>
+      <p>Compare AI tools, streaming plans, VPNs and design software. Check each plan’s duration, region and warranty before paying in USDT.</p>
+      <a className="text-link" href="/about">About {context.shop_name} and digital delivery <Arrow /></a>
+    </section>
   </>;
 }
 
@@ -186,7 +191,10 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           {!plan_details && warranty && <p>Warranty · {warranty}</p>}
         </details>}
         <details><summary>How do I get my purchase?</summary>
-          <p>After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>
+          <p>Delivery is online. There’s no parcel or shipping charge. After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>
+        </details>
+        <details><summary>What if I need a replacement or refund?</summary>
+          <p>Check the warranty and terms on this plan before you pay. If your purchase doesn’t work, open the receipt and choose “Request a replacement” where available. For refund questions, <a className="text-link" href="/help#support-contact">contact support</a> with your order reference. Keep passwords and activation codes private.</p>
         </details>
         {available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}
         <div className="button-row">

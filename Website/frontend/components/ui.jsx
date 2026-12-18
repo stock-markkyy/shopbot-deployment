@@ -87,7 +87,7 @@ export function ProductCard({ product }) {
       </div>
       <div className="product-card-foot">
         <div className="product-price"><strong>{money(product.price)}</strong><small>USDT</small></div>
-        <a className="product-open" href={path('/product', product.id)} aria-label={`View ${product.name}`}>View<span className="sr-only"> {product.name}</span> <Arrow direction="up" /></a>
+        <a className="product-open" href={product.public_path || path('/product', product.id)} aria-label={`View ${product.name}`}>View<span className="sr-only"> {product.name}</span> <Arrow direction="up" /></a>
       </div>
     </div>
   </article>;
