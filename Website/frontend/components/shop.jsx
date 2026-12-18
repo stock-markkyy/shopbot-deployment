@@ -268,6 +268,10 @@ export function Cart({ cart_items, maintenance, context }) {
 }
 
 const topics = [
+  ['profile', 'How do I change my profile photo or username?', 'Go to Account → Profile. Choose a JPG, PNG or WebP up to 5 MB, enter a unique username and select Save profile. You can also remove your photo here. Your sign-in email stays the same.', '/profile', 'Edit profile'],
+  ['restock', 'Where is my restock email?', 'Check the inbox of the account you used when you requested the alert, including Spam and Promotions. Alerts apply to the exact plan you selected and do not reserve stock.', '/blog/where-restock-emails-go', 'Check your alert'],
+  ['quantities', 'Why can’t I increase the quantity?', 'The + button stops at the current order limit for that plan. If you need more, contact support with the plan name and quantity before paying.', '/help#support-contact', 'Contact support'],
+  ['paid-order', 'My order says paid. Where is my delivery?', 'Paid means your payment was confirmed. Open the order to check delivery progress. If the delivery estimate has passed, contact support with your order reference. Please don’t pay twice.', '/orders', 'Check orders'],
   ['email-wallet', 'Can I use Stock Markky without Telegram?', 'Yes. Sign up with your email, verify the code in your inbox, then choose Create my wallet on your dashboard. You can add funds, pay for products and open deliveries on the website.', '/signup', 'Create an account'],
   ['wallet-choice', 'Which wallet should I choose?', 'If you already use the bot, choose Connect my Telegram wallet to access your existing balance and orders. Otherwise, choose Create my wallet to start with 0 USDT. You can’t switch wallets after setup or combine their balances.', '/wallet', 'Open wallet'],
   ['wallet', 'How do I add funds to my balance?', 'Open Wallet, select Add funds, choose a payment method and enter the amount in USDT. Follow the instructions on the deposit page. For a crypto transfer, check the network, address and exact amount before sending.', '/wallet', 'Open wallet'],
@@ -290,7 +294,7 @@ export function Help({ telegram_url, email_url }) {
       <section className="faq-list" data-help-topics>
         <div className="help-search-field" data-help-controls hidden>
           <label htmlFor="help-search">Search help</label>
-          <input id="help-search" className="help-search" type="search" placeholder="Try email wallet, pending deposit or guest order" data-help-search />
+          <input id="help-search" className="help-search" type="search" placeholder="Try profile, restock alert or guest order" data-help-search />
         </div>
         <p className="notice" data-help-empty hidden role="status">No matching answers. Try another word or contact support.</p>
         {topics.map(([id, question, answer, href, label]) => <details className="card" id={id} key={id}>

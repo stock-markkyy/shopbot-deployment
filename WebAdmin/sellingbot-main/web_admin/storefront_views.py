@@ -127,6 +127,8 @@ def page_response(view, context, data, *, category_kind, display_date):
     common = select(context, ("country","ngn","ga", "trust", "shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
     account, wallet = context["account"], context["wallet"]
     common["account"] = ({"email": account["_id"], "name": account.get("name") or "",
+                          "username": account.get("shop_handle", ""),
+                          "photo": "/images/me/avatar/" + account["avatar_version"] + ".webp" if account.get("avatar_version") else "",
                           "linked": bool(account.get("telegram_user_id")),
                           "email_wallet": bool(account.get("web_wallet_id")),
                           "activating": bool(account.get("web_wallet_pending"))} if account else None)

@@ -193,6 +193,13 @@ def _membership(shop, db, user_id):
 
 
 def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=TELEGRAM_CALLBACK_PATH, next_frontend=False):
+    class ShopRequest(Flask.request_class):
+        @property
+        def max_content_length(self):
+            if self.endpoint == "profile" and self.method == "POST":
+                return listing_settings.MAX_IMAGE_BYTES + 65536
+            return super().max_content_length
+
     app = Flask(__name__, static_folder="static/storefront", static_url_path="/assets", template_folder="templates/storefront")
     app.db = db
     secret = os.getenv("STOREFRONT_SECRET_KEY", "").strip()
@@ -223,8 +230,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         SHOP_TELEGRAM_CLIENT_ID=os.getenv("TELEGRAM_LOGIN_CLIENT_ID", "").strip(),
         SHOP_TELEGRAM_SECRET=os.getenv("TELEGRAM_LOGIN_CLIENT_SECRET", "").strip(),
     )
+    app.request_class = ShopRequest
     app.extensions["shop_telegram_jwks"] = TelegramSigningKeyClient(TELEGRAM_ISSUER + "/.well-known/jwks.json", timeout=6)
     app.config["SHOP_CRYPTO_DEPOSITS"] = deposits.ensure_deposit_indexes(db)
+    db.storefront_accounts.create_index("shop_handle", unique=True, sparse=True)
     db.storefront_accounts.create_index("telegram_user_id", unique=True, sparse=True)
     db.storefront_email_challenges.create_index("expires_at", expireAfterSeconds=0)
     db.website_alerts.create_index("accepted_record_expires_at", expireAfterSeconds=0)
@@ -255,7 +264,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if request.endpoint in {"login", "wallet", "deposit", "signup"}:
             remember_quantity(request.args.get("product"), request.args.get("quantity"))
         email = session.get("email")
-        g.account = db.storefront_accounts.find_one({"_id": email}, {"password_hash": 0}) if email else None
+        g.account = db.storefront_accounts.find_one({"_id": email}, {"password_hash": 0, "avatar_data": 0}) if email else None
         if email and (not g.account or g.account.get("auth_version") != session.get("auth_version")):
             g.account = None
             for key in ("email", "auth_version", "telegram_link"):
@@ -1011,23 +1020,67 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                                now_ts=shop.utcnow().timestamp(), ready=telegram_ready(app.config),
                                checkout_product=session.get("checkout_product"))
 
+    @app.get("/images/me/avatar/<version>.webp")
+    def my_avatar(version):
+        if not g.account or version != g.account.get("avatar_version"):
+            abort(404)
+        row = db.storefront_accounts.find_one({"_id": g.account["_id"], "avatar_version": version},
+                                              {"avatar_data": 1})
+        if not row or not row.get("avatar_data"):
+            abort(404)
+        return send_file(BytesIO(row["avatar_data"]), mimetype="image/webp", conditional=False)
+
     @app.route("/profile", methods=["GET", "POST"])
     def profile():
         if not g.account:
             return redirect(url_for("login"))
         if request.method == "POST":
-            check_csrf()
+            from werkzeug.exceptions import RequestEntityTooLarge
+            try:
+                check_csrf()
+            except RequestEntityTooLarge:
+                flash("Choose a profile photo up to 5 MB.")
+                return redirect(url_for("profile"))
+            if rate_limit(db, "profile:" + g.account["_id"], 10):
+                flash("Please wait a minute before editing your profile again.")
+                return redirect(url_for("profile"))
             name = " ".join(request.form.get("name", "").split())
             if not 1 <= len(name) <= 80 or not name.isprintable():
                 flash("Enter a display name between 1 and 80 characters.")
                 return redirect(url_for("profile"))
-            updated = db.storefront_accounts.update_one(
-                {"_id": g.account["_id"], "auth_version": g.account.get("auth_version")},
-                {"$set": {"name": name}},
-            )
+            changes = {"$set": {"name": name}}
+            remove = {}
+            if "username" in request.form:
+                handle = request.form["username"].strip().removeprefix("@").lower()
+                if not handle:
+                    remove["shop_handle"] = ""
+                elif (not re.fullmatch(r"[a-z][a-z0-9_]{2,23}", handle)
+                      or handle.replace("_", "") in {"admin", "support", "help", "staff", "stockmarkky", "stockmarkkyy", "owner", "moderator"}):
+                    flash("Choose another username. Start with a letter and use 3–24 letters, numbers or underscores.")
+                    return redirect(url_for("profile"))
+                else:
+                    changes["$set"]["shop_handle"] = handle
+            photo = request.files.get("photo")
+            if request.form.get("remove_photo") == "1":
+                remove.update(avatar_data="", avatar_version="")
+            elif photo and photo.filename:
+                try:
+                    image = listing_settings.prepare_image(photo, edge=256)
+                except listing_settings.ListingError as error:
+                    flash(str(error))
+                    return redirect(url_for("profile"))
+                changes["$set"].update(avatar_data=image["image_data"], avatar_version=secrets.token_hex(12))
+            if remove:
+                changes["$unset"] = remove
+            try:
+                updated = db.storefront_accounts.update_one(
+                    {"_id": g.account["_id"], "auth_version": g.account.get("auth_version")}, changes)
+            except DuplicateKeyError:
+                flash("That username is taken. Try another one.")
+                return redirect(url_for("profile"))
             if not updated.matched_count:
                 return redirect(url_for("login"))
-            flash("Display name updated.")
+            flash("Profile saved.")
             return redirect(url_for("profile"))
         return render_page("profile.html")
 
@@ -1792,7 +1845,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     @app.errorhandler(405)
     @app.errorhandler(503)
     def error_page(error):
-        if request.endpoint == "product_image":
+        if request.endpoint in {"product_image", "my_avatar"}:
             return "", error.code
         return render_page("error.html", code=error.code), error.code
 

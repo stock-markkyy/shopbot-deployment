@@ -15,10 +15,11 @@ function Brand({ name }) {
 function AccountMenu({ account, wallet, csrf_token }) {
   return <details className="account-dropdown" data-account-menu>
     <summary className="account-pill account-trigger" aria-label="Account">
-      <span className="account-avatar" aria-hidden="true">{(account.name || account.email)[0]?.toUpperCase()}</span>
+      <span className="account-avatar" aria-hidden="true">{account.photo ? <img src={account.photo} alt="" /> : (account.name || account.username || account.email)[0]?.toUpperCase()}</span>
       <span className="account-label">Account</span> <span className="account-caret" aria-hidden="true" />
     </summary>
     <div className="account-popover">
+      {account.username && <strong className="menu-email">@{account.username}</strong>}
       <p className="menu-email">{account.email}</p>
       <nav aria-label="Account menu">
         <a href="/dashboard">Overview <Arrow /></a>
@@ -128,7 +129,7 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       <meta name="theme-color" content="#ffffff" />
       <link rel="icon" type="image/svg+xml" href="/assets/cart-tab.svg" />
       <link rel="preload" href="/assets/shop-sans.woff" as="font" type="font/woff" crossOrigin="anonymous" />
-      <link rel="stylesheet" href="/assets/shop.css?v=36" />
+      <link rel="stylesheet" href="/assets/shop.css?v=37" />
       <link rel="stylesheet" href="/assets/shopping.css?v=1" />
       <link rel="stylesheet" href="/assets/passes.css?v=3" />
     </Head>

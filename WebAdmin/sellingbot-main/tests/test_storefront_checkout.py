@@ -1173,3 +1173,36 @@ def test_quantity_inputs_follow_saved_listing(settings, limit):
     db.storefront_listings.update_one({}, {"$set": {"allow_bulk": False}})
     assert get("/product/" + pid)["product"]["max"] == 2
     assert get(checkout)["product"]["max"] == 2
+
+
+def test_private_profile_photo_handle_and_removal():
+    from PIL import Image
+    from io import BytesIO
+    register(False)
+    photo = BytesIO()
+    Image.frombytes("RGB", (400, 400), os.urandom(480000)).save(photo, "PNG")
+    photo.seek(0)
+    post("/profile", name="Alex", username="@Alex_1", photo=(photo, "photo.png"))
+    account = client.get("/profile", headers={"X-Storefront-View":"next"}).json["context"]["account"]
+    assert account["username"] == "alex_1" and account["email"] == EMAIL
+    url = account["photo"]
+    response = client.get(url)
+    assert response.mimetype == "image/webp" and "no-store" in response.headers["Cache-Control"]
+    assert max(Image.open(BytesIO(response.data)).size) <= 256
+    assert app.test_client().get(url).status_code == 404
+    db.storefront_accounts.insert_one({"_id":"another@example.test", "shop_handle":"taken"})
+    for handle in ("TaKen", "admin", "xy", "weird!"):
+        post("/profile", name="Invalid", username=handle)
+        assert db.storefront_accounts.find_one({"_id":EMAIL})["name"] == "Alex"
+    post("/profile", name="Invalid", photo=(BytesIO(b"not a photo"), "test.png"))
+    assert client.get(url).status_code == 200
+    post("/profile", name="Alex", username="", remove_photo="1")
+    assert client.get(url).status_code == 404
+    assert "shop_handle" not in db.storefront_accounts.find_one({"_id":EMAIL})
+
+
+def test_restock_guide_is_published():
+    slug = "where-restock-emails-go"
+    assert slug in get("/blog")["guides"]
+    assert len(get("/blog/"+slug)["guides"][slug]["sections"]) == 4
+    assert "/blog/"+slug in client.get("/sitemap.xml").text
