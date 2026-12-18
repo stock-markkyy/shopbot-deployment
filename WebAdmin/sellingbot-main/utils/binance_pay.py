@@ -71,7 +71,8 @@ class _RuntimeBinanceConfig:
 
 def _amount_key(value: Any) -> Decimal | None:
     try:
-        return Decimal(str(value))
+        number = Decimal(str(value))
+        return number if number.is_finite() else None
     except (InvalidOperation, TypeError, ValueError):
         return None
 
@@ -102,14 +103,6 @@ def _amount_match_details(actual: Decimal, expected: Decimal) -> dict | None:
     }
 
 
-def _best_amount_match(amounts: list[Decimal], expected: Decimal) -> dict | None:
-    matches = [m for amount in amounts if (m := _amount_match_details(amount, expected)) is not None]
-    if not matches:
-        return None
-    # Exact match wins for this transaction row.
-    return sorted(matches, key=lambda m: (m["type"] != "exact", m["difference"]))[0]
-
-
 def _ms_from_created_at(created_at: Any) -> int:
     try:
         seconds = float(created_at)
@@ -128,7 +121,7 @@ def _int_setting(value: Any, default: int, *, minimum: int | None = None) -> int
     return parsed
 
 
-async def _load_runtime_config() -> _RuntimeBinanceConfig:
+async def _load_runtime_config(settings=None) -> _RuntimeBinanceConfig:
     """Load Binance API settings live from MongoDB, with config.py values as fallback.
 
     Earlier builds loaded these once at process startup. That meant saving or
@@ -143,18 +136,19 @@ async def _load_runtime_config() -> _RuntimeBinanceConfig:
     recv_window_ms = _int_setting(BINANCE_RECV_WINDOW_MS, 5000, minimum=1000)
     lookback_seconds = _int_setting(BINANCE_PAY_HISTORY_LOOKBACK_SECONDS, 3600, minimum=60)
 
-    try:
-        import database as db  # Imported lazily to avoid import-time cycles.
+    if settings is None:
+        try:
+            import database as db
 
-        settings = await db.get_setting("secret_settings", {})
-        if isinstance(settings, dict):
-            api_key = str(settings.get("binance_api_key") or api_key).strip()
-            api_secret = str(settings.get("binance_api_secret") or api_secret).strip()
-            base_url = str(settings.get("binance_api_base_url") or base_url).strip() or "https://api.binance.com"
-            recv_window_ms = _int_setting(settings.get("binance_recv_window_ms", recv_window_ms), recv_window_ms, minimum=1000)
-            lookback_seconds = _int_setting(settings.get("binance_pay_history_lookback_seconds", lookback_seconds), lookback_seconds, minimum=60)
-    except Exception as exc:
-        logger.warning("Could not reload Binance settings from DB; using startup settings: %s", exc)
+            settings = await db.get_setting("secret_settings", {})
+        except Exception:
+            logger.warning("Could not reload Binance settings from DB; using startup settings")
+    if isinstance(settings, dict):
+        api_key = str(settings.get("binance_api_key") or api_key).strip()
+        api_secret = str(settings.get("binance_api_secret") or api_secret).strip()
+        base_url = str(settings.get("binance_api_base_url") or base_url).strip()
+        recv_window_ms = _int_setting(settings.get("binance_recv_window_ms", recv_window_ms), recv_window_ms, minimum=1000)
+        lookback_seconds = _int_setting(settings.get("binance_pay_history_lookback_seconds", lookback_seconds), lookback_seconds, minimum=60)
 
     return _RuntimeBinanceConfig(
         api_key=api_key,
@@ -205,13 +199,14 @@ async def fetch_binance_pay_history(
     end_time_ms: int | None = None,
     *,
     limit: int = 100,
+    settings=None,
 ) -> BinancePayHistoryResult:
     """Fetch Binance Pay history from the authenticated account.
 
     Binance returns both incoming and outgoing Pay activity. Positive amounts are
     income, so matching code below ignores negative amounts.
     """
-    cfg = await _load_runtime_config()
+    cfg = await _load_runtime_config(settings)
     if not cfg.api_key or not cfg.api_secret:
         return BinancePayHistoryResult([], "Binance API key/secret is not configured in WebAdmin Secret Settings")
 
@@ -252,8 +247,8 @@ async def fetch_binance_pay_history(
         if status >= 400:
             return BinancePayHistoryResult([], f"Binance API HTTP {status}: {payload}")
     except Exception as exc:
-        logger.exception("Binance Pay history request failed: %s", exc)
-        return BinancePayHistoryResult([], f"Binance API request failed: {exc}")
+        logger.warning("Binance Pay history request failed: %s", type(exc).__name__)
+        return BinancePayHistoryResult([], "Binance Pay history request failed")
 
     if not isinstance(payload, dict):
         return BinancePayHistoryResult([], "Binance API returned an unexpected response")
@@ -270,81 +265,54 @@ async def fetch_binance_pay_history(
     return BinancePayHistoryResult([tx for tx in data if isinstance(tx, dict)])
 
 
-def _transaction_usdt_amounts(tx: dict[str, Any]) -> list[Decimal]:
-    """Return positive USDT amounts that could identify the payment."""
-    amounts: list[Decimal] = []
-
-    currency = str(tx.get("currency") or "").upper().strip()
-    if currency == "USDT":
-        amount = _amount_key(tx.get("amount"))
-        if amount is not None and amount > 0:
-            amounts.append(amount)
-
-    # Some Binance Pay rows can include per-asset details. Use this as a
-    # fallback so a row is still matchable when top-level metadata is unusual.
-    funds_detail = tx.get("fundsDetail")
-    if isinstance(funds_detail, list):
-        for item in funds_detail:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get("currency") or "").upper().strip() != "USDT":
-                continue
-            amount = _amount_key(item.get("amount"))
-            if amount is not None and amount > 0 and amount not in amounts:
-                amounts.append(amount)
-
-    return amounts
-
-
 def find_matching_binance_pay_transaction(
     transactions: list[dict[str, Any]],
     expected_usdt: Any,
     created_at: Any,
     *,
     used_transaction_ids: set[str] | None = None,
+    transaction_id: str | None = None,
+    expires_at: float | int | None = None,
 ) -> BinancePayCheckResult:
-    expected_amount = _amount_key(expected_usdt)
-    if expected_amount is None or expected_amount <= 0:
+    expected = _amount_key(expected_usdt)
+    if expected is None or expected <= 0:
         return BinancePayCheckResult(False, error="invalid expected Binance Pay amount")
 
     created_ms = _ms_from_created_at(created_at)
-    used_transaction_ids = used_transaction_ids or set()
-
-    # Oldest first is safer if several rows are returned with similar amounts.
-    sorted_transactions = sorted(transactions, key=lambda tx: int(tx.get("transactionTime") or 0))
-
-    for tx in sorted_transactions:
-        tx_id = str(tx.get("transactionId") or tx.get("tranId") or "").strip()
-        if not tx_id or tx_id in used_transaction_ids:
+    used = {str(key).casefold() for key in (used_transaction_ids or ())}
+    matches = []
+    for tx in transactions:
+        tx_id = str(tx.get("transactionId") or tx.get("tranId") or "").strip().casefold()
+        if not tx_id or tx_id in used or (transaction_id and tx_id != transaction_id.casefold()):
             continue
-
-        order_type = str(tx.get("orderType") or "").upper().strip()
-        # Personal Binance Pay sends usually appear as C2C. Merchant-style rows
-        # can be PAY. Keep C2C_HOLDING too because Binance documents it as a
-        # transfer to a new Binance user; refunds/payouts/remittance are ignored.
-        if order_type and order_type not in {"C2C", "PAY", "C2C_HOLDING"}:
+        if str(tx.get("orderType") or "").upper().strip() not in {"C2C", "PAY"}:
             continue
-
-        match = _best_amount_match(_transaction_usdt_amounts(tx), expected_amount)
+        if str(tx.get("currency") or "").upper().strip() != "USDT":
+            continue
+        status = str(tx.get("status") or tx.get("transactionStatus") or "").upper().strip()
+        if status and status not in {"SUCCESS", "COMPLETED", "PAID"}:
+            continue
+        actual = _amount_key(tx.get("amount"))
+        if actual is None or actual <= 0:
+            continue
+        match = _amount_match_details(actual, expected)
         if match is None:
             continue
-
         try:
-            tx_time = int(tx.get("transactionTime") or 0)
-        except (TypeError, ValueError):
-            tx_time = 0
-        if tx_time and tx_time + 30_000 < created_ms:
+            tx_time = int(tx["transactionTime"])
+        except (KeyError, TypeError, ValueError):
             continue
-
-        matched_tx = dict(tx)
-        matched_tx.update({
-            "match_actual_usdt": str(match["actual"]),
-            "match_expected_usdt": str(match["expected"]),
-            "match_difference_usdt": str(match["difference"]),
-            "match_type": match["type"],
-        })
-        return BinancePayCheckResult(True, transaction=matched_tx)
-
+        if tx_time < created_ms or tx_time > int(time.time() * 1000):
+            continue
+        if expires_at is not None and tx_time >= int(expires_at * 1000):
+            continue
+        matches.append((tx_time, {**tx, "transactionId": tx_id,
+                                  "match_actual_usdt": str(actual),
+                                  "match_expected_usdt": str(expected),
+                                  "match_difference_usdt": str(match["difference"]),
+                                  "match_type": match["type"]}))
+    if matches:
+        return BinancePayCheckResult(True, transaction=min(matches, key=lambda match: match[0])[1])
     return BinancePayCheckResult(False, error="matching incoming USDT Binance Pay transaction not found")
 
 
@@ -353,14 +321,18 @@ async def check_binance_pay_received_detailed(
     created_at: Any,
     *,
     used_transaction_ids: set[str] | None = None,
+    transaction_id: str | None = None,
+    expires_at: float | int | None = None,
+    settings=None,
 ) -> BinancePayCheckResult:
     start_ms = _ms_from_created_at(created_at)
-    history = await fetch_binance_pay_history(start_ms)
+    end_ms = min(int(expires_at * 1000), int(time.time() * 1000)) if expires_at is not None else None
+    history = await fetch_binance_pay_history(start_ms, end_ms, settings=settings)
     if not history.ok:
         return BinancePayCheckResult(False, error=history.error)
     return find_matching_binance_pay_transaction(
         history.transactions,
         expected_usdt,
         created_at,
-        used_transaction_ids=used_transaction_ids,
+        used_transaction_ids=used_transaction_ids, transaction_id=transaction_id, expires_at=expires_at,
     )

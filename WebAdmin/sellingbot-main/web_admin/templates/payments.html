@@ -95,7 +95,18 @@
             {% if p.status in ['upi_submitted','binance_submitted','usdt_manual_submitted','web_payment_submitted','web_payment_verified'] %}
               <div class="payment-action-stack">
                 <form method="post" action="{{ url_for('decide_payment', ref_id=p.ref_id, action='approve') }}" class="payment-action-form" data-confirm-payment-action data-confirm-action="approve" data-confirm-ref="{{ p.ref_id }}" data-confirm-method="{{ shown_method }}" data-confirm-amount="{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.web_deposit %}{{ p.web_pay_amount }} {{ p.web_method.unit }}{% elif p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}" data-confirm-user="{% if show_payment_user_identity %}{{ shown_user }}{% else %}Hidden{% endif %}" data-confirm-type="{{ shown_type }}">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="success action-button" type="submit">Approve</button>
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  {% if p.status in ['web_payment_submitted', 'upi_submitted', 'binance_submitted'] %}
+                    <label>Verified transaction ID
+                      <input name="verified_reference" required maxlength="128" autocomplete="off">
+                    </label>
+                    {% if p.method != 'binance' %}
+                      <label><input type="checkbox" name="provider_checked" value="yes" required>
+                        I matched the amount, currency, and recipient in the receiving account.
+                      </label>
+                    {% endif %}
+                  {% endif %}
+                  <button class="success action-button" type="submit">{% if p.status == 'web_payment_verified' %}Finish payment{% else %}Verify and approve{% endif %}</button>
                 </form>
                 {% if p.status != 'web_payment_verified' %}<form method="post" action="{{ url_for('decide_payment', ref_id=p.ref_id, action='reject') }}" class="payment-action-form" data-confirm-payment-action data-confirm-action="reject" data-confirm-ref="{{ p.ref_id }}" data-confirm-method="{{ shown_method }}" data-confirm-amount="{% if p.admin_wallet_action == 'remove' %}-{% elif p.admin_wallet_action == 'add' %}+{% endif %}{% if p.web_deposit %}{{ p.web_pay_amount }} {{ p.web_method.unit }}{% elif p.method == 'upi' or p.currency == 'inr' %}{{ money_inr(p.expected_inr or p.load_amount) }}{% else %}{{ money_usdt(p.expected_usdt or p.unique_usdt or p.load_amount) }}{% endif %}" data-confirm-user="{% if show_payment_user_identity %}{{ shown_user }}{% else %}Hidden{% endif %}" data-confirm-type="{{ shown_type }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger action-button" type="submit">Reject</button>
