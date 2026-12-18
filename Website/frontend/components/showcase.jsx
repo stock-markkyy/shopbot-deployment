@@ -76,7 +76,7 @@ export function PassFace({product:p, detail=false, index}) {
     <span className="sm-plan">{plan}</span>
     <span className="sm-term">{[p.term, stockLabel(p)].filter(Boolean).join(' · ')}</span>
     <span className="sm-stub">
-      <span data-long={price.length>8 || undefined}>{price} <small>USDT</small>
+      <span data-long={price.length>8 || undefined}>{price} <small>USD</small>
         {!!p.ngn && <small className="sm-est">≈ ₦{Math.round(p.ngn*p.price).toLocaleString('en-US')}</small>}</span>
       <span className="sm-bars" />
     </span>
@@ -87,7 +87,7 @@ export function PassFace({product:p, detail=false, index}) {
 
 export function Tile({ product:p, index }) {
   return <a className="sm-pass" href={p.public_path || path('/product',p.id)} draggable="false"
-    aria-label={['View '+p.name,p.choices>1 && p.choices+' plans',money(p.price)+' USDT',stockLabel(p)].filter(Boolean).join(' · ')}
+    aria-label={['View '+p.name,p.choices>1 && p.choices+' plans',money(p.price)+' USD',stockLabel(p)].filter(Boolean).join(' · ')}
     data-skin={identity(p).brand} data-tint={p.card_colour} data-product-tile data-group={p.group}
     data-stock-label={stockLabel(p)} data-available={String(p.available)} data-search={[p.name,p.group,p.subgroup,p.term,p.family,p.variant].join(' ').toLowerCase()}>
     <PassFace product={p} index={index} />
@@ -102,14 +102,14 @@ export function PassRail({ products, label = 'Product links' }) {
       const estimated = p.delivery_minutes > 0 && !(p.available_count ?? p.stock);
       const state = p.available ? 'in-stock' : estimated ? 'estimated' : 'sold-out';
       return <a key={p.id} className="sm-pick" href={p.public_path || path('/product', p.id)}
-        data-skin={identity(p).brand} data-tint={p.card_colour} aria-label={`View ${name} · ${money(p.price)} USDT · ${stock}`}>
+        data-skin={identity(p).brand} data-tint={p.card_colour} aria-label={`View ${name} · ${money(p.price)} USD · ${stock}`}>
         <span className="sm-pick-head">
           <span className="sm-pick-icon"><ProductMark product={p} uid={'rail-' + p.id} /></span>
           <span className="sm-pick-arrow"><Arrow direction="up" /></span>
         </span>
         <strong className="sm-pick-name">{name}</strong>
         <span className="sm-pick-meta">
-          <span className="sm-pick-price">{money(p.price)} <small>USDT</small></span>
+          <span className="sm-pick-price">{money(p.price)} <small>USD</small></span>
           <span className={`stock ${state}`}><i />{stock}</span>
         </span>
       </a>;
@@ -145,7 +145,7 @@ export function Deck({ products, featured }) {
       <a className="pass" data-deck-pass href={first.public_path || path('/product', first.id)} aria-live="polite">
         <strong data-pass-title><ProductMark product={first} uid="hero" /><span>{first.name}</span></strong>
         <small data-pass-group>{first.group}</small>
-        <div className="row"><b data-pass-price>{money(first.price)} <i>USDT</i></b><small data-pass-term>{term(first)}</small></div>
+        <div className="row"><b data-pass-price>{money(first.price)} <i>USD</i></b><small data-pass-term>{term(first)}</small></div>
       </a>
     </div>
     <div className="controls" hidden={slides.length < 2}>

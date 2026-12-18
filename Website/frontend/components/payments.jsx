@@ -5,7 +5,7 @@ import {
 } from './ui';
 
 function Total({ children, amount,rate }) {
-  return <div className="total"><span>{children}</span><strong><output data-order-total>{money(amount)}</output> <small>USDT</small><Estimate amount={amount} rate={rate} /></strong></div>;
+  return <div className="total"><span>{children}</span><strong><output data-order-total>{money(amount)}</output> <small>USD</small><small> · <span data-settlement-total>{money(amount)}</span> USDT</small><Estimate amount={amount} rate={rate} /></strong></div>;
 }
 
 function DeliveryEstimate({minutes}) {
@@ -23,8 +23,8 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
   const walletShort = Boolean(wallet) && wallet.wallet_usdt < walletTotal;
   const checkoutPath = path('/checkout', product.id);
   const prices = canPayDirect && canPayWallet && product.guest_price !== product.price
-    ? [['Wallet price per item', `${money(product.price)} USDT`], ['Direct price per item', `${money(product.guest_price)} USDT`]]
-    : [['Price per item', `${money(canPayDirect ? product.guest_price : product.price)} USDT`]];
+    ? [['Wallet price per item', `${money(product.price)} USD`], ['Direct price per item', `${money(product.guest_price)} USD`]]
+    : [['Price per item', `${money(canPayDirect ? product.guest_price : product.price)} USD`]];
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Shop', '/catalogue' ], cart_quantity ? ['Cart', '/cart'] : [product.name, path('/product', product.id)]]} current="Checkout" />
     <Heading title="Checkout" />
@@ -36,6 +36,7 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
           <div><strong>{product.name}</strong><small>{product.group}{product.term && ` · ${product.term}`}</small></div><Stock product={product} />
         </div>
         <Values entries={[...prices, wallet && ['Wallet balance', `${money(wallet.wallet_usdt)} USDT`]]} />
+        <p className="subtext">Fixed store rate · 1 USD = 1 USDT. Follow the exact payment instructions for your selected method.</p>
         {checkoutReady && estimated && <p className="notice">Estimated delivery within {product.delivery_minutes} min after payment confirmation.</p>}
         {checkoutReady && !estimated && product.supplier && <p className="notice">This plan may use supplier stock. If supplier availability changes, delivery may take longer.</p>}
         <a className="text-link" href="/help#checkout" target="_blank" rel="noopener noreferrer" aria-label="Checkout help (opens in a new tab)">Checkout help <Arrow /></a>

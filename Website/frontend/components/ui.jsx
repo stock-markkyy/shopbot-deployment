@@ -86,7 +86,7 @@ export function ProductCard({ product }) {
         <div className="product-card-meta"><p>{product.group}{product.term && <><span aria-hidden="true">·</span>{product.term}</>}</p><Stock product={product} /></div>
       </div>
       <div className="product-card-foot">
-        <div className="product-price"><strong>{money(product.price)}</strong><small>USDT</small></div>
+        <div className="product-price"><strong>{money(product.price)}</strong><small>USD</small></div>
         <a className="product-open" href={product.public_path || path('/product', product.id)} aria-label={`View ${product.name}`}>View<span className="sr-only"> {product.name}</span> <Arrow direction="up" /></a>
       </div>
     </div>

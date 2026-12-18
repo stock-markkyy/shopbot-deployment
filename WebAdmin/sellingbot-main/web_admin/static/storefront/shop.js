@@ -52,6 +52,8 @@ for (const checkout of document.querySelectorAll('[data-unit-price]')) {
     const valid = quantity.checkValidity();
     const short = valid && sum - balance > 0.00000001;
     total.textContent = valid ? format.format(sum) : '—';
+    const settlement = checkout.querySelector('[data-settlement-total]');
+    if (settlement) settlement.textContent = total.textContent;
     const estimate = checkout.querySelector('[data-rate]');
     if (estimate) estimate.textContent = valid ? '≈ ₦'+Math.round(sum*Number(estimate.dataset.rate)).toLocaleString('en-US') : '';
     submit.disabled = !valid || short;
@@ -517,7 +519,7 @@ if (heroStage) {
       pass.querySelector('[data-pass-group]').textContent = slide.group;
       pass.querySelector('[data-pass-term]').textContent = [slide.term, slide.estimate].filter(Boolean).join(' · ');
       const currency = document.createElement('i');
-      currency.textContent = 'USDT';
+      currency.textContent = 'USD';
       pass.querySelector('[data-pass-price]').replaceChildren(slide.price + ' ', currency);
       if (animate && !motionQuery.matches && typeof pass.animate === 'function') {
         pass.animate(
