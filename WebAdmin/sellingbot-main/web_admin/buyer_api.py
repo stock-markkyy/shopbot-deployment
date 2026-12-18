@@ -78,9 +78,9 @@ def register_buyer_api_routes(app, shop):
                 return shop.buyer_api_error(api_message("Service temporarily unavailable. Retry using the same client_order_id.", g.buyer_api_lang), 503)
         return wrapped
 
-    def auth(payload=None):
+    def auth():
         settings = shop.get_secret_settings(app.db)
-        key = request_key(payload, str(settings.get("api_allow_legacy_query_keys", "1")) == "1")
+        key = request_key()
         if not isinstance(key, str):
             return None, "Invalid API key"
         user, error = shop.authenticate_buyer_api_key(app.db, key)
@@ -157,7 +157,7 @@ def register_buyer_api_routes(app, shop):
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return shop.buyer_api_error("Send a JSON object", 400)
-        user, error = auth(payload)
+        user, error = auth()
         if not user:
             return shop.buyer_api_error(error, 401)
         return purchase_with_wallet(app, shop, user, payload)

@@ -34,14 +34,14 @@ DEFAULTS = {
     **STOCK_NOTICE_DEFAULTS,
     **BUYER_API_DEFAULTS,
     **API_BALANCE_DEFAULTS,
-    "api_key_requests_per_minute": "60", "api_ip_requests_per_minute": "180", "api_allow_legacy_query_keys": "1",
+    "api_key_requests_per_minute": "60", "api_ip_requests_per_minute": "180",
     "backup_enabled": "0", "backup_chat_id": "", "backup_schedule": "daily", "backup_time": "02:00",
     "backup_timezone": "Asia/Kolkata", "backup_interval_hours": "24", "backup_chunk_mb": "18",
     "backup_timeout_minutes": "10", "backup_max_mb": "512", "backup_retry_minutes": "30",
     "backup_temp_retention_hours": "24", "backup_encryption_key": "",
     "wallet_reconcile_enabled": "1", "wallet_reconcile_interval_minutes": "60", "wallet_reconcile_alert_chat_id": "",
 }
-BOOL_KEYS = {"backup_enabled", "wallet_reconcile_enabled", "api_allow_legacy_query_keys", "api_low_balance_alerts_enabled", "stock_reservations_enabled"}
+BOOL_KEYS = {"backup_enabled", "wallet_reconcile_enabled", "api_low_balance_alerts_enabled", "stock_reservations_enabled"}
 INTEGER_LIMITS = {
     "stock_available_again_delay_seconds": (0, 600),
     "stock_available_again_cooldown_minutes": (1, 10080),
