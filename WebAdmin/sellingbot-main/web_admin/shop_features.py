@@ -11,7 +11,7 @@ import secrets
 from web_admin.api_security import rate_limit
 from flask import jsonify, abort, flash, g, redirect, request, session, url_for
 from web_admin.shop_countries import COUNTRIES
-from web_admin.storefront_auth import email_ready, send_email
+from web_admin.storefront_auth import email_ready, send_email, normalize_email
 
 
 def digest(*values):
@@ -252,6 +252,177 @@ def send_due(app,shop):
             db.website_alerts.update_one({"_id":row["_id"],"state":"sending"},{"$set":{"state":"waiting","due":now+timedelta(hours=1)}})
         else:
             db.website_alerts.delete_one({"_id":row["_id"],"state":"sending"})
+
+
+# Owner mail uses the same queues as WebAdmin. Only references leave the dashboard.
+def owner_queues(now):
+    return [
+        ("manual", "orders", {"status": "manual_paid"}, "order_id", "Orders → Manual delivery"),
+        ("replacement", "replacement_reports", {"status": {"$in": ["pending", "reviewing", "approved", "replacement_ready"]}},
+         "report_id", "Replacement requests"),
+        ("replacement", "website_cases", {"state": "Submitted"}, "_id", "Storefront → Sales & operations → Support cases"),
+        ("stock", "orders", {"status": {"$in": ["pending_stock", "guest_review"]}}, "order_id", "Orders → Waiting for stock or delivery review"),
+        ("stock", "orders", {"status": "guest_paid", "paid_at": {"$lt": now - timedelta(minutes=5)}},
+         "order_id", "Orders → Direct payments waiting for delivery"),
+        ("payment", "pending_payments", {"status": {"$in": ["upi_submitted", "binance_submitted",
+         "usdt_manual_submitted", "web_payment_submitted"]}}, "ref_id", "Payment reviews"),
+        ("refund", "orders", {"refund_status": "refund_requested", "is_replacement": {"$ne": True}},
+         "order_id", "Orders → Refund requests"),
+        ("payout", "stock_manager_payment_requests", {"status": "pending"}, "request_id", "Stock manager payout requests"),
+    ]
+
+
+def claim_mail(collection, query, field, now, limit, projection):
+    # A worker shutdown leaves a short lease, never a permanent sending flag.
+    eligible = {**query, field + ".done": {"$ne": True},
+                "$or": [{field + ".retry": None}, {field + ".retry": {"$lte": now}}]}
+    token = secrets.token_hex(16)
+    for row in collection.find(eligible, projection).limit(limit):
+        lock = {field + ".token": token, field + ".retry": now + timedelta(minutes=5)}
+        if collection.update_one({**eligible, "_id": row["_id"]}, {"$set": lock}).modified_count:
+            yield row, {"_id": row["_id"], field + ".token": token}
+
+
+def send_owner_alerts(app, now):
+    db = app.db
+    settings = db.website_mail.find_one({"_id": "owner"})
+    address = normalize_email(settings["email"] if settings else "support@stockmarkky.com")
+    if not address:
+        return
+    if settings and settings.get("test_requested"):
+        key = {"_id": "owner", "updated": settings["updated"], "test_requested": True}
+        if db.website_mail.update_one(key, {"$set": {"test_requested": False, "test_status": "Sending"}}).modified_count:
+            try:
+                send_email(app.config, address, "Stock Markky · WebAdmin email test",
+                           "This inbox is configured for private Stock Markky alerts. Manage alerts in WebAdmin under Storefront & listings → Email alerts.")
+                status = "Accepted by email provider"
+            except Exception:
+                status = "Failed. Check the address and email configuration."
+            db.website_mail.update_one({"_id": "owner", "updated": settings["updated"]}, {"$set": {"test_status": status}})
+        # A test must not postpone pending alerts or send them to an outdated inbox.
+        current = db.website_mail.find_one({"_id": "owner"})
+        if not current or current.get("updated") != settings["updated"]:
+            return
+        settings = current
+    if settings and not settings.get("enabled"):
+        return
+    sections, claims = [], []
+    for topic, name, query, ref, label in owner_queues(now):
+        if settings and topic not in settings["topics"]:
+            continue
+        field = "owner_alert_" + topic
+        refs = []
+        for row, key in claim_mail(db[name], query, field, now, 20, {ref: 1, "manual_minutes": 1}):
+            reference = str(row.get(ref) or row["_id"])
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", reference):
+                reference = "See WebAdmin"
+            if topic == "manual" and row.get("manual_minutes"):
+                reference += f" · {int(row['manual_minutes'])} min estimate"
+            refs.append(reference)
+            claims.append((name, key, field))
+        if refs:
+            sections.append(f"{label} ({len(refs)})\n" + "\n".join(refs))
+    if not claims:
+        return
+    # Respect an owner changing or disabling the address during the scan.
+    if settings != db.website_mail.find_one({"_id": "owner"}):
+        return
+    subject = f"Stock Markky · {len(claims)} pending " + ("item" if len(claims) == 1 else "items")
+    if any(field == "owner_alert_manual" for _, _, field in claims):
+        subject += " · Paid delivery due"
+    send_email(app.config, address, subject, "Open WebAdmin to review these items.\n\n" + "\n\n".join(sections))
+    for name, key, field in claims:
+        db[name].update_one(key, {"$set": {field: {"done": True, "sent": now}}})
+    db.website_mail.update_one({"_id": "service"}, {"$set": {"last_owner": now}})
+    print("Owner alert accepted by email provider", flush=True)
+
+
+def delivery_recipient(db, order):
+    ref = str(order["order_id"])
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", ref):
+        return None
+    if order.get("guest_order"):
+        invoice = db.pending_payments.find_one({"_id": ref, "pay_type": "guest_order", "status": "completed",
+                                                "guest_email": order.get("guest_email")}, {"guest_email": 1})
+        if not invoice:
+            return None
+        return invoice["guest_email"], "/guest/orders/" + ref
+    uid = order.get("user_id")
+    if not uid or (order.get("api_purchase") and order.get("order_source") != "storefront"):
+        return None
+    user = db.users.find_one({"user_id": uid, "blocked": {"$ne": True}}, {"web_only": 1})
+    if not user:
+        return None
+    if user.get("web_only"):
+        query = {"web_user_id": uid, "web_wallet_id": user["_id"]}
+    else:
+        query = {"telegram_user_id": uid, "linked_at": {"$lte": order["created_at"]}}
+    account = db.storefront_accounts.find_one(query, {"_id": 1})
+    if account:
+        return account["_id"], "/orders/" + ref
+
+
+def send_delivery_alerts(app, now, since):
+    db = app.db
+    base = app.config.get("SHOP_URL", "").rstrip("/")
+    if not base:
+        return
+    query = {"status": "delivered", "delivered_at": {"$gte": since}, "delivery_revoked": {"$ne": True},
+             "is_replacement": {"$ne": True}, "items.0": {"$exists": True}}
+    fields = dict.fromkeys(("order_id", "guest_order", "guest_email", "user_id", "created_at", "api_purchase", "order_source"), 1)
+    failed = False
+    for order, key in claim_mail(db.orders, query, "delivery_email", now, 30, fields):
+        try:
+            target = delivery_recipient(db, order)
+            if not target or not normalize_email(target[0]) or any(ch in target[0] for ch in ",;:"):
+                # A direct order can be delivered just before its invoice is finalized.
+                if order.get("guest_order"):
+                    continue
+                outcome = {"done": True, "skipped": True}
+            else:
+                if not db.orders.find_one({**key, **query}, {"_id": 1}):
+                    continue
+                email, path = target
+                send_email(app.config, email, f'{app.config["SHOP_NAME"]} · Your order is ready',
+                           f'Your order {order["order_id"]} is ready. Open your private order page to view the delivery.\n\n'
+                           + base + path + "\n\nKeep this link private. Never share your sign-in or verification codes.")
+                outcome = {"done": True, "sent": now}
+        except Exception as error:
+            failed = True
+            app.logger.warning("Delivery email will retry (%s)", type(error).__name__)
+            continue
+        db.orders.update_one(key, {"$set": {"delivery_email": outcome}})
+    return failed
+
+
+def send_order_notifications(app, shop):
+    now = shop.utcnow()
+    db = app.db
+    initial = db.website_mail.update_one({"_id": "service"}, {"$setOnInsert": {"since": now}}, upsert=True)
+    health = "Email service unavailable"
+    if email_ready(app.config):
+        health = "Email service configured"
+        try:
+            send_owner_alerts(app, now)
+        except Exception as error:
+            app.logger.warning("Owner alerts will retry (%s)", type(error).__name__)
+            health = "Owner email failed. Retry scheduled."
+        since = db.website_mail.find_one({"_id": "service"})["since"]
+        if send_delivery_alerts(app, now, since):
+            health = "Some delivery emails failed. Retry scheduled."
+    db.website_mail.update_one({"_id": "service"}, {"$set": {"checked": now, "health": health}})
+    if initial.upserted_id:
+        print("Order email checks started · " + health, flush=True)
+
+
+def order_mail_worker(app, shop):
+    while True:
+        try:
+            with app.app_context():
+                send_order_notifications(app, shop)
+        except Exception as error:
+            app.logger.warning("Order email checks paused (%s)", type(error).__name__)
+        time.sleep(60)
 
 
 def worker(app,shop):

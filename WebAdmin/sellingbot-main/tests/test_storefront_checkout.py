@@ -740,3 +740,105 @@ def test_direct_payment_does_not_fall_back_to_guest_on_expired_sign_in():
     assert post(checkout+"/direct", guest_ticket=data["guest_ticket"], guest_email=EMAIL,
                 quantity=1, method="polygon") == checkout
     assert not db.pending_payments.find_one() and len(stock()) == 3
+
+
+def test_owner_action_digest_only_once_and_no_sensitive_contents():
+    db.orders.insert_many([dict(order_id=k, status=k, items=["private"]) for k in
+                           ["manual_paid", "guest_review", "pending_stock", "pending", "delivered"]])
+    db.orders.insert_one(dict(order_id="R01", refund_status="refund_requested"))
+    db.replacement_reports.insert_one(dict(report_id="REP001", status="pending", issue="private"))
+    db.website_cases.insert_one(dict(_id="CASE1", state="Submitted", email=EMAIL))
+    db.stock_manager_payment_requests.insert_one(dict(request_id="PO1", status="pending"))
+    db.pending_payments.insert_one(dict(ref_id="PAY1", status="web_payment_submitted"))
+    with patch.object(sf.tools, "send_email") as send:
+        sf.tools.send_order_notifications(app, shop)
+        sf.tools.send_order_notifications(app, shop)
+        send.assert_called_once()
+        _, recipient, subject, body = send.call_args.args
+        assert recipient == "support@stockmarkky.com" and "8 pending" in subject
+        for ref in ["manual_paid", "guest_review", "pending_stock", "R01", "REP001", "CASE1", "PO1", "PAY1"]:
+            assert ref in body
+        assert not any(x in body.splitlines() for x in ("pending", "delivered"))
+        assert EMAIL not in body and "private" not in body
+
+
+def test_owner_preferences_and_retry():
+    db.website_mail.insert_one(dict(_id="owner", email="owner@example.test", topics=["manual"], enabled=False))
+    db.orders.insert_many([dict(order_id=status, status=status) for status in ["manual_paid", "pending_stock"]])
+    with patch.object(sf.tools, "send_email", side_effect=OSError()) as send:
+        sf.tools.send_order_notifications(app, shop)
+        assert not send.called
+        db.website_mail.update_one({"_id":"owner"}, {"$set":{"enabled":True}})
+        sf.tools.send_order_notifications(app, shop)
+        sf.tools.send_order_notifications(app, shop)
+        assert send.call_count == 1
+    with patch.object(sf.tools, "send_email") as send:
+        sf.tools.send_owner_alerts(app, shop.utcnow()+timedelta(minutes=6))
+        assert send.call_args.args[1] == "owner@example.test"
+        assert "pending_stock" not in send.call_args.args[-1]
+
+
+@pytest.mark.parametrize("wallet", [False, True])
+def test_delivery_ready_link_only_once(wallet):
+    register(wallet)
+    sf.tools.send_order_notifications(app, shop)
+    manual_listing(10)
+    page = get(checkout)
+    if wallet:
+        db.users.update_one({}, {"$set": {"wallet_usdt": 10}})
+        url = post(checkout, ticket=page["ticket"], quantity=1, delivery_minutes=10)
+    else:
+        url = post(checkout+"/direct", guest_ticket=page["guest_ticket"], method="polygon",
+                   quantity=1, delivery_minutes=10)
+        assert transfer(url) == "completed"
+    with patch.object(sf.tools, "send_email") as send:
+        sf.tools.send_order_notifications(app, shop)
+        assert send.call_count == 1 and send.call_args.args[1] == "support@stockmarkky.com"
+        db.orders.update_one({}, {"$set":{"status":"delivered","delivered_at":shop.utcnow(),"items":["SECRET-CODE"]}})
+        sf.tools.send_order_notifications(app, shop)
+        sf.tools.send_order_notifications(app, shop)
+        assert send.call_count == 2 and send.call_args.args[1] == EMAIL
+        body = send.call_args.args[-1]
+        assert "SECRET-CODE" not in body and "https://shop.example.test/" in body
+        assert get(body.split("\n\n")[1].replace("https://shop.example.test",""))["items"] == ["SECRET-CODE"]
+
+
+def test_delivery_email_skips_history_revoked_and_unlinked():
+    old = shop.utcnow()-timedelta(days=2)
+    now = shop.utcnow()
+    db.users.insert_many([dict(user_id=1),dict(user_id=2)])
+    db.storefront_accounts.insert_one(dict(_id=EMAIL, telegram_user_id=1, linked_at=old))
+    for ref in ["OLD", "REVOKED", "UNLINKED", "NEW"]:
+        db.orders.insert_one(dict(order_id=ref, status="delivered", created_at=now, items=["code"],
+                                  user_id=2 if ref=="UNLINKED" else 1, delivery_revoked=ref=="REVOKED",
+                                  delivered_at=old if ref=="OLD" else now))
+    with patch.object(sf.tools, "send_email") as send:
+        sf.tools.send_delivery_alerts(app, now, now-timedelta(minutes=1))
+        send.assert_called_once()
+        assert "/orders/NEW" in send.call_args.args[-1]
+
+
+def test_test_message_does_not_delay_pending_alerts():
+    db.website_mail.insert_one(dict(_id="owner", email="owner@example.test", topics=["manual"],
+                                    enabled=True, updated=shop.utcnow(), test_requested=True))
+    db.orders.insert_one(dict(order_id="READY", status="manual_paid"))
+    with patch.object(sf.tools, "send_email") as send:
+        sf.tools.send_order_notifications(app, shop)
+        sf.tools.send_order_notifications(app, shop)
+        assert send.call_count == 2
+        assert "email test" in send.call_args_list[0].args[2]
+        assert "READY" in send.call_args_list[1].args[3]
+        assert not db.website_mail.find_one({"_id":"owner"})["test_requested"]
+
+
+def test_owner_alert_workers_share_claims():
+    db.orders.insert_one(dict(order_id="READY", status="manual_paid"))
+    gate = Barrier(2)
+    def check():
+        gate.wait(timeout=5)
+        sf.tools.send_owner_alerts(app, shop.utcnow())
+    with patch.object(sf.tools, "send_email") as send, ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(check) for _ in range(2)]
+        for job in jobs:
+            job.result()
+        send.assert_called_once()
