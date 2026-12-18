@@ -6,6 +6,16 @@ from xml.sax.saxutils import escape
 
 ORIGIN = 'https://stockmarkky.com'
 GUIDES = {
+    'where-restock-emails-go': {
+        'title': 'Which inbox gets your Stock Markky restock alert?',
+        'intro': 'If a plan is back on sale but you can’t find the email, start with the account you used when you requested the alert.',
+        'sections': [
+            ['Check the email in Profile', 'Open Account, then Profile. The email shown there receives new alerts you request while signed in. If you have two accounts, check the inbox for the one you used on the day you set the alert. Changing your username or connecting Telegram won’t move an existing alert.'],
+            ['Choose the exact plan', 'An alert belongs to one listing. For example, an alert for a three-month plan won’t fire when the six-month plan comes back. Open the plan you want and select the restock alert while it is sold out.'],
+            ['Look in the right place', 'Search your inbox for Stock Markky and the product name. Check Spam and Promotions too. If the alert is still missing, contact support with the plan name and roughly when you requested it. Keep sign-in codes and private order links to yourself.'],
+            ['What happens when stock returns?', 'The email is a one-time reminder. It doesn’t reserve an item or charge your wallet. Open the listing to check the current price and availability. If the plan sells out again, you can request another alert.'],
+        ],
+    },
     'choosing-a-chatgpt-plan': {
         'title': 'How to compare ChatGPT plans before checkout',
         'intro': 'Check the tier, account requirements and renewal terms before you choose a ChatGPT listing on Stock Markky.',

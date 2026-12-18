@@ -108,12 +108,19 @@ export function Profile({ countries, context }) {
   return <div className="wrap page profile-page member-profile">
     <Heading title="Profile" />
     <section className="card profile-settings" aria-labelledby="profile-details">
-      <div className="profile-heading"><span className="account-avatar" aria-hidden="true">{(account.name || account.email)[0]?.toUpperCase()}</span>
-        <h2 id="profile-details">Account details</h2></div>
+      <div className="profile-heading"><span className="account-avatar" aria-hidden="true">{account.photo ? <img src={account.photo} alt="" /> : (account.name || account.username || account.email)[0]?.toUpperCase()}</span>
+        <h2 id="profile-details">{account.username ? "@"+account.username : "Account details"}</h2></div>
       <Values entries={[[ 'Email', account.email ], ['Wallet', wallet ? (account.linked ? 'Telegram' : 'Email') : account.linked || account.email_wallet ? 'Unavailable' : 'Not set up']]} />
-      <Form className="fields profile-form" action="/profile" csrf={csrf_token}>
+      <Form className="fields profile-form" action="/profile" encType="multipart/form-data" csrf={csrf_token}>
         <label htmlFor="profile-name">Display name</label><input id="profile-name" name="name" autoComplete="name" defaultValue={account.name} maxLength={80} required />
-        <button className="button primary" type="submit">Save display name</button>
+        <label htmlFor="profile-handle">Username (optional)</label>
+        <input id="profile-handle" name="username" autoCapitalize="none" spellCheck={false} defaultValue={account.username} placeholder="e.g. alex_24" maxLength={25} aria-describedby="handle-tip" />
+        <small id="handle-tip">Start with a letter. Use 3–24 letters, numbers or underscores. Support can find you by username. Keep using your email to sign in.</small>
+        <label htmlFor="profile-photo">Profile photo</label>
+        <input id="profile-photo" type="file" accept="image/jpeg,image/png,image/webp" name="photo" aria-describedby="photo-tip" />
+        <small id="photo-tip">JPG, PNG or WebP up to 5 MB. Only visible to you.</small>
+        {account.photo && <label className="remove-photo"><input type="checkbox" name="remove_photo" value="1" /> Remove current photo</label>}
+        <button className="button primary" type="submit">Save profile</button>
       </Form>
       </section>
     <section className="card plan-tools"><h2>Country preferences</h2>
