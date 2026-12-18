@@ -41,13 +41,16 @@ def dashboard(db,shop):
     metrics=[("Delivered sales · USDT",f"{revenue:,.2f}"),("Delivered orders",n),
              ("Average · USDT",f"{revenue/max(1,n):,.2f}"),("Repeat buyers",sum(v>1 for v in buyers.values()))]
     q=request.args.get("customer","").strip()[:100]
-    country_filter={"country_request":{"$exists":True}} if not q else {"_id":q.lower()}
+    show_all = request.args.get("accounts") == "all" and not q
+    country_filter = {} if show_all else {"country_request": {"$exists": True}}
+    if q:
+        country_filter = {"_id": q.lower()} if "@" in q[1:] else {"shop_handle": q.lower().removeprefix("@")}
     country_page=shop.int_arg("country_page",1,minimum=1)
-    customers=list(db.storefront_accounts.find(country_filter,{"country":1,"country_request":1,"country_request_id":1}).sort("_id",1).skip((country_page-1)*25).limit(26))
+    customers=list(db.storefront_accounts.find(country_filter,{"shop_handle":1,"name":1,"country":1,"country_request":1,"country_request_id":1}).sort("_id",1).skip((country_page-1)*25).limit(26))
     history_page=shop.int_arg("history_page",1,minimum=1)
     history_filter = {"country_history.0": {"$exists": True}}
     if q:
-        history_filter["_id"] = q.lower()
+        history_filter["_id"] = customers[0]["_id"] if customers else {"$in": []}
     history=list(db.storefront_accounts.aggregate([
         {"$match": history_filter},
         {"$project": {"country_history": 1}},
@@ -59,7 +62,7 @@ def dashboard(db,shop):
     return render_template("website_operations.html",days=days,metrics=metrics,totals=totals,volume=volume,
         daily=sorted(daily.items(),reverse=True),statuses=statuses.most_common(), searches=counts.most_common(20),
         misses=misses.most_common(20),families=plans.most_common(),customers=customers[:25],countries=COUNTRIES,
-        q=q, country_page=country_page, country_more=len(customers)>25, history=history[:25], history_page=history_page, history_more=len(history)>25, cases=cases[:25],page=case_page,more=len(cases)>25,states=STATES,
+        q=q, show_all=show_all, country_page=country_page, country_more=len(customers)>25, history=history[:25], history_page=history_page, history_more=len(history)>25, cases=cases[:25],page=case_page,more=len(cases)>25,states=STATES,
         config_ng=shop.get_setting(db,"website_naira",{}) or {},
         waiting=db.website_alerts.count_documents({"state":"waiting"}))
 

@@ -10,7 +10,7 @@
 <header class="page-header"><div><a href="{{ url_for('website_settings') }}">← Storefront &amp; listings</a><h1>Sales &amp; operations</h1>
 <p>Website orders placed in the last {{ days }} calendar days, including today (UTC). Sales exclude revoked deliveries. Repeat buyers have multiple deliveries in this period.</p></div></header>
 <nav class="seo-actions">{% for n in [1,7,30,90] %}<a class="website-action" href="{{ url_for('website_settings',view='operations',days=n) }}">{{ 'Today' if n==1 else n|string+' days' }}</a>{% endfor %}
-<a href="#naira">Naira rate</a><a href="#country">Customer countries</a><a href="#country-history">Country history</a><a href="#case">Replacement requests</a></nav>
+<a href="#naira">Naira rate</a><a href="#country">Website customers</a><a href="#country-history">Country history</a><a href="#case">Replacement requests</a></nav>
 <div class="seo-stats">{% for label,value in metrics %}<div class="panel">{{ label }}<strong>{{ value }}</strong></div>{% endfor %}</div>
 <div class="website-settings-grid">
 <div class="website-settings-side">
@@ -24,18 +24,18 @@
 <label>NGN per USDT<input name="rate" type="number" min="0" step="0.0001" max="10000000" value="{{ config_ng.rate|default('') }}"></label>
 <label class="website-check"><input type="checkbox" name="enabled" value="1" {% if config_ng.enabled %}checked{% endif %}> Show estimates</label>
 <button>Save rate</button></form></section>
-<section class="panel" id="country"><h2>Customer countries</h2><p class="panel-hint">Search by account email or review pending requests below. Approving a change updates the country on that account.</p>
+<section class="panel" id="country"><h2>Website customers</h2><p class="panel-hint">Search by email or username. Confirm the order reference before discussing a purchase. Approving a change updates the country on that account.</p>
 <form class="stacked-form" method="get" action="{{ url_for('website_settings') }}"><input type="hidden" name="view" value="operations">
-<label>Find account by email<input type="email" value="{{ q }}" name="customer"></label><button>Find account</button></form>
-<a href="{{ url_for('website_settings',view='operations',_anchor='country') }}">Pending changes</a>
-{% for customer in customers %}<p>{{ customer._id }} · {{ countries.get(customer.country,'Unconfirmed') }}</p>
+<label>Email or @username<input type="search" value="{{ q }}" name="customer"></label><button>Find account</button></form>
+<a href="{{ url_for('website_settings',view='operations',_anchor='country') }}">Pending changes</a> · <a href="{{ url_for('website_settings',view='operations',accounts='all',_anchor='country') }}">All customers</a>
+{% for customer in customers %}<p><strong>{{ customer.name or "Customer" }}</strong> {% if customer.shop_handle %}@{{ customer.shop_handle }}{% endif %} · {{ customer._id }} · {{ countries.get(customer.country,'Unconfirmed') }}</p>
 {% if customer.country_request %}<form class="seo-actions" method="post" action="{{ url_for('website_settings_save') }}">{{ form('country') }}
 <input type="hidden" name="customer" value="{{ customer._id }}"><input type="hidden" name="requested" value="{{ customer.country_request }}">
 <input type="hidden" name="request_id" value="{{ customer.country_request_id or '' }}">
 Change to {{ countries.get(customer.country_request, customer.country_request) }} <button name="decision" value="approve">Approve</button><button name="decision" value="decline">Decline</button></form>{% endif %}
 {% else %}<p>No matching accounts or requests.</p>{% endfor %}
-{% if country_page>1 %}<a href="{{ url_for('website_settings',view='operations',days=days,history_page=history_page,customer=q,country_page=country_page-1,_anchor='country') }}">Previous requests</a>{% endif %}
-{% if country_more %}<a href="{{ url_for('website_settings',view='operations',days=days,history_page=history_page,customer=q,country_page=country_page+1,_anchor='country') }}">Next requests</a>{% endif %}
+{% if country_page>1 %}<a href="{{ url_for('website_settings',view='operations',days=days,history_page=history_page,customer=q,accounts='all' if show_all else '',country_page=country_page-1,_anchor='country') }}">Previous accounts</a>{% endif %}
+{% if country_more %}<a href="{{ url_for('website_settings',view='operations',days=days,history_page=history_page,customer=q,accounts='all' if show_all else '',country_page=country_page+1,_anchor='country') }}">Next accounts</a>{% endif %}
 </section>
 <section class="panel" id="country-history"><h2>Country request history</h2>
 {% for row in history %}<p>{{ row._id }} · {{ countries.get(row.country_history.previous,'Unconfirmed') }} → {{ countries.get(row.country_history.requested,row.country_history.requested) }} · {{ row.country_history.status }} · {{ row.country_history.at }}</p>
