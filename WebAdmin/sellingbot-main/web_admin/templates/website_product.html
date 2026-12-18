@@ -114,7 +114,7 @@
         <label>Search title<input name="seo_title" maxlength="100" value="{{ fields.seo_title|default('') }}" placeholder="{{ product.name }}"></label>
         <label>Search description<textarea rows="3" name="seo_description" maxlength="160" placeholder="What is included and who is this plan for?">{{ fields.seo_description|default('') }}</textarea></label>
         <label>Product URL name (slug)<input name="seo_slug" maxlength="75" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="{{ default_slug }}" value="{{ fields.seo_slug|default('') }}"></label>
-        <small class="muted">A permanent ID follows the slug so old product links can redirect after a rename.</small>
+        <small class="muted">Changing the display name keeps the existing link. Edit this field to change the URL. Previous links redirect to the new address.</small>
         <label>Brand for search and brand pages<input name="seo_brand" maxlength="48" value="{{ fields.seo_brand|default('') }}" placeholder="e.g. Canva"></label>
         <label>Public plan and activation details<textarea rows="5" maxlength="3000" name="plan_details" placeholder="Duration, region, devices, activation and renewal. Never include private delivery details.">{{ fields.plan_details|default('') }}</textarea></label>
         <label class="website-check"><input type="checkbox" name="seo_hidden" value="1" {% if fields.seo_hidden %}checked{% endif %}> Exclude product page from search and sitemap</label>

@@ -44,13 +44,16 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         source = db.products.find_one({"_id":product["_id"]}, {"description":1,"description_en":1}) or {}
         return {**source, **product}
 
+    def listing_slug(name):
+        base = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+        return re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
+
     def listing_editor(product, product_id, status=200, submitted=None, draft=None, checks=None):
         listing = db.storefront_listings.find_one({"_id": product["_id"]}, LISTING_FIELDS) or {}
         published = not unpublished_reason(product, listing)
         storefront_url = public_storefront_url()
         saved = submitted if submitted is not None else listing
-        base = unicodedata.normalize("NFKD", saved.get("website_name") or product["name"]).encode("ascii", "ignore").decode()
-        default_slug = re.sub("[^a-z0-9]+", "-", base.lower()).strip("-")[:75].rstrip("-") or "plan"
+        default_slug = listing_slug(saved.get("website_name") or product["name"])
         custom = db.website_copy.find_one({"_id": product["_id"]}) or {}
         source = with_description(product)
         effective = public_text(source, saved, custom)
@@ -392,6 +395,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             if (new_issues or (existing.get("hidden") and checks["warnings"])) and request.form.get("reviewed") != checks["confirmation"]:
                 flash("Review the SEO notes before saving. Reattach any selected image or logo.", "warning")
                 return listing_editor(product, product_id, 200, fields, draft, checks)
+        # Preserve the previously published path when the owner edits the
+        # display name. Explicit URL edits and resets still take precedence.
+        if "website_name" in fields and not fields.get("seo_slug"):
+            old = db.storefront_listings.find_one({"_id": product["_id"]}, {"website_name": 1, "seo_slug": 1}) or {}
+            before = old.get("website_name") or product["name"]
+            after = fields["website_name"] or product["name"]
+            if before != after and not old.get("seo_slug"):
+                fields["seo_slug"] = listing_slug(before)
         update = {"$set": {**fields, "updated_at": shop.utcnow()}}
         if remove:
             update["$unset"] = dict.fromkeys(("image_data", "image_version", "image_width", "image_height"), "")
