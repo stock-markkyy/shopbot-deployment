@@ -1,5 +1,5 @@
-import { collectionCopy } from './collections';
-import { money } from './ui';
+import { collectionCopy } from './collections.js';
+
 
 const site = 'https://stockmarkky.com';
 const shorten = text => {
@@ -7,15 +7,20 @@ const shorten = text => {
   return value.length <= 160 ? value : value.slice(0, 156).replace(/\s+\S*$/, '') + '…';
 };
 
-// Use the unit price visible on this page. USDT is a crypto ticker, not USD.
-function offer(product, paused, seller) {
-  const price = money(product.price);
-  if (product.safety_notice || !(Number(price) > 0)) return null;
-  return {
-    '@type': 'Offer', url: site + product.public_path, price, priceCurrency: 'USDT', seller,
-    availability: 'https://schema.org/' + (paused ? 'OutOfStock' : product.delivery_minutes ? 'BackOrder' : product.available ? 'InStock' : 'OutOfStock'),
-    ...(product.min > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: product.min } }),
-  };
+// USDT has no ISO 4217 code. A converted estimate is not a checkout price.
+// Only publish a Product snippet when visible purchase reviews support it.
+function listingEntity(p, reviews, details, org) {
+  if (p.safety_notice) return { '@type': 'WebPage', ...details };
+  const ratings = reviews.map(r => Number(r.rating)).filter(n => Number.isInteger(n) && n >= 1 && n <= 5);
+  if (ratings.length) {
+    return { '@type': 'Product', ...details, sku: p.id, category: p.group,
+      ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }),
+      aggregateRating: { '@type': 'AggregateRating', ratingCount: ratings.length,
+        ratingValue: Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2)) } };
+  }
+  return { '@type': 'ItemPage', ...details, publisher: org,
+    mainEntity: { '@type': 'Service', ...details, serviceType: p.group, broker: org,
+      availableChannel: { '@type': 'ServiceChannel', serviceUrl: details.url } } };
 }
 
 export function metadata(view, data, name, fallback, filtered) {
@@ -29,9 +34,9 @@ export function metadata(view, data, name, fallback, filtered) {
   switch (view) {
     case 'index':
       path = '/';
-      title = name + ' · Software & digital subscriptions';
-      description = name + ' is an online store for AI tools, design software, streaming and VPN subscriptions. Compare prices in USDT, check stock and find your digital orders.';
-      entity = { '@type': 'Organization', ...org, ...identity, description: shorten(description),
+      title = name + ' | AI tools, streaming & software subscriptions';
+      description = 'Shop AI tools, streaming plans, design software and VPN subscriptions at ' + name + '. Compare prices in USDT and receive your purchase online.';
+      entity = { '@type': 'Organization', ...org, ...identity, description: shorten(description), mainEntityOfPage: site + '/about',
         logo: site + '/assets/cart-motion.svg', contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact' } };
       break;
     case 'about':
@@ -64,25 +69,11 @@ export function metadata(view, data, name, fallback, filtered) {
       image = p.image_url || p.preview_image || p.logo_url;
       crumbs.push(shop, [p.group, p.category_path]);
       if (p.subgroup) crumbs.push([p.subgroup, p.subgroup_path]);
-      const seller = { ...org, '@type': 'Organization', name, url: site + '/' };
-      const offers = offer(p, data.maintenance, seller);
-      if (!offers) {
-        // Safety notices have no checkout and must not be advertised as offers.
-        entity = { '@type': 'WebPage', name: title, url: site + path, description: shorten(description) };
-        break;
-      }
-      entity = { '@type': 'Product', offers, name: p.name, sku: p.id, category: p.group,
-        description: shorten(description), url: site + path,
+      entity = listingEntity(p, data.reviews || [], {
+        name: p.name, description: shorten(description), url: site + path,
         ...(image && { image: site + image }),
-        ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }) };
-      const variants = (data.variants || []).filter(v => !v.seo_hidden);
-      if (variants.length > 1) {
-        entity['@id'] = site + path + '#product';
-        entity.isVariantOf = {
-          '@type':'ProductGroup', name:p.family, productGroupID:p.family,
-          hasVariant:variants.map(v => ({ '@id':site+v.public_path+'#product' }))
-        };
-      }
+      }, org);
+      if (entity['@type'] === 'ItemPage') entity.isPartOf = website;
       break;
     }
     case 'guides': {
@@ -105,7 +96,9 @@ export function metadata(view, data, name, fallback, filtered) {
       return { title: fallback + ' · ' + name, hidden: true };
   }
   const graph = entity ? [entity] : [];
-  if (view === 'index') graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
+  if (path !== '/') graph.push({ '@type': 'Organization', ...org, ...identity, mainEntityOfPage: site + '/about' });
+  if (['index', 'about', 'product'].includes(view)) graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
+  if (view === 'index') graph.push({ '@type': 'WebPage', url: site + '/', name: title, about: org, isPartOf: website });
   if (!hidden && ['catalogue','collection'].includes(view)) {
     const items = data.products.filter(p => !p.seo_hidden && p.public_path);
     if (items.length) graph.push({ '@type':'ItemList', itemListElement:items.map((p,i) =>

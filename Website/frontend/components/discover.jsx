@@ -42,7 +42,7 @@ export function About({ context }) {
   const name = context.shop_name;
   return <div className="wrap page compact-page">
     <Breadcrumbs links={[[ 'Home', '/' ]]} current={'About ' + name} />
-    <Heading title={'About ' + name}>{name} is an online store for software and digital subscriptions at stockmarkky.com.</Heading>
+    <Heading title={'About ' + name}>{name} is a digital subscription store. Our web address is stockmarkky.com. You may also see our name written as Stockmarkky.</Heading>
     <section className="store-section card">
       <h2>What you can buy</h2>
       <p>Browse AI tools, video editing software, streaming plans and VPN subscriptions. Each product page shows the listed price in USDT and whether you can order it now. A sold-out plan stays visible so you can check its details before it returns.</p>
@@ -51,8 +51,12 @@ export function About({ context }) {
     </section>
     <section className="store-section card">
       <h2>How digital delivery works</h2>
-      <p>Once your order is fulfilled, sign in and open Orders to see your purchase. If you used guest checkout, follow the private receipt link sent to your email. Keep that link and any activation codes private.</p>
+      <p>We deliver online without physical shipping or postage fees. Once your order is fulfilled, sign in and open Orders to see your purchase. If you used guest checkout, follow the private receipt link sent to your email. Keep that link and any activation codes private.</p>
       <div className="button-row"><Action href="/blog/finding-a-digital-order">Find an order</Action><Action href="/help#support-contact">Contact support</Action></div>
+    </section>
+    <section className="store-section card">
+      <h2>Replacements and refunds</h2>
+      <p>Each plan has its own terms. Check the listing for warranty coverage before you order. If something goes wrong, open your receipt and look for “Request a replacement”. For help with a refund, <a className="text-link" href="/help#support-contact">contact support</a> with the order reference and a description of the issue.</p>
     </section>
     <section className="store-section card">
       <h2>Customer experiences</h2>
