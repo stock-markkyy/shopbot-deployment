@@ -8,10 +8,18 @@ import re
 import time
 import secrets
 
+from pymongo.errors import DuplicateKeyError
+
+from web_admin import storefront_listings
 from web_admin.api_security import rate_limit
 from flask import jsonify, abort, flash, g, redirect, request, session, url_for
 from web_admin.shop_countries import COUNTRIES
 from web_admin.storefront_auth import email_ready, send_email, normalize_email
+
+
+RECHECK_STOCK_AFTER = timedelta(minutes=1)
+RETRY_MAIL_AFTER = timedelta(minutes=2)
+ALERT_LEASE = timedelta(minutes=5)
 
 
 def digest(*values):
@@ -56,6 +64,21 @@ def collapse(products):
     return out
 
 
+def save_alert(db, key, fields, *, replace_waiting=False):
+    # An existing send owns its record until the lease completes. Saving again
+    # cannot reset that claim or regenerate the provider's idempotency key.
+    blocked = ["sending"] if replace_waiting else ["waiting", "sending"]
+    try:
+        db.website_alerts.update_one({"_id": key, "state": {"$nin": blocked}}, {
+            "$set": {**fields, "state": "waiting", "mail_id": secrets.token_hex(16)},
+            "$unset": {"claimed": "", "last_failure_at": "", "accepted_at": "",
+                       "accepted_record_expires_at": "", "provider_id": ""},
+        }, upsert=True)
+    except DuplicateKeyError:
+        return False
+    return True
+
+
 def register(app, shop, render, listed, csrf, guest, owns):
     db = app.db
 
@@ -64,8 +87,9 @@ def register(app, shop, render, listed, csrf, guest, owns):
             abort(403)
         return g.account["_id"]
 
-    def find(pid):
-        item = next((p for p in listed() if p["id"] == pid),None)
+    def find(pid, *, fresh=False):
+        products = listed(cart_ids=(pid,)) if fresh else listed()
+        item = next((p for p in products if p["id"] == pid), None)
         if not item:
             abort(404)
         return item
@@ -146,14 +170,14 @@ def register(app, shop, render, listed, csrf, guest, owns):
     def stock_alert(pid):
         csrf()
         email = member()
-        p = find(pid)
+        p = find(pid, fresh=True)
         if p["available"]:
             flash("This plan is available now.")
         elif not email_ready(app.config):
             flash("Email alerts are temporarily unavailable.")
         else:
-            db.website_alerts.update_one({"_id":digest(email,"stock",pid)},{"$set":dict(
-                kind="stock",email=email,pid=pid,name=p["name"],state="waiting",due=shop.utcnow())},upsert=True)
+            save_alert(db, digest(email, "stock", pid), dict(
+                kind="stock", email=email, pid=pid, name=p["name"], due=shop.utcnow()))
             flash("We’ll email you once when this plan is back in stock.")
         return redirect(p["public_path"])
 
@@ -197,10 +221,10 @@ def register(app, shop, render, listed, csrf, guest, owns):
             elif not email_ready(app.config):
                 flash("Email alerts are temporarily unavailable.")
             else:
-                db.website_alerts.update_one({"_id":key},{"$set":dict(kind="expiry",email=email,pid=pid,
-                    name=order["product_name"],state="waiting",date=date.date().isoformat(),
-                    due=max(now,date-timedelta(days=3)))},upsert=True)
-                flash("Reminder saved. You can cancel it here.")
+                saved = save_alert(db, key, dict(kind="expiry", email=email, pid=pid,
+                    name=order["product_name"], date=date.date().isoformat(),
+                    due=max(now, date-timedelta(days=3))), replace_waiting=True)
+                flash("Reminder saved. You can cancel it here." if saved else "Your current reminder is being sent.")
         else:
             abort(400)
         return redirect(url_for("guest_order",ref_id=oid) if kind=="guest" else url_for("order_detail",order_id=oid))
@@ -220,38 +244,61 @@ def register(app, shop, render, listed, csrf, guest, owns):
         return "",204
 
 
-def send_due(app,shop):
+def send_due(app, shop):
     if not email_ready(app.config):
         return
     db = app.db
     now = shop.utcnow()
+    db.website_alerts.update_many({"state": "sending", "claimed": {"$lte": now - ALERT_LEASE}}, {
+        "$set": {"state": "waiting"}, "$unset": {"claimed": ""},
+    })
     stock = None
-    for row in db.website_alerts.find({"state":"waiting","due":{"$lte":now}}).sort("due",1).limit(50):
-        if row["kind"]=="stock":
+    base = app.config.get("SHOP_URL", "").rstrip("/")
+    for row in db.website_alerts.find({"state": "waiting", "due": {"$lte": now}}).sort("due", 1).limit(50):
+        claim = {"_id": row["_id"], "state": "waiting", "due": row["due"], "mail_id": row.get("mail_id")}
+        if row["kind"] == "stock":
             if stock is None:
-                stock = {shop.public_api_product_id(p):p for p in shop.get_products_with_availability(db)
-                         if p.get("api_enabled") is not False and p.get("enabled") is not False}
-            p = stock.get(row["pid"])
-            minimum = shop.parse_positive_int((p or {}).get("min_order_quantity"),1,minimum=1)
-            if (not p or min(int(p.get("available_stock") or 0),shop.parse_positive_int(p.get("max_order_quantity"),100,minimum=1))<minimum or float(p.get("price_usdt") or 0)<=0
-                or db.storefront_listings.find_one({"_id":p["_id"],"hidden":True}) or shop.get_setting(db,"maintenance_mode",False)):
-                db.website_alerts.update_one({"_id":row["_id"],"state":"waiting"},{"$set":{"due":now+timedelta(minutes=10)}})
+                stock = {shop.public_api_product_id(p): p for p in storefront_listings.available_products(db, shop)}
+                maintenance = shop.get_setting(db, "maintenance_mode", False)
+            product = stock.get(row["pid"])
+            listing = db.storefront_listings.find_one({"_id": product["_id"]}, {"hidden": 1}) if product else None
+            minimum = shop.parse_positive_int((product or {}).get("min_order_quantity"), 1, minimum=1)
+            maximum = shop.parse_positive_int((product or {}).get("max_order_quantity"), 100, minimum=1)
+            if (not product or maintenance or storefront_listings.unpublished_reason(product, listing or {})
+                    or min(product["available_stock"], maximum) < minimum):
+                db.website_alerts.update_one(claim, {"$set": {"due": now + RECHECK_STOCK_AFTER}})
                 continue
             subject = "Back in stock · Stock Markky"
-            body = row["name"]+" was available when we checked. Stock may change."
+            body = row["name"] + " was available when we checked. Stock may change."
         else:
             subject = "Subscription reminder · Stock Markky"
             body = f'You set a reminder for {row["name"]}. Your selected expiry date is {row["date"]}.'
-        url = "https://stockmarkky.com/product/"+quote(row["pid"],safe="") if row.get("pid") else "https://stockmarkky.com/catalogue"
-        claim = {"_id":row["_id"],"state":"waiting","due":row["due"]}
-        if not db.website_alerts.update_one(claim,{"$set":{"state":"sending","claimed":now}}).matched_count:
+        if base:
+            path = "/product/" + quote(row["pid"], safe="") if row.get("pid") else "/catalogue"
+            body += "\n\n" + base + path
+        mail_id = row.get("mail_id") or secrets.token_hex(16)
+        if not db.website_alerts.update_one(claim, {"$set": {
+            "state": "sending", "claimed": now, "mail_id": mail_id,
+        }}).matched_count:
             continue
+        sending = {"_id": row["_id"], "state": "sending", "claimed": now, "mail_id": mail_id}
         try:
-            send_email(app.config,row["email"],subject,body+"\n\n"+url+"\n\nThis is a one-time alert you requested.")
-        except Exception:
-            db.website_alerts.update_one({"_id":row["_id"],"state":"sending"},{"$set":{"state":"waiting","due":now+timedelta(hours=1)}})
+            provider_id = send_email(app.config, row["email"], subject,
+                body + "\n\nThis is a one-time alert you requested.",
+                kind=row["kind"], idempotency_key="website-alert/" + mail_id)
+        except (OSError, ValueError) as error:
+            app.logger.warning("Website %s alert will retry (%s)", row["kind"], type(error).__name__)
+            retry_at = shop.utcnow()
+            db.website_alerts.update_one(sending, {
+                "$set": {"state": "waiting", "due": retry_at + RETRY_MAIL_AFTER, "last_failure_at": retry_at},
+                "$unset": {"claimed": ""},
+            })
         else:
-            db.website_alerts.delete_one({"_id":row["_id"],"state":"sending"})
+            accepted_at = shop.utcnow()
+            db.website_alerts.update_one(sending, {"$set": {
+                "state": "accepted", "accepted_at": accepted_at, "provider_id": provider_id,
+                "accepted_record_expires_at": accepted_at + timedelta(days=30),
+            }, "$unset": {"claimed": "", "last_failure_at": ""}})
 
 
 # Owner mail uses the same queues as WebAdmin. Only references leave the dashboard.
@@ -291,14 +338,24 @@ def send_owner_alerts(app, now):
         return
     if settings and settings.get("test_requested"):
         key = {"_id": "owner", "updated": settings["updated"], "test_requested": True}
-        if db.website_mail.update_one(key, {"$set": {"test_requested": False, "test_status": "Sending"}}).modified_count:
+        lease = now + ALERT_LEASE
+        result = db.website_mail.update_one({**key, "$or": [
+            {"test_retry_at": None}, {"test_retry_at": {"$lte": now}},
+        ]}, {"$set": {"test_retry_at": lease, "test_status": "Sending"}})
+        if result.modified_count:
+            provider_id = None
             try:
-                send_email(app.config, address, "Stock Markky · WebAdmin email test",
-                           "This inbox is configured for private Stock Markky alerts. Manage alerts in WebAdmin under Storefront & listings → Email alerts.")
+                provider_id = send_email(app.config, address, "Stock Markky · WebAdmin email test",
+                    "This inbox is configured for private Stock Markky alerts. Manage alerts in WebAdmin under Storefront & listings → Email alerts.",
+                    kind="owner_test", idempotency_key="owner-test/" + digest(settings["updated"]))
                 status = "Accepted by email provider"
-            except Exception:
+            except (OSError, ValueError) as error:
+                app.logger.warning("Owner test email failed (%s)", type(error).__name__)
                 status = "Failed. Check the address and email configuration."
-            db.website_mail.update_one({"_id": "owner", "updated": settings["updated"]}, {"$set": {"test_status": status}})
+            db.website_mail.update_one({**key, "test_retry_at": lease}, {
+                "$set": {"test_requested": False, "test_status": status, "test_provider_id": provider_id},
+                "$unset": {"test_retry_at": ""},
+            })
         # A test must not postpone pending alerts or send them to an outdated inbox.
         current = db.website_mail.find_one({"_id": "owner"})
         if not current or current.get("updated") != settings["updated"]:
@@ -330,10 +387,11 @@ def send_owner_alerts(app, now):
     subject = f"Stock Markky · {len(claims)} pending " + ("item" if len(claims) == 1 else "items")
     if any(field == "owner_alert_manual" for _, _, field in claims):
         subject += " · Paid delivery due"
-    send_email(app.config, address, subject, "Open WebAdmin to review these items.\n\n" + "\n\n".join(sections))
+    provider_id = send_email(app.config, address, subject, "Open WebAdmin to review these items.\n\n" + "\n\n".join(sections),
+                             kind="owner_alert")
     for name, key, field in claims:
         db[name].update_one(key, {"$set": {field: {"done": True, "sent": now}}})
-    db.website_mail.update_one({"_id": "service"}, {"$set": {"last_owner": now}})
+    db.website_mail.update_one({"_id": "service"}, {"$set": {"last_owner": now, "last_owner_provider_id": provider_id}})
     print("Owner alert accepted by email provider", flush=True)
 
 
@@ -383,10 +441,11 @@ def send_delivery_alerts(app, now, since):
                 if not db.orders.find_one({**key, **query}, {"_id": 1}):
                     continue
                 email, path = target
-                send_email(app.config, email, f'{app.config["SHOP_NAME"]} · Your order is ready',
+                provider_id = send_email(app.config, email, f'{app.config["SHOP_NAME"]} · Your order is ready',
                            f'Your order {order["order_id"]} is ready. Open your private order page to view the delivery.\n\n'
-                           + base + path + "\n\nKeep this link private. Never share your sign-in or verification codes.")
-                outcome = {"done": True, "sent": now}
+                           + base + path + "\n\nKeep this link private. Never share your sign-in or verification codes.",
+                           kind="order_ready", idempotency_key="order-ready/" + order["order_id"])
+                outcome = {"done": True, "sent": now, "provider_id": provider_id}
         except Exception as error:
             failed = True
             app.logger.warning("Delivery email will retry (%s)", type(error).__name__)
@@ -427,11 +486,9 @@ def order_mail_worker(app, shop):
 
 def worker(app,shop):
     while True:
-        time.sleep(60)
         try:
             with app.app_context():
-                app.db.website_alerts.update_many({"state":"sending","claimed":{"$lt":shop.utcnow()-timedelta(minutes=30)}},
-                    {"$set":{"state":"waiting"}})
-                send_due(app,shop)
+                send_due(app, shop)
         except Exception as error:
-            app.logger.warning("Storefront alerts paused (%s)",type(error).__name__)
+            app.logger.warning("Storefront alerts paused (%s)", type(error).__name__)
+        time.sleep(30)

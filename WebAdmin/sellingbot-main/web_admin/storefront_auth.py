@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import smtplib
@@ -22,6 +23,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 TELEGRAM_ISSUER = "https://oauth.telegram.org"
 TELEGRAM_CALLBACK_PATH = "/auth/telegram/callback"
 RESEND_EMAIL_API = "https://api.resend.com/emails"
+logger = logging.getLogger(__name__)
 EMAIL_RE = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 CODE_RE = re.compile(r"[0-9]{6}")
 PASSWORD_MIN_LENGTH = 6
@@ -77,24 +79,32 @@ def send_signin_code(config, recipient: str, code: str) -> None:
     send_email(config, recipient, subject, body)
 
 
-def send_email(config, recipient: str, subject: str, body: str) -> None:
+def send_email(config, recipient: str, subject: str, body: str, *,
+               kind: str = "account_code", idempotency_key: str | None = None) -> str | None:
+    """Send one message and return the provider's acceptance ID when available."""
     api_key = config.get("SHOP_RESEND_API_KEY")
     if api_key:
+        headers = {"Authorization": f"Bearer {api_key}"}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
         try:
             with requests.post(
-                RESEND_EMAIL_API,
-                headers={"Authorization": f"Bearer {api_key}"},
+                RESEND_EMAIL_API, headers=headers,
                 json={"from": config["SHOP_EMAIL_FROM"], "to": [recipient], "subject": subject, "text": body},
                 timeout=(4, 8), allow_redirects=False,
             ) as response:
                 if not 200 <= response.status_code < 300:
+                    logger.warning("Email submission rejected kind=%s provider=resend status=%s", kind, response.status_code)
                     raise OSError(f"Email provider returned HTTP {response.status_code}.")
                 result = response.json()
-                if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not result["id"]:
-                    raise OSError("Email provider did not acknowledge delivery.")
+                message_id = result.get("id") if isinstance(result, dict) else None
+                if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", message_id):
+                    logger.warning("Email submission missing acknowledgement kind=%s provider=resend", kind)
+                    raise OSError("Email provider did not acknowledge the message.")
+                return message_id
         except requests.RequestException as error:
-            raise OSError("Email provider could not be reached.") from error
-        return
+            logger.warning("Email submission failed kind=%s provider=resend error=%s", kind, type(error).__name__)
+            raise OSError("Email provider request failed.") from error
 
     message = EmailMessage()
     message["From"] = config["SHOP_EMAIL_FROM"]
@@ -103,13 +113,19 @@ def send_email(config, recipient: str, subject: str, body: str) -> None:
     message.set_content(body)
     tls = ssl.create_default_context()
     host, port = config["SHOP_SMTP_HOST"], config["SHOP_SMTP_PORT"]
-    client = smtplib.SMTP_SSL(host, port, timeout=8, context=tls) if port == 465 else smtplib.SMTP(host, port, timeout=8)
-    with client as smtp:
-        if port != 465:
-            smtp.starttls(context=tls)
-        if config["SHOP_SMTP_USER"]:
-            smtp.login(config["SHOP_SMTP_USER"], config["SHOP_SMTP_PASSWORD"])
-        smtp.send_message(message)
+    try:
+        client = smtplib.SMTP_SSL(host, port, timeout=8, context=tls) if port == 465 else smtplib.SMTP(host, port, timeout=8)
+        with client as smtp:
+            if port != 465:
+                smtp.starttls(context=tls)
+            if config["SHOP_SMTP_USER"]:
+                smtp.login(config["SHOP_SMTP_USER"], config["SHOP_SMTP_PASSWORD"])
+            smtp.send_message(message, to_addrs=[recipient])
+    except OSError as error:
+        logger.warning("Email submission failed kind=%s provider=smtp error=%s status=%s",
+                       kind, type(error).__name__, getattr(error, "smtp_code", None))
+        raise
+    return None
 
 
 def begin_email(db, config, *, email: str, previous: str | None, now, order_ref: str | None = None,
@@ -128,10 +144,10 @@ def begin_email(db, config, *, email: str, previous: str | None, now, order_ref:
     try:
         if order_ref:
             send_email(config, email, f'{config["SHOP_NAME"]} order access code',
-                       f"Your access code for order {order_ref} is {code}. It expires in 10 minutes.")
+                       f"Your access code for order {order_ref} is {code}. It expires in 10 minutes.", kind="order_access")
         elif resetting_password:
             send_email(config, email, f'{config["SHOP_NAME"]} password reset code',
-                       f"Your password reset code is {code}. It expires in 10 minutes.")
+                       f"Your password reset code is {code}. It expires in 10 minutes.", kind="password_reset")
         else:
             send_signin_code(config, email, code)
     except (OSError, ValueError, smtplib.SMTPException):

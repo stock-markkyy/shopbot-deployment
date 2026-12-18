@@ -27,6 +27,7 @@ from web_admin import storefront_guest as guest, storefront_payments as pay
 EMAIL = "buyer@example.test"
 PASSWORD = secrets.token_hex(16)
 TX = "0x" + "a" * 64
+real_send_email = auth.send_email
 
 
 @pytest.fixture(autouse=True)
@@ -40,7 +41,7 @@ def setup(monkeypatch):
     monkeypatch.setattr(shop, "get_payment_settings", lambda db: methods)
     mail = []
     for module in (auth, sf):
-        monkeypatch.setattr(module, "send_email", lambda *args: mail.append(args[-1]))
+        monkeypatch.setattr(module, "send_email", lambda *args, **kwargs: mail.append(args[-1]))
     db = GuardedDatabase(mongomock.MongoClient(tz_aware=True).db)
     buyer_api.ensure_api_indexes(db)
     app = sf.create_storefront_app(db, shop, mount="", next_frontend=True)
@@ -823,7 +824,7 @@ def test_owner_action_digest_only_once_and_no_sensitive_contents():
     db.website_cases.insert_one(dict(_id="CASE1", state="Submitted", email=EMAIL))
     db.stock_manager_payment_requests.insert_one(dict(request_id="PO1", status="pending"))
     db.pending_payments.insert_one(dict(ref_id="PAY1", status="web_payment_submitted"))
-    with patch.object(sf.tools, "send_email") as send:
+    with patch.object(sf.tools, "send_email", return_value="accepted-id") as send:
         sf.tools.send_order_notifications(app, shop)
         sf.tools.send_order_notifications(app, shop)
         send.assert_called_once()
@@ -845,7 +846,7 @@ def test_owner_preferences_and_retry():
         sf.tools.send_order_notifications(app, shop)
         sf.tools.send_order_notifications(app, shop)
         assert send.call_count == 1
-    with patch.object(sf.tools, "send_email") as send:
+    with patch.object(sf.tools, "send_email", return_value="accepted-id") as send:
         sf.tools.send_owner_alerts(app, shop.utcnow()+timedelta(minutes=6))
         assert send.call_args.args[1] == "owner@example.test"
         assert "pending_stock" not in send.call_args.args[-1]
@@ -864,7 +865,7 @@ def test_delivery_ready_link_only_once(wallet):
         url = post(checkout+"/direct", guest_ticket=page["guest_ticket"], method="polygon",
                    quantity=1, delivery_minutes=10)
         assert transfer(url) == "completed"
-    with patch.object(sf.tools, "send_email") as send:
+    with patch.object(sf.tools, "send_email", return_value="accepted-id") as send:
         sf.tools.send_order_notifications(app, shop)
         assert send.call_count == 1 and send.call_args.args[1] == "support@stockmarkky.com"
         db.orders.update_one({}, {"$set":{"status":"delivered","delivered_at":shop.utcnow(),"items":["SECRET-CODE"]}})
@@ -885,7 +886,7 @@ def test_delivery_email_skips_history_revoked_and_unlinked():
         db.orders.insert_one(dict(order_id=ref, status="delivered", created_at=now, items=["code"],
                                   user_id=2 if ref=="UNLINKED" else 1, delivery_revoked=ref=="REVOKED",
                                   delivered_at=old if ref=="OLD" else now))
-    with patch.object(sf.tools, "send_email") as send:
+    with patch.object(sf.tools, "send_email", return_value="accepted-id") as send:
         sf.tools.send_delivery_alerts(app, now, now-timedelta(minutes=1))
         send.assert_called_once()
         assert "/orders/NEW" in send.call_args.args[-1]
@@ -895,7 +896,7 @@ def test_test_message_does_not_delay_pending_alerts():
     db.website_mail.insert_one(dict(_id="owner", email="owner@example.test", topics=["manual"],
                                     enabled=True, updated=shop.utcnow(), test_requested=True))
     db.orders.insert_one(dict(order_id="READY", status="manual_paid"))
-    with patch.object(sf.tools, "send_email") as send:
+    with patch.object(sf.tools, "send_email", return_value="accepted-id") as send:
         sf.tools.send_order_notifications(app, shop)
         sf.tools.send_order_notifications(app, shop)
         assert send.call_count == 2
@@ -910,7 +911,7 @@ def test_owner_alert_workers_share_claims():
     def check():
         gate.wait(timeout=5)
         sf.tools.send_owner_alerts(app, shop.utcnow())
-    with patch.object(sf.tools, "send_email") as send, ThreadPoolExecutor(max_workers=2) as pool:
+    with patch.object(sf.tools, "send_email", return_value="accepted-id") as send, ThreadPoolExecutor(max_workers=2) as pool:
         jobs = [pool.submit(check) for _ in range(2)]
         for job in jobs:
             job.result()
@@ -931,3 +932,63 @@ def test_website_rate_limits_use_validated_proxy_client_ips(monkeypatch):
         "shop-password-ip:192.0.2.1", "shop-password-ip:2001:db8::1",
         "shop-password-ip:192.0.2.5", "shop-password-ip:127.0.0.1",
     ]
+
+
+def test_restock_alert_retries_same_message_and_records_acceptance(monkeypatch):
+    register(False)
+    db.products.update_one({}, {"$set": {"stock": []}})
+    get("/product/" + pid)
+    first = post("/alerts/stock/" + pid)
+    assert first.startswith("/products/")
+    post("/alerts/stock/" + pid)
+    pending = db.website_alerts.find_one()
+    assert pending["state"] == "waiting" and db.website_alerts.count_documents({}) == 1
+
+    clock = shop.utcnow() + timedelta(seconds=1)
+    monkeypatch.setattr(shop, "utcnow", lambda: clock)
+    calls = []
+    def send(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise OSError("test provider interruption")
+        return "accepted-1"
+    monkeypatch.setattr(sf.tools, "send_email", send)
+    sf.tools.send_due(app, shop)
+    assert not calls
+    db.products.update_one({}, {"$set": {"stock": ["A"]}})
+    clock += sf.tools.RECHECK_STOCK_AFTER
+    sf.tools.send_due(app, shop)
+    pending = db.website_alerts.find_one()
+    assert pending["state"] == "waiting" and pending["last_failure_at"] == clock.replace(microsecond=clock.microsecond // 1000 * 1000)
+    clock += sf.tools.RETRY_MAIL_AFTER
+    sf.tools.send_due(app, shop)
+    sf.tools.send_due(app, shop)
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert calls[0]["kind"] == "stock"
+    accepted = db.website_alerts.find_one()
+    assert accepted["state"] == "accepted" and accepted["provider_id"] == "accepted-1"
+    assert accepted["accepted_record_expires_at"] > clock
+    assert not get("/saved")["alerts"]
+
+
+def test_legacy_alert_claim_recovers_after_worker_restart(monkeypatch):
+    now = shop.utcnow()
+    db.website_alerts.insert_one(dict(_id="legacy", state="sending", kind="expiry", date="2027-01-01",
+                                     name="Subscription", email=EMAIL, due=now - timedelta(days=1),
+                                     claimed=now - timedelta(minutes=10)))
+    with patch.object(sf.tools, "send_email", return_value="accepted-legacy") as send:
+        sf.tools.send_due(app, shop)
+        sf.tools.send_due(app, shop)
+    send.assert_called_once()
+    assert db.website_alerts.find_one({"_id": "legacy"})["provider_id"] == "accepted-legacy"
+
+
+def test_resend_reports_rejection_without_logging_address_or_body(caplog):
+    config = {"SHOP_RESEND_API_KEY": "fixture-only", "SHOP_EMAIL_FROM": "shop@example.test"}
+    with patch.object(auth.requests, "post") as post_mail:
+        response = post_mail.return_value.__enter__.return_value
+        response.status_code = 403
+        with pytest.raises(OSError):
+            real_send_email(config, EMAIL, "Private subject", "Private payload", kind="password_reset")
+    assert "kind=password_reset provider=resend status=403" in caplog.text
+    assert EMAIL not in caplog.text and "Private payload" not in caplog.text

@@ -57,6 +57,21 @@ def lookup_product(db, shop, product_id):
     return row if row and shop.public_api_product_id(row) == product_id else None
 
 
+def available_products(db, shop, query=None):
+    rows = shop.get_products_with_availability(db, product_query=query)
+    visible = [row for row in rows if row.get("api_enabled") is not False]
+    suppliers = {row["_id"]: row for row in visible if row.get("external_supplier_available")}
+    if suppliers:
+        # Local holds already moved out of stock. Count only outstanding
+        # supplier units, in one read for all products on this page.
+        for item in db.products.find({"_id": {"$in": list(suppliers)}, "stock_reservation_count": {"$gt": 0}},
+                                     {"stock_reservations": 1}):
+            row = suppliers[item["_id"]]
+            allocated = sum(max(0, h["quantity"] - len(h.get("items", [])))
+                            for h in item.get("stock_reservations", {}).values())
+            row["available_stock"] = max(0, row["available_stock"] - min(allocated, row["external_supplier_stock"]))
+    return visible
+
 def listings_by_product(db, rows):
     keys = [row["_id"] for row in rows]
     if not keys:
