@@ -103,7 +103,7 @@ export function Wallet({ context, ready, activity, transactions, now_ts, checkou
   </div>;
 }
 
-export function Profile({ countries,suggested,context }) {
+export function Profile({ countries, context }) {
   const { account, wallet, csrf_token } = context;
   return <div className="wrap page profile-page member-profile">
     <Heading title="Profile" />
@@ -122,7 +122,7 @@ export function Profile({ countries,suggested,context }) {
         <input type="hidden" name="requested" value={account.country_request} />
         <input type="hidden" name="request_id" value={account.country_request_id || ''} />
         <button name="action" value="cancel" className="button secondary">Cancel request</button>
-      </Form> : <Form className="fields" action="/country" csrf={csrf_token}><Country countries={countries} value={context.country} suggested={suggested} />
+      </Form> : <Form className="fields" action="/country" csrf={csrf_token}><Country countries={countries} value={context.country} />
       <button className="button secondary">{context.country?'Request country change':'Confirm country'}</button></Form>}
       {context.country && <small>Changes require support approval.</small>}</section>
     <section className="card profile-security"><Glyph kind="privacy" /><h2>Sign-in &amp; security</h2>

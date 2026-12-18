@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react';
 import { Form, Heading, Action, money, path, stockLabel } from './ui';
 import { Tile } from './showcase';
 
-export function Country({countries, value, suggested}) {
+export function Country({countries, value}) {
   return <><label htmlFor="country">Country</label>
-    <select id="country" name="country" required autoComplete="country" defaultValue={value || suggested || ''}>
+    <select id="country" name="country" required autoComplete="off" defaultValue={value || ''}>
       <option value="">Select your country</option>
       {Object.entries(countries || {}).map(([code,name])=><option key={code} value={code}>{name}</option>)}
     </select>
-    {!value && <small>{suggested ? 'Suggested from your IP. Confirm or change before saving. ' : 'Choose your country before saving. '}
-      Location data by <a href="https://www.maxmind.com" target="_blank" rel="noreferrer">MaxMind GeoLite2</a>.</small>}</>;
+  </>;
 }
 
 export function Estimate({rate,amount}) {

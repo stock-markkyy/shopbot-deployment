@@ -74,7 +74,7 @@ function CodeField({ id = 'code', title = 'Email code' }) {
 export const loginTitle = ({ signup, reset, code_signin }) => signup ? 'Create account'
   : reset ? 'Reset password' : code_signin ? 'Sign in with email code' : 'Sign in';
 
-export function Login({ countries,suggested,signup, reset, code_signin, has_challenge, ready, password_ready, checkout_product, context }) {
+export function Login({ countries, signup, reset, code_signin, has_challenge, ready, password_ready, checkout_product, context }) {
   const heading = reset ? 'Forgot password?' : signup || code_signin ? loginTitle({ signup, reset, code_signin }) : 'Welcome back';
   const usesCode = signup || reset || code_signin;
   const sender = <Form action="/login/send" className="fields" csrf={context.csrf_token}>
@@ -82,7 +82,7 @@ export function Login({ countries,suggested,signup, reset, code_signin, has_chal
     {signup && <><label htmlFor="name">Name</label><AuthInput id="name" name="name" autoComplete="name" maxLength={80} required /></>}
     <label htmlFor="email">Email address</label><AuthInput id="email" name="email" type="email" autoComplete={signup ? 'username' : 'email'}
       maxLength={254} placeholder="you@example.com" defaultValue={reset ? context.account?.email : undefined} required />
-    {signup && <Country countries={countries} suggested={suggested} />}
+    {signup && <Country countries={countries} />}
     {signup && <PasswordFields context={context} />}<Submit wide variant={has_challenge ? 'secondary' : 'primary'}>Email me a code</Submit>
   </Form>;
   return <SigninPanel reset={reset} labelledBy="signin-title">
