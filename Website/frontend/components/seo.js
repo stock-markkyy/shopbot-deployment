@@ -1,5 +1,5 @@
 import { money } from './ui';
-import { collectionCopy } from './collections.js';
+import { collectionCopy, nigeriaSubject } from './collections.js';
 
 
 const site = 'https://stockmarkky.com';
@@ -68,7 +68,7 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile) {
   switch (view) {
     case 'index':
       path = '/';
-      title = name + ' | AI tools, streaming & software subscriptions';
+      title = name + ' | Digital subscriptions in Nigeria & worldwide';
       description = summary;
       entity = merchant;
       break;
@@ -77,6 +77,14 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile) {
       title = 'About ' + name + ' | Digital subscriptions at stockmarkky.com';
       description = name + ' is a digital subscription store at stockmarkky.com. Learn how to compare plans, receive your purchase and get order support.';
       entity = { '@type':'AboutPage', url: site + path, name: title, description, mainEntity: org, isPartOf: website };
+      break;
+    case 'nigeria':
+      path = data.region_path;
+      title = nigeriaSubject(data.brand, data.products) + ' prices in Nigeria';
+      description = 'Compare ' + (data.brand || 'digital subscription') + ' plans in Nigeria by term, ' +
+        (data.estimate_rate ? 'estimated naira cost, ' : '') + 'USD price and availability. Check payment and activation steps before ordering.';
+      if (data.brand) crumbs.push(['Nigeria price guide', '/nigeria']);
+      hidden = filtered || !data.products.length;
       break;
     case 'catalogue':
       path = '/catalogue';
@@ -139,7 +147,7 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile) {
   if (path !== '/') graph.push(merchant);
   if (['index', 'about', 'help', 'product'].includes(view)) graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
   if (view === 'index') graph.push({ '@type': 'WebPage', url: site + '/', name: title, about: org, isPartOf: website });
-  if (!hidden && ['catalogue','collection'].includes(view)) {
+  if (!hidden && ['catalogue','collection','nigeria'].includes(view)) {
     const items = data.products.filter(p => !p.seo_hidden && p.public_path);
     if (items.length) graph.push({ '@type': 'CollectionPage', url: site + path, name: title, publisher: org,
       mainEntity: { '@type':'ItemList', itemListElement:items.map((p,i) =>

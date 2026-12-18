@@ -37,7 +37,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
         <div className="home-copy">
           <div className="kicker">{context.shop_name} · stockmarkky.com</div>
           <h1>{homepage.headline || <>Digital subscriptions<br className="desktop-break" /> and <span className="hero-accent">products.</span></>}</h1>
-          <p>{homepage.intro || 'Compare AI tools, streaming plans, design software and VPNs. Get your purchase online.'}</p>
+          <p>{homepage.intro || 'Compare AI tools, streaming plans, design software and VPNs in Nigeria and worldwide.'}</p>
           <div className="hero-actions">
             <a className="button primary hero-cta" href="#catalogue">Explore products ↓</a>
             <a className="text-link" href={allProducts}>Browse all products <Arrow /></a>
@@ -75,6 +75,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
         {brands.map(brand => <a href={brand.path} key={brand.path}>{brand.name}</a>)}
       </nav>}
       <p>Prices are in USD at a fixed store rate of 1 USD = 1 USDT. After delivery, open Orders or the private link in your guest receipt.</p>
+      <p><a className="text-link" href="/nigeria">Compare subscription prices in Nigeria <Arrow /></a></p>
       <a className="text-link" href="/about">About {context.shop_name} and digital delivery <Arrow /></a>
     </section>
   </>;
@@ -197,6 +198,12 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           {long && <p className="multiline">{description}</p>}
           {plan_details && <p className="multiline">{plan_details}</p>}
           {!plan_details && warranty && <p>Warranty · {warranty}</p>}
+        </details>}
+        {!product.seo_hidden && <details><summary>Buying {product.name} in Nigeria?</summary>
+          <p>The minimum order costs {money(product.price * product.min)} USD{product.min > 1 ? ' for ' + product.min + ' units' : ''}.
+            {product.ngn && <> That’s approximately ₦{Math.round(product.ngn * product.price * product.min).toLocaleString('en-US')} at the store rate.</>}
+            {' '}Check account region and activation requirements before paying. Your checkout shows the final amount and payment options.</p>
+          <a className="text-link" href={product.brand_path?.replace('/brand/', '/nigeria/') || '/nigeria'}>Compare prices in Nigeria</a>
         </details>}
         <details><summary>How do I get my purchase?</summary>
           <p>Delivery is online. There’s no parcel or shipping charge. After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>

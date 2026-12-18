@@ -425,7 +425,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if not (bulk or manual):
             maximum = min(stock, maximum)
         return {"manual_minutes": manual, "family":media.get("family",""),"variant":media.get("variant",""),"warranty":media.get("warranty",""),
-                "ngn":tools.rate(db,shop), "public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
+                "ngn":display_rate(), "public_path": seo.product_path(name, product_id, media.get("seo_slug", "")),
                 "seo_title": media.get("seo_title", ""), "seo_description": media.get("seo_description", ""),
                 "seo_hidden": bool(media.get("seo_hidden")), "brand_name": brand_name,
                 "plan_details": media.get("plan_details", ""),
@@ -438,6 +438,21 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "description": row.get("description_en") or row.get("description") or "",
                 "stock": stock, "price": product.get("price_usdt", 0), "min": minimum, "max": maximum,
                 "available": not manual and maximum >= minimum}
+
+    def display_rate():
+        # Public estimates never set account country or grant access to a payment method.
+        if request.endpoint != "nigeria" and (g.account or request.endpoint not in
+                {"index", "catalogue", "collection", "product_by_slug", "product_detail"}):
+            return tools.rate(db, shop)
+        if not hasattr(g, "estimate_rate"):
+            settings = shop.get_setting(db, "website_naira", {}) or {}
+            try:
+                rate = Decimal(str(settings.get("rate")))
+                valid = rate.is_finite() and Decimal("0.0001") <= rate <= Decimal("10000000")
+                g.estimate_rate = float(rate) if settings.get("enabled") and valid else None
+            except (InvalidOperation, ValueError, AttributeError):
+                g.estimate_rate = None
+        return g.estimate_rate
 
     def listed_products(*, cart_ids=None):
         prices = shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}
@@ -527,6 +542,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             f"- [Buying guides]({origin}/blog)",
             f"- [Order support]({origin}/help#support-contact)",
             f"- [Returns and replacements]({origin}/about#returns)",
+            f"- [Subscription prices in Nigeria]({origin}/nigeria)",
             f"- [Public sitemap]({origin}/sitemap.xml)",
         ]
         links = [f"- [{item['name']}]({origin}{item['path']})"
@@ -554,6 +570,31 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         brands = public_brands(listed_products()) if article == "choosing-a-chatgpt-plan" else []
         return render_page("guides.html", article=article, brands=brands, guides=published if article else {k: dict(title=v["title"], intro=v["intro"]) for k,v in published.items()})
 
+    @app.get("/nigeria")
+    @app.get("/nigeria/<slug>")
+    def nigeria(slug=None):
+        rows = [p for p in listed_products() if not p["seo_hidden"]]
+        if slug:
+            rows = [p for p in rows if p.get("brand_path") == "/brand/" + slug]
+            if not rows:
+                abort(404)
+        mark_safety(rows)
+        rows.sort(key=lambda p: (not (p["available"] or p["manual_minutes"]),
+                                 p["price"] * p["min"], p["name"].casefold()))
+        guides = ["paying-for-subscriptions-in-nigeria", "activating-subscriptions-in-nigeria"]
+        unpublished = {r["_id"] for r in db.website_articles.find(
+            {"_id": {"$in": guides}, "published": {"$ne": True}}, {"_id": 1})}
+        return render_page("nigeria.html", guides=[k for k in guides if k not in unpublished], products=rows, brand=rows[0]["brand_name"] if slug else "",
+                           region_path=request.path, estimate_rate=display_rate(),
+                           maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    def mark_safety(rows):
+        copies = {r["_id"]: r for r in db.website_copy.find(
+            {"_id": {"$in": [item["db_key"] for item in rows]}}, {"copy": 1, "faq": 1})}
+        for item in rows:
+            if session_risk(item["description"], item["plan_details"], item["seo_description"], copies.get(item["db_key"])):
+                item["safety_notice"] = True
+
     @app.get("/category/<parent>/<slug>")
     @app.get("/category/<slug>")
     @app.get("/brand/<slug>")
@@ -568,11 +609,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         # Use the same safety signals as the product page for buying summaries.
         rows = entry["products"]
-        copies = {r["_id"]: r for r in db.website_copy.find(
-            {"_id": {"$in": [item["db_key"] for item in rows]}}, {"copy": 1, "faq": 1})}
-        for item in rows:
-            if session_risk(item["description"], item["plan_details"], item["seo_description"], copies.get(item["db_key"])):
-                item["safety_notice"] = True
+        mark_safety(rows)
         return render_page("collection.html", collection=entry["name"], kind=entry["kind"],
                            collection_path=entry["path"], products=entry["products"],
                            maintenance=shop.get_setting(db, "maintenance_mode", False))

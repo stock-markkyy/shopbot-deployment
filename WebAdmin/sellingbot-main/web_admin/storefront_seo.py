@@ -6,6 +6,24 @@ from xml.sax.saxutils import escape
 
 ORIGIN = 'https://stockmarkky.com'
 GUIDES = {
+    'paying-for-subscriptions-in-nigeria': {
+        'title': 'How to pay for a digital subscription in Nigeria',
+        'intro': 'Compare the price you see on Stock Markky with the total at checkout, then find your receipt after payment.',
+        'sections': [
+            ['Read the price for the full term', 'Check the minimum quantity and the subscription length. A three-month plan is paid for up front. A monthly equivalent helps compare plans, but it is not a monthly payment option.'],
+            ['Check your payment options', 'Sign in and confirm Nigeria in Profile if that is your country. Naira estimates use the store rate. When KoraPay is offered, check the exact naira invoice and follow the hosted checkout instructions. Guest checkout has a different selection of payment methods.'],
+            ['Match the amount to the order', 'A wallet payment uses your existing store balance. Direct payment covers the selected order. For USDT, Stock Markky uses 1 USDT per USD of the listed price. Check the currency and any network instructions on your invoice before paying.'],
+            ['If a payment is pending', 'Open the original order or wallet transaction to check its status before trying again. If you were charged, keep your payment reference and contact support. Never post your receipt or bank details in a public group.'],
+        ]},
+    'activating-subscriptions-in-nigeria': {
+        'title': 'Activating digital subscriptions in Nigeria',
+        'intro': 'Before ordering, check the country on your service account, the activation method and when the subscription starts.',
+        'sections': [
+            ['Check the account region', 'A price shown in naira does not confirm that a code works on a Nigerian account. Match the listing to your account country and device. Ask support before ordering if the supported regions are unclear.'],
+            ['Gift, invitation or separate account?', 'Check the recipient before redeeming a gift. For a team invitation, confirm the email and workspace before accepting. A separate account will not automatically carry over your existing chats, playlists or projects.'],
+            ['Find your delivery', 'After fulfilment, open Orders or the private receipt link sent to your guest checkout email. Check the activation deadline and any warranty period before using a code. Never share session data, browser cookies, passwords or login codes with an activation service.'],
+            ['If activation fails', 'Check the exact plan, account region and expiry date. Use the replacement option on your receipt when available, or contact support with your order reference and the error message. Remove private details from screenshots.'],
+        ]},
     'where-restock-emails-go': {
         'title': 'Which inbox gets your Stock Markky restock alert?',
         'intro': 'If a plan is back on sale but you can’t find the email, start with the account you used when you requested the alert.',
@@ -112,8 +130,9 @@ def collections(products):
 def sitemap(products, guides=GUIDES):
     published = [p for p in products if not p['seo_hidden']]
     groups = collections(products)
-    paths = ['/', '/catalogue', '/about', '/help', '/blog', *('/blog/' + k for k in guides)]
+    paths = ['/', '/nigeria', '/catalogue', '/about', '/help', '/blog', *('/blog/' + k for k in guides)]
     paths.extend(path for path, g in groups.items() if any(not p['seo_hidden'] for p in g['products']))
+    paths.extend('/nigeria/' + p['brand_path'].split('/')[-1] for p in published if p.get('brand_path'))
     paths.extend(p['public_path'] for p in published)
     urls = ''.join('<url><loc>' + escape(ORIGIN + path) + '</loc></url>' for path in sorted(set(paths)))
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>'

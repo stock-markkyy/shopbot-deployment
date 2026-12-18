@@ -1,3 +1,4 @@
+import { Nigeria } from './nigeria';
 import { Library } from './shopping';
 import { About, Collection, Guides } from './discover';
 import { Dashboard, Profile, Wallet } from './account';
@@ -10,6 +11,7 @@ function screen(Component, title, soft = false) {
 }
 
 export const pages = {
+  nigeria: screen(Nigeria, "Subscription prices in Nigeria"),
   library: screen(Library, data => data.compare?'Compare plans':'Saved & recent'),
   collection: screen(Collection, data => data.collection),
   about: screen(About, 'About'),

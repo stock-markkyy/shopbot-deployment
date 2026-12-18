@@ -1226,3 +1226,38 @@ def test_public_directory_respects_search_visibility():
     assert "https://stockmarkky.com/brand/chatgpt" in response.text
     db.storefront_listings.update_one({}, {"$set": {"seo_hidden": True}})
     assert "/brand/chatgpt" not in client.get("/llms.txt").text
+
+
+def test_nigeria_prices_public_but_checkout_country_unchanged():
+    set_up_korapay()
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one(dict(_id=key, seo_brand="Telegram"))
+    row = get("/nigeria")["products"][0]
+    assert row["ngn"] == 1500 and row["price"] == 1.8
+    assert get(row["public_path"])["product"]["ngn"] == 1500
+    assert get("/nigeria/telegram")["brand"] == "Telegram"
+    assert "/nigeria/telegram" in client.get("/sitemap.xml").text
+    assert "korapay" not in {m["id"] for m in get(checkout)["guest_methods"]}
+    register()
+    db.storefront_accounts.update_one({"_id": EMAIL}, {"$set": {"country": "GH"}})
+    assert get(row["public_path"])["product"]["ngn"] is None
+    assert get("/nigeria")["estimate_rate"] == 1500
+    assert "korapay" not in {m["id"] for m in get(checkout)["guest_methods"]}
+
+
+def test_nigeria_index_covers_new_products_and_removes_hidden_brands():
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one(dict(_id=key, seo_brand="ChatGPT"))
+    assert not get("/nigeria/chatgpt")["estimate_rate"]
+    db.website_copy.insert_one(dict(_id=key, copy="Unsafe /api/auth/session"))
+    assert get("/nigeria/chatgpt")["products"][0]["safety_notice"]
+    db.storefront_listings.update_one({}, {"$set": {"seo_hidden": True}})
+    assert get("/nigeria")["products"] == []
+    assert client.get("/nigeria/chatgpt", headers={"X-Storefront-View":"next"}).status_code == 404
+    assert "/nigeria/chatgpt" not in client.get("/sitemap.xml").text
+    db.products.insert_one(dict(name="Telegram Premium 3m", price_usdt=11, enabled=True, stock=["x"]))
+    shop.set_setting(db, "storefront_catalogue_revision", "updated")
+    assert get("/nigeria/telegram")["products"][0]["term"] == "3 months"
+    for rate in ("NaN", -1, None):
+        shop.set_setting(db, "website_naira", {"enabled": True, "rate": rate})
+        assert get("/nigeria")["estimate_rate"] is None
