@@ -217,6 +217,7 @@ def install(app, shop):
 
     @app.after_request
     def private_admin_responses(response):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if not (request.endpoint or "").startswith("buyer_api_"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Referrer-Policy"] = "no-referrer"

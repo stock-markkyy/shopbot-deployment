@@ -42,7 +42,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from config import (
     BOT_TOKEN, BOT_TOKEN_SOURCE, BOT_TOKEN_PREVIEW, BOT_TOKEN_FINGERPRINT, LEGACY_ENV_BOT_TOKEN_NAMES,
     BOT_TOKEN_RUNTIME_UPDATED_AT, SECRET_SETTINGS_UPDATED_AT,
-    is_admin_id, MONGO_URI, DB_NAME, MONGO_TLS_ALLOW_INVALID_CERTIFICATES,
+    is_admin_id, MONGO_URI, DB_NAME,
     mask_bot_token, secret_fingerprint,
 )
 import database as db
@@ -215,7 +215,8 @@ def _acquire_distributed_polling_lock() -> None:
         client = MongoClient(
             MONGO_URI,
             tls=True,
-            tlsAllowInvalidCertificates=MONGO_TLS_ALLOW_INVALID_CERTIFICATES,
+            tlsAllowInvalidCertificates=False,
+            tlsAllowInvalidHostnames=False,
             serverSelectionTimeoutMS=15000,
         )
         client.admin.command("ping")

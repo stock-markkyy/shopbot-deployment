@@ -78,7 +78,7 @@ def validate_vendor(supplier: dict) -> None:
 def vendor_cache_key(supplier: dict) -> tuple[str, str]:
     settings = (
         vendor_format(supplier), supplier.get("base_url"), supplier.get("api_key"),
-        supplier.get("legacy_query_auth", True), custom_settings(supplier),
+        supplier.get("legacy_query_auth", False), custom_settings(supplier),
     )
     return str(supplier["_id"]), hashlib.sha256(repr(settings).encode()).hexdigest()
 
@@ -114,7 +114,7 @@ def catalogue_request(supplier: dict) -> tuple[str, dict]:
         return custom_catalogue_request(supplier)
     url, params = _endpoint(supplier, order=False)
     key = str(supplier["api_key"]).strip()
-    if vendor_format(supplier) == TELEGRAM_BUYER and supplier.get("legacy_query_auth", True):
+    if vendor_format(supplier) == TELEGRAM_BUYER and supplier.get("legacy_query_auth", False):
         params["key"] = key
     return url, {"headers": {"Authorization": "Bearer " + key}, "params": params, "allow_redirects": False}
 
@@ -128,16 +128,16 @@ def order_request(supplier: dict, product_id: str, quantity: int, order_id: str)
         return custom_order_request(supplier, product_id, quantity, order_id)
     url, params = _endpoint(supplier, order=True)
     key = str(supplier["api_key"]).strip()
-    kwargs = {"params": params, "allow_redirects": False}
+    kwargs = {"params": params, "allow_redirects": False, "headers": {"Authorization": "Bearer " + key}}
     if kind == TELEGRAM_BUYER:
-        body = {"key": key, "product_id": product_id, "quantity": quantity, "client_order_id": order_id}
+        body = {"product_id": product_id, "quantity": quantity, "client_order_id": order_id}
+        if supplier.get("legacy_query_auth", False):
+            body["key"] = key
     elif kind == GGSOMA:
         product_ref = {"productId": int(product_id)} if product_id.isascii() and product_id.isdigit() else {"productSlug": product_id}
         body = {**product_ref, "quantity": quantity, "externalOrderId": order_id}
     else:
         body = {"product_id": product_id, "quantity": quantity, "external_order_id": order_id}
-    if kind != TELEGRAM_BUYER:
-        kwargs["headers"] = {"Authorization": "Bearer " + key}
     return url, {**kwargs, "json": body}
 
 

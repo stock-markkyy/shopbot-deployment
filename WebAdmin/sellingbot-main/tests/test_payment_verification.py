@@ -105,6 +105,9 @@ def test_usdt_claim_requires_finality_and_is_unique(monkeypatch):
         async def find_one(self, *args, **kwargs):
             return self.rows.find_one(*args, **kwargs)
 
+        async def update_one(self, *args, **kwargs):
+            return self.rows.update_one(*args, **kwargs)
+
         async def find_one_and_update(self, *args, **kwargs):
             return self.rows.find_one_and_update(*args, **kwargs)
 
@@ -116,6 +119,11 @@ def test_usdt_claim_requires_finality_and_is_unique(monkeypatch):
     async def check():
         payment = dict(hash=TX_HASH, network="bep20", value_usdt="2.00")
         assert await database.confirm_pending_usdt_payment_if_waiting("first", payment) is None
+        assert await database.record_usdt_manual_auto_check_result(
+            "second", result="failed", txn_hash=TX_HASH, network="bep20")
+        submitted = await DB.pending_payments.find_one({"ref_id": "second"})
+        assert submitted["usdt_submitted_hash"] == TX_HASH
+        assert "usdt_txn_hash_key" not in submitted and not await database.find_used_usdt_tx_hash(TX_HASH)
         payment["finalized"] = True
         claimed = await database.confirm_pending_usdt_payment_if_waiting("first", payment)
         assert claimed["status"] == "confirmed" and claimed["usdt_transaction_hash"] == TX_HASH
@@ -136,3 +144,76 @@ def test_binance_requires_incoming_invoice_matched_payment(field, value):
     assert binance_pay.find_matching_binance_pay_transaction([row], "2.0", now-60, **criteria).found
     row[field] = value
     assert not binance_pay.find_matching_binance_pay_transaction([row], "2.0", now-60, **criteria).found
+
+
+def test_wallet_credit_recovers_after_order_update_interruption(monkeypatch):
+    from pymongo.errors import AutoReconnect
+
+    db = mongomock.MongoClient().shopbot
+    db.users.insert_one({"user_id": 1, "wallet_usdt": 5})
+    db.orders.insert_one({"order_id": "ORDER-1", "user_id": 1, "amount_usdt": 2,
+                          "refund_status": "waiting_user_choice", "refund_wallet_enabled": True})
+
+    class AsyncCollection:
+        def __init__(self, collection):
+            self.collection = collection
+            self.fail_once = collection.name == "orders"
+
+        async def find_one_and_update(self, query, update, **kwargs):
+            if self.fail_once:
+                self.fail_once = False
+                raise AutoReconnect("test database interruption")
+            return self.collection.find_one_and_update(query, update, **kwargs)
+
+        def __getattr__(self, method):
+            async def run(*args, **kwargs):
+                return getattr(self.collection, method)(*args, **kwargs)
+
+            return run
+
+        def find(self, *args, **kwargs):
+            cursor = self.collection.find(*args, **kwargs)
+
+            class AsyncCursor:
+                def sort(self, keys):
+                    cursor.sort(keys)
+                    return self
+
+                def limit(self, length):
+                    cursor.limit(length)
+                    return self
+
+                async def __aiter__(self):
+                    for document in cursor:
+                        yield document
+
+            return AsyncCursor()
+
+    from types import SimpleNamespace
+    adapter = SimpleNamespace(**{name: AsyncCollection(db[name]) for name in ("orders", "users", "wallet_ledger")})
+    monkeypatch.setattr(database, "get_db", lambda: adapter)
+
+    async def check():
+        with pytest.raises(AutoReconnect):
+            await database.credit_cancelled_order_refund_to_wallet("ORDER-1", 1)
+        assert db.orders.find_one()["refund_status"] == "wallet_credit_pending"
+        assert db.users.find_one()["wallet_usdt"] == 7
+        await database.recover_pending_wallet_refunds()
+        assert db.orders.find_one()["refund_status"] == "wallet_credited"
+        await database.credit_cancelled_order_refund_to_wallet("ORDER-1", 1)
+        assert db.users.find_one()["wallet_usdt"] == 7
+        assert db.wallet_ledger.count_documents({}) == 1
+
+    asyncio.run(check())
+
+
+def test_buyer_api_accepts_header_credentials():
+    from flask import Flask
+    from web_admin.api_security import request_key
+
+    app = Flask(__name__)
+    for headers in ({"Authorization": "Bearer fixture-key"}, {"X-API-Key": "fixture-key"}):
+        with app.test_request_context(headers=headers):
+            assert request_key() == "fixture-key"
+    with app.test_request_context():
+        assert request_key() is None

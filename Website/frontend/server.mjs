@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, request as requestBackend } from 'node:http';
+import { isIP } from 'node:net';
 import next from 'next';
 
 const port = Number(process.env.PORT || 8080);
@@ -26,6 +27,11 @@ function proxy(req, res) {
   delete headers.upgrade;
   delete headers['x-storefront-view'];
   delete headers.expect;
+  delete headers['x-storefront-client-ip'];
+  // Railway's public HTTP edge replaces X-Real-IP on ingress.
+  const ingressIp = process.env.RAILWAY_ENVIRONMENT_ID ? req.headers['x-real-ip'] : '';
+  const clientIp = isIP(ingressIp || '') ? ingressIp : req.socket.remoteAddress;
+  if (isIP(clientIp || '')) headers['x-storefront-client-ip'] = clientIp;
   // Ask Flask for bytes as served. Its same-origin redirects and session cookie reach the browser.
   const upstream = requestBackend({
     hostname: backendHost, port: backendPort, method: req.method, path: req.url, headers,
@@ -49,6 +55,7 @@ function proxy(req, res) {
 
 const server = createServer(async (req, res) => {
   try {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     if (!req.url?.startsWith('/') || /^\/[\/\\]/.test(req.url)) {
       res.writeHead(400).end();
       return;

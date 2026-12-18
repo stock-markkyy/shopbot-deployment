@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+from ipaddress import ip_address
 import os
 import re
 import secrets
@@ -229,6 +230,16 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     stock_cache = {"timestamp": 0.0, "products": []}
     stock_lock = threading.Lock()
 
+    def client_ip():
+        peer = request.remote_addr
+        if next_frontend and peer in {"127.0.0.1", "::1"}:
+            try:
+                address = ip_address(request.headers.get("X-Storefront-Client-IP", ""))
+                return str(getattr(address, "ipv4_mapped", None) or address)
+            except ValueError:
+                pass
+        return peer or "unknown"
+
     @app.before_request
     def session_account():
         if request.endpoint in {"static", "product_image", "healthcheck", "legacy_shop"}:
@@ -255,6 +266,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         image_response = request.endpoint == "product_image" and response.status_code in {200, 206, 304}
         if request.endpoint != "static" and not image_response:
             response.headers["Cache-Control"] = "no-store"
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -746,7 +758,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if not app.config["SHOP_SECRET_CONFIGURED"]:
             abort(503)
         email = normalize_email(request.form.get("email", ""))
-        if (rate_limit(db, f"shop-password-ip:{request.remote_addr or 'unknown'}", 120)
+        if (rate_limit(db, f"shop-password-ip:{client_ip()}", 120)
                 or rate_limit(db, f"shop-password-address:{email or 'invalid'}", 12)):
             flash("Too many sign-in attempts. Wait a minute or use an email code.")
             return redirect(url_for("login"))
@@ -758,7 +770,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     def email_throttled(email):
         requester = session.setdefault("email_requester", secrets.token_urlsafe(18))
-        return (rate_limit(db, f"shop-email-ip:{request.remote_addr or 'unknown'}", 60)
+        return (rate_limit(db, f"shop-email-ip:{client_ip()}", 60)
                 or rate_limit(db, f"shop-email-browser:{requester}", 4)
                 or rate_limit(db, f"shop-email-address:{email}", 2))
 
@@ -1306,7 +1318,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             flash("Choose an available payment method.")
             return redirect(back)
         if (rate_limit(db, f"guest-checkout-browser:{digest}", 6)
-                or rate_limit(db, f"guest-checkout-ip:{request.remote_addr or 'unknown'}", 60)):
+                or rate_limit(db, f"guest-checkout-ip:{client_ip()}", 60)):
             flash("Please wait a minute before opening another order.")
             return redirect(back)
         if shop.get_setting(db, "maintenance_mode", False):
