@@ -53,7 +53,7 @@
     {% for order in orders %}
       <tr>
         <td><a href="{{ url_for('order_detail', order_id=order.order_id) }}">{{ order.order_id }}</a></td>
-        {% if show_order_user_identity %}<td>{% if order.guest_order %}Website guest{% else %}<a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a>{% endif %}</td>{% endif %}
+        {% if show_order_user_identity %}<td>{% if order.account_order %}Website account{% elif order.guest_order %}Website guest{% else %}<a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a>{% endif %}</td>{% endif %}
         <td>{{ fmt_dt(order.created_at) }}</td>
         <td>{{ order.product_name }} × {{ order.quantity }}</td>
         <td>{{ method_label(order.payment_method) }}</td>

@@ -41,7 +41,7 @@
 {% endif %}
 {% if order.guest_order %}
 <section class="panel">
-  <h2>Website guest order</h2>
+  <h2>{{ 'Website account order' if order.account_order else 'Website guest order' }}</h2>
   {% if show_order_user_identity %}<p>Receipt email: {{ order.guest_email }}</p>{% endif %}
   {% if order.status == 'manual_paid' %}<p>The customer can check progress using their private order link.</p>
   {% elif order.status == 'guest_paid' %}
@@ -141,7 +141,7 @@
 </section>
 {% endif %}
 <section class="panel detail-grid">
-  {% if show_order_user_identity %}<div><span>User</span><strong>{% if order.guest_order %}Website guest{% else %}<a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a>{% endif %}</strong></div>{% endif %}
+  {% if show_order_user_identity %}<div><span>User</span><strong>{% if order.account_order %}Website account{% elif order.guest_order %}Website guest{% else %}<a href="{{ url_for('user_detail', user_id=order.user_id) }}">{{ telegram_user_label(order.user_id, order.username) }}</a>{% endif %}</strong></div>{% endif %}
   <div><span>Product</span><strong>{{ order.product_name }} × {{ order.quantity }}</strong></div>
   <div><span>Payment</span><strong>{{ method_label(order.payment_method) }}</strong></div>
   <div><span>Amount</span><strong class="money-text">{{ order_amount_text(order) }}</strong></div>

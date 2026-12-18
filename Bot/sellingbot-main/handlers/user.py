@@ -347,8 +347,8 @@ def _preorder_is_open(product: dict, stock_count: int | None = None) -> bool:
 
 def _manual_notice(minutes, lang):
     if lang == "es":
-        return f"⏱ Sin existencias. Paga ahora y acepta la entrega manual por Telegram en un plazo estimado de {minutes} min tras confirmar el pago."
-    return f"⏱ Out of stock. Pay now and wait for manual delivery via Telegram. Estimated delivery within {minutes} min after payment confirmation."
+        return f"⏱ Entrega estimada por Telegram en {minutes} min tras confirmar el pago."
+    return f"⏱ Estimated delivery via Telegram within {minutes} min after payment confirmation."
 
 
 def _product_availability(product: dict, lang: str) -> tuple[str, str, str]:
@@ -362,7 +362,7 @@ def _product_availability(product: dict, lang: str) -> tuple[str, str, str]:
     if stock_count > 0:
         return "⛔", tr(lang, "stock_below_minimum"), "danger"
     if product.get("manual_minutes"):
-        return "⏱", f"Manual · {product['manual_minutes']} min", "primary"
+        return "⏱", f"{product['manual_minutes']} min", "primary"
     if db.product_preorder_enabled(product):
         capacity = int(product.get("preorder_capacity_remaining", 0) or 0)
         maximum = _preorder_limit_for_product(product, capacity)
@@ -637,7 +637,7 @@ def _status_emoji(status: str) -> str:
 
 def _status_label(status: str, lang: str = "en") -> str:
     if status == "manual_paid":
-        return "Pagado · Entrega manual pendiente" if lang == "es" else "Paid · Awaiting manual delivery"
+        return "Pagado · Entrega pendiente" if lang == "es" else "Paid · Awaiting delivery"
     if (status or "").lower() == "revoked":
         return tr(lang, "status_revoked")
     key = {

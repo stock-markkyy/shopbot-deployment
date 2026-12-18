@@ -1568,8 +1568,8 @@ async def complete_order(bot, user_id: int, ref_id: str):
         if result.modified_count:
             minutes = order["manual_minutes"]
             lang = await _lang_for_user(user_id)
-            notice = (f"Pago confirmado · {ref_id}\nEntrega manual estimada en {minutes} min por Telegram."
-                      if lang == "es" else f"Payment confirmed · {ref_id}\nEstimated manual delivery within {minutes} min via Telegram.")
+            notice = (f"Pago confirmado · {ref_id}\nEntrega estimada en {minutes} min por Telegram."
+                      if lang == "es" else f"Payment confirmed · {ref_id}\nEstimated delivery within {minutes} min via Telegram.")
             try:
                 await _delete_payment_msg_by_bot(bot, ref_id)
                 await bot.send_message(user_id, notice + "\n/orders")

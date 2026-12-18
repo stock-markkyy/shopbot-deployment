@@ -5189,6 +5189,14 @@ def register_routes(app: Flask) -> None:
         flash(f"{user_label} blocked." if blocked else f"{user_label} unblocked.", "success")
         return redirect(request.referrer or url_for("users"))
 
+    def identify_account_orders(rows):
+        refs = [row["order_id"] for row in rows if row.get("guest_order")]
+        if refs:
+            owned = {row["_id"] for row in app.db.pending_payments.find(
+                {"_id": {"$in": refs}, "pay_type": "guest_order", "guest_account_key": {"$ne": None}}, {"_id": 1})}
+            for row in rows:
+                row["account_order"] = row.get("order_id") in owned
+
     @app.get("/orders")
     @login_required
     def orders():
@@ -5255,6 +5263,7 @@ def register_routes(app: Flask) -> None:
         )
         total_pages = max(1, math.ceil(total / PAGE_SIZE)) if total else 1
         filter_value = f"status:{status}" if status else (f"method:{method}" if method else "")
+        identify_account_orders(rows)
         return render_template("orders.html", manual_count=app.db.orders.count_documents({"status": "manual_paid"}), orders=rows, page=page, total_pages=total_pages, total=total, q=q, status=status, method=method, methods=methods, filter_value=filter_value)
 
     @app.post("/orders/expire-stale")
@@ -5421,6 +5430,7 @@ def register_routes(app: Flask) -> None:
             return redirect(url_for("orders"))
         if order.get("is_replacement"):
             return redirect(url_for("replacement_order_detail", order_id=order.get("order_id")))
+        identify_account_orders([order])
         return render_template("order_detail.html", order=order)
 
     @app.post("/orders/<order_id>/manual-delivery")
@@ -10712,9 +10722,9 @@ def complete_order(db, user_id: int, ref_id: str) -> None:
         if result.modified_count:
             minutes = order["manual_minutes"]
             delete_payment_message(db, ref_id)
-            notice = (f"Pago confirmado · {ref_id}\nEntrega manual estimada en {minutes} min por Telegram."
+            notice = (f"Pago confirmado · {ref_id}\nEntrega estimada en {minutes} min por Telegram."
                       if get_user_language_sync(db, user_id) == "es"
-                      else f"Payment confirmed · {ref_id}\nEstimated manual delivery within {minutes} min via Telegram.")
+                      else f"Payment confirmed · {ref_id}\nEstimated delivery within {minutes} min via Telegram.")
             send_telegram_message(user_id, notice + "\n/orders")
         return
     product_name = order.get("product_name", "")
