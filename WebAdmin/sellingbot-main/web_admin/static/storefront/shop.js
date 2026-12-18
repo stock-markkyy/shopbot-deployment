@@ -392,7 +392,7 @@ function bindPasses(scope = document) {
         entry.dataset.slot = Math.abs(d)>2 ? 'off' : String(d);
         entry.tabIndex = d ? -1 : 0;
       });
-      picks.forEach((pick,i) => pick.setAttribute('aria-pressed', String(cards[i] === card)));
+      picks.forEach((pick,i) => pick.toggleAttribute('data-featured', cards[i] === card));
       controls.forEach(button => {button.hidden = count < 2;});
       const title = card.querySelector('.sm-title').textContent;
       const available = card.dataset.available === 'true';
@@ -412,13 +412,12 @@ function bindPasses(scope = document) {
       select(list[(list.indexOf(current)+delta+list.length)%list.length]);
     }
     controls.forEach(button => button.addEventListener('click',()=>step(Number(button.dataset.move))));
-    picks.forEach((button,i) => button.addEventListener('click',()=>select(cards[i])));
     gallery.addEventListener('keydown',event => {
-      if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.target.closest('.sm-rail') || !['ArrowLeft','ArrowRight'].includes(event.key)
+          || event.altKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
       step(event.key === 'ArrowRight' ? 1 : -1);
       if (stage.contains(event.target)) current.focus({preventScroll:true});
-      else if (event.target.closest('.sm-pick')) picks[cards.indexOf(current)].focus({preventScroll:true});
     });
     let start, swiped = false;
     stage.addEventListener('pointerdown', event => {

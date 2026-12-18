@@ -130,7 +130,7 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       <link rel="preload" href="/assets/shop-sans.woff" as="font" type="font/woff" crossOrigin="anonymous" />
       <link rel="stylesheet" href="/assets/shop.css?v=35" />
       <link rel="stylesheet" href="/assets/shopping.css?v=1" />
-      <link rel="stylesheet" href="/assets/passes.css?v=2" />
+      <link rel="stylesheet" href="/assets/passes.css?v=3" />
     </Head>
     <a className="skip" href="#main">Skip to content</a>
     <Header context={context} guest={guest} />
@@ -141,6 +141,6 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
     <nav className="shop-dock" aria-label="Mobile shortcuts">{[['/','Home'],['/catalogue','Shop'],['/saved','Saved'],['/compare','Compare'],[context.account?'/dashboard':'/login',context.account?'Account':'Sign in']].map(([href,label])=><a href={href} key={href}>{label}</a>)}</nav>
     <Footer context={context} guest={guest} />
     <p className="sr-only" aria-live="polite" id="shop-feedback" />
-    <Script src="/assets/shop.js?v=15" strategy="afterInteractive" />
+    <Script src="/assets/shop.js?v=16" strategy="afterInteractive" />
   </>;
 }
