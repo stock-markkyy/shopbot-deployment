@@ -1112,6 +1112,58 @@ def ensure_admin_indexes(db) -> None:
     db.supplier_stock_cache.create_index([("key", 1)], unique=True)
 
 
+def bot_payment_deadline(db, row):
+    deadline = row.get("stock_reservation_expires_at")
+    if isinstance(deadline, datetime):
+        return (deadline.replace(tzinfo=timezone.utc) if deadline.tzinfo is None else deadline).timestamp()
+    try:
+        created = float(row["created_at"])
+        if not math.isfinite(created) or created <= 0:
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as error:
+        raise website_deposits.DepositError("The payment creation time could not be verified.") from error
+    return created + max(1, get_runtime_int(db, "payment_timeout_minutes", 30)) * 60
+
+
+def verified_bot_usdt_fields(db, row):
+    import asyncio
+    from utils.bscscan import verify_usdt_tx_hash_detailed
+
+    tx_hash = _normalize_usdt_tx_hash(row.get("usdt_submitted_hash") or row.get("usdt_txn_hash"))
+    if not website_deposits.TX_HASH.fullmatch(tx_hash) or _find_used_usdt_tx_hash(db, tx_hash, exclude_ref_id=row["ref_id"]):
+        raise website_deposits.DepositError("A new, valid USDT transaction hash is required.")
+    network = _normalize_usdt_network_key(row.get("usdt_network") or row["method"])
+    details = row.get("payment_details") or {}
+    key = "usdt_polygon" if network == "polygon" else "usdt_bep20"
+    wallet = (details.get("usdt_polygon_wallet_address") if network == "polygon" else None) or details.get("usdt_wallet_address")
+    wallet = wallet or get_payment_settings(db).get(key, {}).get("wallet_address")
+    try:
+        created = float(row["created_at"])
+        if not math.isfinite(created) or created <= 0:
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as error:
+        raise website_deposits.DepositError("The payment creation time could not be verified.") from error
+    deadline = bot_payment_deadline(db, row)
+
+    async def fetch():
+        return await asyncio.wait_for(verify_usdt_tx_hash_detailed(
+            tx_hash, row.get("unique_usdt") or row.get("expected_usdt"), wallet_address=wallet,
+            network=network, min_timestamp=created, max_timestamp=deadline, amount_tolerance=0,
+        ), timeout=14)
+
+    try:
+        result = asyncio.run(fetch())
+    except TimeoutError as error:
+        raise website_deposits.DepositError("USDT verification timed out. Try again after the transfer finalizes.") from error
+    if not result.found or (result.tx or {}).get("finalized") is not True:
+        raise website_deposits.DepositError("A finalized USDT transfer matching this invoice could not be verified.")
+    if not website_deposits.ensure_deposit_indexes(db):
+        raise website_deposits.DepositError("USDT transaction uniqueness could not be verified.")
+    return {"status": "confirmed", "confirmed_at": utcnow(), "usdt_transaction_hash": tx_hash,
+            "usdt_network": network, "usdt_finalized": True, "usdt_auto_verified": True,
+            "usdt_transaction_amount": result.tx["value_usdt"], "payment_verification_source": "on_chain_receipt"}
+
+
 def _normalize_usdt_tx_hash(txn_hash: Any) -> str:
     raw = str(txn_hash or "").strip()
     match = re.search(r"0x[a-fA-F0-9]{64}", raw)
@@ -1138,8 +1190,10 @@ def _usdt_tx_hash_exact_query(txn_hash: Any) -> dict:
     return {
         "$or": [
             {"usdt_transaction_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
-            {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"}},
-            {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"}},
+            {"usdt_txn_hash": {"$regex": f"^{escaped}$", "$options": "i"},
+             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
+            {"usdt_txn_hash_key": {"$regex": f":{escaped}$", "$options": "i"},
+             "status": {"$in": ["confirmed", "approved", "completed", "web_payment_verified"]}},
         ]
     }
 
@@ -1158,7 +1212,7 @@ def _find_used_usdt_tx_hash(db, txn_hash: Any, *, exclude_ref_id: str | None = N
 
 def tx_hash_log_tx_hash(payment: dict) -> str:
     """Return the saved USDT transaction hash for the Tx Hash Logs page."""
-    for key in ("usdt_transaction_hash", "usdt_txn_hash"):
+    for key in ("usdt_transaction_hash", "usdt_submitted_hash", "usdt_txn_hash"):
         value = str((payment or {}).get(key) or "").strip()
         if value:
             return value
@@ -1404,6 +1458,7 @@ def build_system_health(db) -> dict[str, Any]:
         }),
         "tx_hash_records": db.pending_payments.count_documents({"$or": [
             {"usdt_transaction_hash": tx_hash_present},
+            {"usdt_submitted_hash": tx_hash_present},
             {"usdt_txn_hash": tx_hash_present},
             {"usdt_txn_hash_key": tx_hash_present},
         ]}),
@@ -5962,6 +6017,7 @@ def register_routes(app: Flask) -> None:
 
         tx_hash_filter = {"$or": [
             {"usdt_transaction_hash": {"$exists": True, "$type": "string", "$gt": ""}},
+            {"usdt_submitted_hash": {"$exists": True, "$type": "string", "$gt": ""}},
             {"usdt_txn_hash": {"$exists": True, "$type": "string", "$gt": ""}},
             {"usdt_txn_hash_key": {"$regex": r":0x[a-fA-F0-9]{64}$"}},
         ]}
@@ -6003,6 +6059,7 @@ def register_routes(app: Flask) -> None:
             search_filter: dict[str, Any] = {"$or": [
                 {"ref_id": {"$regex": escaped, "$options": "i"}},
                 {"usdt_transaction_hash": {"$regex": escaped, "$options": "i"}},
+                {"usdt_submitted_hash": {"$regex": escaped, "$options": "i"}},
                 {"usdt_txn_hash": {"$regex": escaped, "$options": "i"}},
                 {"usdt_txn_hash_key": {"$regex": escaped, "$options": "i"}},
             ]}
@@ -6082,6 +6139,8 @@ def register_routes(app: Flask) -> None:
             return redirect(url_for("payments"))
         if action not in {"approve", "reject"}:
             abort(404)
+        verified_reference = request.form.get("verified_reference", "").strip()
+        provider_checked = request.form.get("provider_checked") == "yes"
         if pending.get("web_deposit"):
             guest = pending.get("pay_type") == guest_checkout.PAY_TYPE
             if guest:
@@ -6090,8 +6149,11 @@ def register_routes(app: Flask) -> None:
             else:
                 settle = website_deposits.settle_deposit
             try:
-                reviewed = website_deposits.review_deposit(app.db, pending, approve=action == "approve",
-                                                           reviewer=current_admin_username(), now=utcnow(), settle=settle)
+                reviewed = website_deposits.review_deposit(
+                    app.db, pending, approve=action == "approve", reviewer=current_admin_username(),
+                    now=utcnow(), settle=settle, verified_reference=verified_reference,
+                    provider_checked=provider_checked, binance_settings=get_secret_settings(app.db),
+                )
             except website_deposits.DepositError as error:
                 flash(str(error), "error")
                 return redirect(url_for("payments"))
@@ -6111,32 +6173,42 @@ def register_routes(app: Flask) -> None:
         if current_status not in valid_statuses:
             flash("This payment request is no longer active.", "error")
             return redirect(url_for("payments"))
+
+        match = {"_id": pending["_id"], "status": current_status}
         if action == "reject":
-            app.db.pending_payments.update_one({"ref_id": ref_id}, {"$set": {"status": "rejected", "reviewed_at": utcnow()}})
-            if pending.get("pay_type") == "order":
-                update_order_status(app.db, ref_id, "failed")
-            send_telegram_message(int(pending.get("user_id", 0) or 0), "❌ Your payment could not be verified. Please contact support if you believe this is a mistake.")
-            log_admin_action(app.db, "payment_rejected", ref_id)
-            flash(f"Payment {ref_id} rejected.", "success")
+            rejected = app.db.pending_payments.update_one(
+                match, {"$set": {"status": "rejected", "reviewed_at": utcnow(),
+                                 "reviewed_by": current_admin_username()}})
+            if rejected.modified_count:
+                if pending.get("pay_type") == "order":
+                    update_order_status(app.db, ref_id, "failed")
+                send_telegram_message(int(pending.get("user_id", 0) or 0), "❌ Your payment could not be verified. Contact support if you believe this is a mistake.")
+                log_admin_action(app.db, "payment_rejected", ref_id)
+                flash(f"Payment {ref_id} rejected.", "success")
             return redirect(url_for("payments"))
 
-        if current_status == "usdt_manual_submitted":
-            txn_hash = _normalize_usdt_tx_hash(pending.get("usdt_txn_hash"))
-            if _find_used_usdt_tx_hash(app.db, txn_hash, exclude_ref_id=ref_id):
-                flash("This USDT Tx hash/ID has already been used before. Ask the user to submit the correct one.", "error")
-                return redirect(url_for("payments"))
-
-        # Match the bot's semantics: UPI/Binance become approved; manual USDT becomes confirmed.
-        approved_status = "confirmed" if current_status == "usdt_manual_submitted" else "approved"
-        update_fields = {"status": approved_status, "reviewed_at": utcnow()}
-        if current_status == "usdt_manual_submitted" and txn_hash:
-            network = pending.get("usdt_network") or pending.get("method")
-            update_fields.update({
-                "usdt_txn_hash": txn_hash,
-                "usdt_txn_hash_key": _make_usdt_tx_hash_key(network, txn_hash),
-                "usdt_network": _normalize_usdt_network_key(network),
-            })
-        app.db.pending_payments.update_one({"ref_id": ref_id}, {"$set": update_fields})
+        fields = {"status": "approved", "reviewed_at": utcnow(), "reviewed_by": current_admin_username()}
+        try:
+            if current_status == "usdt_manual_submitted":
+                fields.update(verified_bot_usdt_fields(app.db, pending))
+            elif current_status == "binance_submitted":
+                fields.update(website_deposits.binance_settlement_fields(
+                    app.db, pending, verified_reference, settings=get_secret_settings(app.db),
+                    deadline=bot_payment_deadline(app.db, pending)))
+            else:
+                if not provider_checked:
+                    raise website_deposits.DepositError("Confirm the incoming payment in the receiving account before approving.")
+                if verified_reference.casefold() != str(pending.get("upi_txn_id") or "").strip().casefold():
+                    raise website_deposits.DepositError("The receiving account transaction ID must match the submitted UPI reference.")
+                fields.update(website_deposits.manual_settlement_fields(app.db, pending, verified_reference))
+            approved = app.db.pending_payments.update_one(match, {"$set": fields})
+        except (website_deposits.DepositError, DuplicateKeyError) as error:
+            message = "That transaction is already assigned to another payment." if isinstance(error, DuplicateKeyError) else str(error)
+            flash(message, "error")
+            return redirect(url_for("payments"))
+        if not approved.modified_count:
+            flash("This payment request is no longer active.", "info")
+            return redirect(url_for("payments"))
         if pending.get("pay_type") == "order":
             complete_order(app.db, int(pending.get("user_id", 0) or 0), ref_id)
         else:
@@ -9604,6 +9676,7 @@ def manual_review_query() -> list[dict]:
         {"upi_screenshot_file_id": not_empty},
         {"binance_name": not_empty},
         {"binance_screenshot_file_id": not_empty},
+        {"usdt_submitted_hash": not_empty},
         {"usdt_txn_hash": not_empty},
         {"usdt_screenshot_file_id": not_empty},
         {"web_deposit": True},

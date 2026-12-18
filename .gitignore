@@ -1,0 +1,4 @@
+# Deployment credentials are supplied at runtime.
+.env
+.env.*
+!.env.example
