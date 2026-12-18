@@ -992,3 +992,18 @@ def test_resend_reports_rejection_without_logging_address_or_body(caplog):
             real_send_email(config, EMAIL, "Private subject", "Private payload", kind="password_reset")
     assert "kind=password_reset provider=resend status=403" in caplog.text
     assert EMAIL not in caplog.text and "Private payload" not in caplog.text
+
+
+def test_public_brand_links_follow_catalogue_and_search_visibility():
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one(dict(_id=key, seo_brand="ChatGPT"))
+    brand = {"name": "ChatGPT", "path": "/brand/chatgpt"}
+    for route in ("/", "/blog/choosing-a-chatgpt-plan"):
+        assert get(route)["brands"] == [brand]
+    assert brand["path"] in client.get("/sitemap.xml").text
+    db.website_copy.insert_one(dict(_id=key, copy="Unsafe /api/auth/session"))
+    data = get(brand["path"])
+    assert data["products"][0]["safety_notice"] and "/api/auth/session" not in str(data)
+    db.storefront_listings.update_one({}, {"$set": {"seo_hidden": True}})
+    assert not get("/")["brands"] and not get("/blog/choosing-a-chatgpt-plan")["brands"]
+    assert brand["path"] not in client.get("/sitemap.xml").text

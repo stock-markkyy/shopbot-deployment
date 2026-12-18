@@ -49,7 +49,7 @@ export function metadata(view, data, name, fallback, filtered) {
     case 'about':
       path = '/about';
       title = 'About ' + name;
-      description = 'Learn what ' + name + ' sells, how to compare digital subscriptions, where to find your delivery and how to contact store support.';
+      description = name + ' is a digital subscription store at stockmarkky.com. Learn how to compare plans, receive your purchase and get order support.';
       entity = { '@type':'AboutPage', url: site + path, name: title, description, mainEntity: org, isPartOf: website };
       break;
     case 'catalogue':
@@ -60,7 +60,8 @@ export function metadata(view, data, name, fallback, filtered) {
       break;
     case 'collection':
       path = data.collection_path;
-      title = data.collection + (data.kind === 'brand' ? ' plans & activation' : ' subscriptions & plans');
+      title = data.collection + (data.kind === 'brand' ? ' plans, prices & availability' :
+        data.kind === 'subgroup' ? ' plans in ' + data.products[0].group : ' subscriptions & plans');
       description = data.collection + ' on ' + name + '. ' + collectionCopy(data);
       hidden = !data.products.some(p => !p.seo_hidden);
       crumbs.push(shop);
@@ -80,6 +81,10 @@ export function metadata(view, data, name, fallback, filtered) {
         name: p.name, description: shorten(description), url: site + path,
         ...(image && { image: site + image }),
       }, org, data.maintenance);
+      if (entity['@type'] === 'Product') {
+        entity['@id'] = site + path + '#product';
+        if (data.guide_path) entity.subjectOf = { '@id': site + data.guide_path };
+      }
       if (entity['@type'] === 'ItemPage') entity.isPartOf = website;
       break;
     }
@@ -90,7 +95,8 @@ export function metadata(view, data, name, fallback, filtered) {
       path = guide ? '/blog/' + data.article : '/blog';
       if (guide) {
         crumbs.push(['Buying guides', '/blog']);
-        entity = { '@type': 'Article', headline: title, url: site + path, description, author: { '@type': 'Organization', name, url: site + '/' } };
+        entity = { '@type': 'Article', '@id': site + path, headline: title, url: site + path, description, author: org, publisher: org,
+          ...(guide.product_path && { about: { '@id': site + guide.product_path + '#product' } }) };
       }
       break;
     }
@@ -108,8 +114,9 @@ export function metadata(view, data, name, fallback, filtered) {
   if (view === 'index') graph.push({ '@type': 'WebPage', url: site + '/', name: title, about: org, isPartOf: website });
   if (!hidden && ['catalogue','collection'].includes(view)) {
     const items = data.products.filter(p => !p.seo_hidden && p.public_path);
-    if (items.length) graph.push({ '@type':'ItemList', itemListElement:items.map((p,i) =>
-      ({ '@type':'ListItem', position:i+1, name:p.name, url:site+p.public_path })) });
+    if (items.length) graph.push({ '@type': 'CollectionPage', url: site + path, name: title, publisher: org,
+      mainEntity: { '@type':'ItemList', itemListElement:items.map((p,i) =>
+      ({ '@type':'ListItem', position:i+1, name:p.name, url:site+p.public_path })) } });
   }
   if (path !== '/') {
     crumbs.push([title, path]);
