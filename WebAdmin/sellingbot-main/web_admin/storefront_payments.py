@@ -13,6 +13,7 @@ from utils.wallet_audit import change_wallet, event_id
 logger = logging.getLogger(__name__)
 METHODS_KEY = "storefront_payment_methods"
 REVIEW = "web_payment_submitted"
+MANUAL_GUEST_HOLD_MINUTES = 30
 HASH_GRACE_SECONDS = 3600
 VERIFY_TIMEOUT_SECONDS = 14
 CHECK_BUFFER_SECONDS = VERIFY_TIMEOUT_SECONDS + 16

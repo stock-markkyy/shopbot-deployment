@@ -217,7 +217,7 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
       {expired && <p className="line-note">Need a new payment window? <a href={checkout}>Start a new checkout</a> if you haven’t paid.</p>}</>;
   }
   if (state === 'web_payment_submitted') {
-    return <Submitted row={row} action={action}>We’ll deliver your order on this page after the payment is reviewed.</Submitted>;
+    return <Submitted row={row} action={action}>We’ll post your delivery here after payment is verified. {!(row.delivery_minutes > 0) && 'Stock is held for up to 30 minutes during review. If it sells out, delivery may wait for restocking.'}</Submitted>;
   }
   if (['web_payment_verified', 'completed'].includes(state)) {
     return <><h2>{items.length ? 'Your delivery is ready' : 'Payment confirmed'}</h2>

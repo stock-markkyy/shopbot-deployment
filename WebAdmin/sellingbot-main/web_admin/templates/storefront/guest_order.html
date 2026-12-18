@@ -24,6 +24,9 @@
         {% if expired %}<p class="line-note">Need a new payment window? <a href="{{ url_for('checkout', product_id=row.guest_product_id) }}">Start a new checkout</a> if you haven’t paid.</p>{% endif %}
       {% elif state == 'web_payment_submitted' %}
         <h2>Payment submitted</h2><p>We’ll deliver your order on this page after the payment is reviewed.</p>
+        {% if not (row.manual_minutes or row.manual_hours) %}
+          <p>Stock is held for up to 30 minutes during review. If it sells out, delivery may wait for restocking.</p>
+        {% endif %}
         <dl class="key-values"><div><dt>Transaction reference</dt><dd class="reference">{{ row.web_reference }}</dd></div></dl>
         <div data-deposit-watch="{{ url_for('guest_status', ref_id=row.ref_id) }}" data-current-status="{{ state }}"></div>
       {% elif state in ('web_payment_verified', 'completed') %}

@@ -1,12 +1,12 @@
 """Accountless checkout settlement and stock delivery."""
 import logging
 import re
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from pymongo.errors import DuplicateKeyError
 
 from utils.stock_reservations import release_stock
-from web_admin.storefront_payments import HASH_GRACE_SECONDS
+from web_admin.storefront_payments import HASH_GRACE_SECONDS, MANUAL_GUEST_HOLD_MINUTES, REVIEW
 
 logger = logging.getLogger(__name__)
 PAY_TYPE = "guest_order"
@@ -85,8 +85,9 @@ def sweep_invoices(db, now):
     """Release abandoned holds, including crashes between reserving and quoting.
 
     The payment status transition competes with manual submission and crypto
-    verification. A paid or submitted invoice must never lose this race to a
-    timer. The exact hold comparison also guards against a concurrent delivery.
+    verification. An unpaid manual review keeps its hold for a limited time.
+    Delivery promotes an invoice hold with an atomic product update. The exact
+    hold comparison protects that inventory if delivery wins the race.
     """
     # Manual invoices have no reservation to drive expiry.
     for has_hash, grace in ((True, HASH_GRACE_SECONDS), (False, 300)):
@@ -104,7 +105,7 @@ def sweep_invoices(db, now):
                 continue
             row = db.pending_payments.find_one(
                 {"_id": ref, "pay_type": PAY_TYPE},
-                {"status": 1, "web_pay_before": 1, "web_last_hash": 1, "web_check_until": 1})
+                {"status": 1, "web_pay_before": 1, "web_last_hash": 1, "web_check_until": 1, "web_submitted_at": 1})
             if row is None:
                 if hold["expires_at"].replace(tzinfo=timezone.utc) > now:
                     continue
@@ -119,6 +120,13 @@ def sweep_invoices(db, now):
                      "web_check_until": row.get("web_check_until")},
                     {"$set": {"status": "web_payment_expired"}, "$unset": {"web_open_amount": ""}})
                 if not claimed.modified_count:
+                    continue
+            elif row["status"] == REVIEW:
+                submitted = row.get("web_submitted_at")
+                if not isinstance(submitted, datetime):
+                    submitted = hold["expires_at"]
+                deadline = submitted.replace(tzinfo=timezone.utc) + timedelta(minutes=MANUAL_GUEST_HOLD_MINUTES)
+                if deadline > now or not db.pending_payments.find_one({"_id": ref, "status": REVIEW}, {"_id": 1}):
                     continue
             elif row["status"] not in {"web_payment_expired", "rejected", "cancelled"}:
                 continue

@@ -236,8 +236,13 @@ def test_history_and_recovery(wallet, method):
     assert not get(url)["items"]
     if method == "binance":
         post(url, reference="Example0001")
-        guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
+        submitted = payment(url)["web_submitted_at"]
+        release_at = submitted + timedelta(minutes=pay.MANUAL_GUEST_HOLD_MINUTES)
+        guest.sweep_invoices(db, release_at - timedelta(seconds=1))
         assert stock() == ["C"] and payment(url)["status"] == pay.REVIEW
+        guest.sweep_invoices(db, release_at)
+        guest.sweep_invoices(db, release_at)
+        assert stock() == ["A", "B", "C"] and payment(url)["status"] == pay.REVIEW
         assert review_bins(payment(url))
     else:
         assert transfer(url) == "completed"
@@ -910,3 +915,19 @@ def test_owner_alert_workers_share_claims():
         for job in jobs:
             job.result()
         send.assert_called_once()
+
+
+def test_website_rate_limits_use_validated_proxy_client_ips(monkeypatch):
+    identities = []
+    monkeypatch.setattr(sf, "rate_limit", lambda db, identity, limit: identities.append(identity) or 0)
+    get("/login")
+    for peer, client_ip in (("127.0.0.1", "192.0.2.1"), ("127.0.0.1", "2001:db8::1"),
+                            ("192.0.2.5", "192.0.2.7"), ("127.0.0.1", "invalid")):
+        response = client.post("/login", data={"csrf": client.csrf, "email": EMAIL, "password": PASSWORD},
+                               headers={"X-Storefront-Client-IP": client_ip}, environ_overrides={"REMOTE_ADDR": peer})
+        assert response.status_code == 302
+        assert response.headers["Strict-Transport-Security"] == "max-age=31536000"
+    assert [key for key in identities if key.startswith("shop-password-ip:")] == [
+        "shop-password-ip:192.0.2.1", "shop-password-ip:2001:db8::1",
+        "shop-password-ip:192.0.2.5", "shop-password-ip:127.0.0.1",
+    ]

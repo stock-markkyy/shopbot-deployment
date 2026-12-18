@@ -2169,6 +2169,12 @@ async def _pending_stock_recovery_watcher(application):
             raise
         except Exception as exc:
             logger.exception("Pending-stock recovery watcher crashed: %s", exc)
+        try:
+            await db.recover_pending_wallet_refunds()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Wallet refund recovery failed")
         await asyncio.sleep(90)
 
 _stale_unpaid_expiry_task: asyncio.Task | None = None

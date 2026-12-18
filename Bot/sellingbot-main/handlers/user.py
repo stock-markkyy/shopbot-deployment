@@ -126,6 +126,8 @@ def _refund_status_message(order: dict | None, lang: str = "en") -> str:
     refund_status = str((order or {}).get("refund_status") or "").strip().lower()
     if refund_status == "waiting_user_choice":
         return tr(lang, "cancelled_order_refund_available") if _refund_choice_keyboard(order, lang) else tr(lang, "cancelled_order_no_options")
+    if refund_status == "wallet_credit_pending":
+        return tr(lang, "refund_wallet_pending")
     if refund_status == "wallet_credited":
         return tr(lang, "cancelled_order_wallet_credited")
     if refund_status == "refund_requested":
@@ -140,7 +142,7 @@ def _is_cancelled_pending_stock_order(order: dict | None) -> bool:
     return bool(order.get("pending_stock_cancelled")) or (
         str(order.get("status") or "").strip().lower() == "cancelled"
         and str(order.get("refund_status") or "").strip().lower() in {
-            "waiting_user_choice", "wallet_credited", "refund_requested", "refund_paid", "not_eligible"
+            "waiting_user_choice", "wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid", "not_eligible"
         }
     )
 
@@ -857,7 +859,7 @@ def _format_order_delivery_text(order: dict, *, is_refetch: bool = False, lang: 
             details += "\n\n" + tr(lang, "api_failed_balance")
         if _is_cancelled_pending_stock_order(order):
             note = str(order.get("cancel_note") or "").strip()
-            if refund_status in {"waiting_user_choice", "wallet_credited", "refund_requested", "refund_paid"}:
+            if refund_status in {"waiting_user_choice", "wallet_credit_pending", "wallet_credited", "refund_requested", "refund_paid"}:
                 details += f"\n{tr(lang, 'refund_amount_label')}: *{_refund_amount_text(order)}*"
             if note:
                 details += f"\n{tr(lang, 'admin_note')}: {md_code(note[:700])}"
@@ -2222,20 +2224,14 @@ async def handle_refund_choice(update: Update, context: ContextTypes.DEFAULT_TYP
         await query.edit_message_text(tr(lang, "refund_order_not_available"))
         return
 
-    order = await db.get_refund_waiting_order_for_user(order_id, user_id)
-    if not order:
-        clear_refund_flow(user_id)
-        await query.edit_message_text(tr(lang, "refund_already_handled"))
-        return
-
     if action == "refund_wallet":
-        if order.get("refund_wallet_enabled") is False:
-            await query.edit_message_text(tr(lang, "refund_order_not_available"))
-            return
         credited = await db.credit_cancelled_order_refund_to_wallet(order_id, user_id)
         clear_refund_flow(user_id)
         if not credited:
             await query.edit_message_text(tr(lang, "refund_already_handled"))
+            return
+        if credited["refund_status"] == "wallet_credit_pending":
+            await query.edit_message_text(tr(lang, "refund_wallet_pending"))
             return
         await query.edit_message_text(
             tr(
@@ -2246,6 +2242,12 @@ async def handle_refund_choice(update: Update, context: ContextTypes.DEFAULT_TYP
             ),
             parse_mode="Markdown",
         )
+        return
+
+    order = await db.get_refund_waiting_order_for_user(order_id, user_id)
+    if not order:
+        clear_refund_flow(user_id)
+        await query.edit_message_text(tr(lang, "refund_already_handled"))
         return
 
     if action == "refund_request":
