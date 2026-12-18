@@ -480,7 +480,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
         return render_page("index.html", products=tools.collapse(ordered)[:6], featured=featured,
                                groups=product_groups(products), count=len(products),
-                               homepage=homepage, brands=public_brands(products),
+                               homepage=homepage, brands=public_brands(products), support_email=listing_settings.get_support_email(db, shop),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/catalogue")
@@ -513,6 +513,29 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                                        if p["group"] == selected and p["subgroup"]}, key=str.casefold),
                                selected=selected, in_stock=in_stock, sold_out=sold_out, sort=sort, filtered=bool(query or selected or in_stock or sold_out),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
+
+    @app.get("/llms.txt")
+    def store_directory():
+        g.wallet = None
+        origin = seo.ORIGIN
+        lines = [
+            "# Stock Markky", "",
+            "> Stockmarkky.com is the Stock Markky online store for digital subscriptions, including AI tools, streaming, design software and VPNs.",
+            "", "## Shopping", "",
+            f"- [About the store and digital delivery]({origin}/about)",
+            f"- [Current plans, prices and availability]({origin}/catalogue)",
+            f"- [Buying guides]({origin}/blog)",
+            f"- [Order support]({origin}/help#support-contact)",
+            f"- [Returns and replacements]({origin}/about#returns)",
+            f"- [Public sitemap]({origin}/sitemap.xml)",
+        ]
+        links = [f"- [{item['name']}]({origin}{item['path']})"
+                 for item in public_brands(listed_products())
+                 if re.fullmatch(r"[\w .+&'-]{1,80}", item["name"])
+                 and re.fullmatch(r"/brand/[a-z0-9-]+", item["path"])]
+        if links:
+            lines.extend(["", "## Browse by brand", "", *links])
+        return app.response_class("\n".join(lines) + "\n", mimetype="text/plain")
 
     @app.get("/sitemap.xml")
     def sitemap():
@@ -759,10 +782,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     @app.get("/about")
     def about():
-        return render_page("about.html")
+        return render_page("about.html", **public_support())
 
-    @app.get("/help")
-    def help_center():
+    def public_support():
         telegram_url = app.config["SHOP_BOT_URL"]
         for username in shop.get_support_usernames(db):
             name = username.lstrip("@")
@@ -771,7 +793,11 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 break
         email = listing_settings.get_support_email(db, shop)
         email_url = f"mailto:{url_quote(email, safe='@')}" if email else ""
-        return render_page("help.html", telegram_url=telegram_url, email_url=email_url)
+        return dict(telegram_url=telegram_url, email_url=email_url, support_email=email)
+
+    @app.get("/help")
+    def help_center():
+        return render_page("help.html", **public_support())
 
     auth_endpoint = {"signup": "signup", "signin": "email_signin", "reset": "reset_password", "legacy": "login"}
 

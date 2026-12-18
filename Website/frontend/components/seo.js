@@ -54,7 +54,11 @@ export function metadata(view, data, name, fallback, filtered) {
   const website = { '@id': site + '/#website' };
   const identity = { name, url: site + '/', ...(name === 'Stock Markky' && { alternateName: ['Stockmarkky', 'stockmarkky.com'] }) };
   // Warranty coverage varies by plan. Link to the published process at store level.
+  const summary = 'Stockmarkky.com is the online store for ' + name + '. Compare AI tools, streaming plans, design software and VPN subscriptions for digital delivery.';
+  const contact = data.support_email ? { email: data.support_email } : {};
   const merchant = { '@type': 'OnlineStore', ...org, ...identity, mainEntityOfPage: site + '/about',
+    description: summary, logo: site + '/assets/cart-motion.svg', ...contact,
+    contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact', ...contact },
     hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: site + '/about#returns' } };
   const home = [name, '/'];
   const shop = ['Shop', '/catalogue'];
@@ -64,13 +68,12 @@ export function metadata(view, data, name, fallback, filtered) {
     case 'index':
       path = '/';
       title = name + ' | AI tools, streaming & software subscriptions';
-      description = 'Shop AI tools, streaming plans, design software and VPN subscriptions at ' + name + '. Compare prices in USD and receive your purchase online.';
-      entity = { ...merchant, description: shorten(description),
-        logo: site + '/assets/cart-motion.svg', contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact' } };
+      description = summary;
+      entity = merchant;
       break;
     case 'about':
       path = '/about';
-      title = 'About ' + name;
+      title = 'About ' + name + ' | Digital subscriptions at stockmarkky.com';
       description = name + ' is a digital subscription store at stockmarkky.com. Learn how to compare plans, receive your purchase and get order support.';
       entity = { '@type':'AboutPage', url: site + path, name: title, description, mainEntity: org, isPartOf: website };
       break;
@@ -125,14 +128,15 @@ export function metadata(view, data, name, fallback, filtered) {
     case 'help':
       path = '/help';
       title = 'Help with accounts, payments and orders';
-      description = 'Find answers about sign-in, wallet deposits, checkout and digital delivery. Contact ' + name + ' by Telegram or email.';
+      description = 'Get help with your ' + name + ' purchase, store wallet, sign-in or digital delivery. Find the store’s current support details.';
+      entity = { '@type': 'ContactPage', url: site + path, name: title, description, about: org, isPartOf: website };
       break;
     default:
       return { title: fallback + ' · ' + name, hidden: true };
   }
   const graph = entity ? [entity] : [];
   if (path !== '/') graph.push(merchant);
-  if (['index', 'about', 'product'].includes(view)) graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
+  if (['index', 'about', 'help', 'product'].includes(view)) graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
   if (view === 'index') graph.push({ '@type': 'WebPage', url: site + '/', name: title, about: org, isPartOf: website });
   if (!hidden && ['catalogue','collection'].includes(view)) {
     const items = data.products.filter(p => !p.seo_hidden && p.public_path);

@@ -1206,3 +1206,23 @@ def test_restock_guide_is_published():
     assert slug in get("/blog")["guides"]
     assert len(get("/blog/"+slug)["guides"][slug]["sections"]) == 4
     assert "/blog/"+slug in client.get("/sitemap.xml").text
+
+
+def test_store_identity_uses_public_contact_only():
+    for email in ("orders@example.org", ""):
+        shop.set_setting(db, "storefront_support", {"email": email})
+        for path in ("/", "/about", "/help"):
+            data = get(path)
+            assert data["support_email"] == email
+            if path != "/":
+                assert data["email_url"] == ("mailto:" + email if email else "")
+
+
+def test_public_directory_respects_search_visibility():
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one(dict(_id=key, seo_brand="ChatGPT"))
+    response = client.get("/llms.txt")
+    assert response.mimetype == "text/plain"
+    assert "https://stockmarkky.com/brand/chatgpt" in response.text
+    db.storefront_listings.update_one({}, {"$set": {"seo_hidden": True}})
+    assert "/brand/chatgpt" not in client.get("/llms.txt").text
