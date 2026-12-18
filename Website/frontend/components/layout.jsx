@@ -106,7 +106,7 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       {context.messages.map((message, index) => <p className="notice" key={index}>{message}</p>)}
     </div>}
     {context.account && !context.country && context.endpoint!=='profile' && <div className="wrap notices"><a className="notice" href="/profile">Confirm your country in Profile →</a></div>}
-    {context.ngn && <div className="wrap notices"><p className="notice">Naira prices are estimates. Payment remains in USDT.</p></div>}
+    {context.ngn && <div className="wrap notices"><p className="notice">Naira amounts are estimates.</p></div>}
     <Screen {...data} context={context} />
   </main>;
   return <>
@@ -141,6 +141,6 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
     <nav className="shop-dock" aria-label="Mobile shortcuts">{[['/','Home'],['/catalogue','Shop'],['/saved','Saved'],['/compare','Compare'],[context.account?'/dashboard':'/login',context.account?'Account':'Sign in']].map(([href,label])=><a href={href} key={href}>{label}</a>)}</nav>
     <Footer context={context} guest={guest} />
     <p className="sr-only" aria-live="polite" id="shop-feedback" />
-    <Script src="/assets/shop.js?v=16" strategy="afterInteractive" />
+    <Script src="/assets/shop.js?v=17" strategy="afterInteractive" />
   </>;
 }

@@ -1,3 +1,4 @@
+import { money } from './ui';
 import { collectionCopy } from './collections.js';
 
 
@@ -7,20 +8,26 @@ const shorten = text => {
   return value.length <= 160 ? value : value.slice(0, 156).replace(/\s+\S*$/, '') + '…';
 };
 
-// USDT has no ISO 4217 code. A converted estimate is not a checkout price.
-// Only publish a Product snippet when visible purchase reviews support it.
-function listingEntity(p, reviews, details, org) {
-  if (p.safety_notice) return { '@type': 'WebPage', ...details };
+// The store fixes USD prices at one dollar per USDT of settlement.
+// Google needs the minimum purchasable total shown before quantity edits.
+function listingEntity(p, reviews, details, org, paused) {
+  if (p.safety_notice || p.seo_hidden) return { '@type': 'WebPage', ...details };
   const ratings = reviews.map(r => Number(r.rating)).filter(n => Number.isInteger(n) && n >= 1 && n <= 5);
-  if (ratings.length) {
-    return { '@type': 'Product', ...details, sku: p.id, category: p.group,
-      ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }),
-      aggregateRating: { '@type': 'AggregateRating', ratingCount: ratings.length,
-        ratingValue: Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2)) } };
-  }
-  return { '@type': 'ItemPage', ...details, publisher: org,
-    mainEntity: { '@type': 'Service', ...details, serviceType: p.group, broker: org,
-      availableChannel: { '@type': 'ServiceChannel', serviceUrl: details.url } } };
+  const minimum = p.min || 1;
+  const price = money(p.price * minimum);
+  const canQuote = Number(price) > 0 && /^\d+\.\d{2}$/.test(price);
+  if (!canQuote && !ratings.length) return { '@type': 'ItemPage', ...details, publisher: org };
+  const inStock = p.available && !paused;
+  return { '@type': 'Product', ...details, sku: p.id, category: p.group,
+    ...(p.brand_name && { brand: { '@type': 'Brand', name: p.brand_name } }),
+    ...(canQuote && { offers: {
+      '@type': 'Offer', url: details.url, price, priceCurrency: 'USD', seller: org,
+      availability: 'https://schema.org/' + (inStock ? 'InStock' : 'OutOfStock'),
+      ...(minimum > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: minimum } }),
+    } }),
+    ...(ratings.length && { aggregateRating: { '@type': 'AggregateRating', ratingCount: ratings.length,
+      ratingValue: Number((ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(2)) } }),
+  };
 }
 
 export function metadata(view, data, name, fallback, filtered) {
@@ -35,7 +42,7 @@ export function metadata(view, data, name, fallback, filtered) {
     case 'index':
       path = '/';
       title = name + ' | AI tools, streaming & software subscriptions';
-      description = 'Shop AI tools, streaming plans, design software and VPN subscriptions at ' + name + '. Compare prices in USDT and receive your purchase online.';
+      description = 'Shop AI tools, streaming plans, design software and VPN subscriptions at ' + name + '. Compare prices in USD and receive your purchase online.';
       entity = { '@type': 'Organization', ...org, ...identity, description: shorten(description), mainEntityOfPage: site + '/about',
         logo: site + '/assets/cart-motion.svg', contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact' } };
       break;
@@ -48,7 +55,7 @@ export function metadata(view, data, name, fallback, filtered) {
     case 'catalogue':
       path = '/catalogue';
       title = 'Software & subscription plans';
-      description = 'Browse the ' + name + ' catalog. Filter by category and availability or sort plans by price in USDT.';
+      description = 'Browse the ' + name + ' catalog. Filter by category and availability or sort plans by price in USD.';
       hidden = filtered || data.filtered || !!data.sort;
       break;
     case 'collection':
@@ -64,7 +71,7 @@ export function metadata(view, data, name, fallback, filtered) {
       path = p.public_path;
       title = p.seo_title || p.name;
       description = p.seo_description || p.description || p.plan_details ||
-        [p.name, p.group, p.term].filter(Boolean).join(' · ') + '. Check the USDT price, availability and digital delivery details on ' + name + '.';
+        [p.name, p.group, p.term].filter(Boolean).join(' · ') + '. Check the USD price, availability and digital delivery details on ' + name + '.';
       hidden = p.seo_hidden;
       image = p.image_url || p.preview_image || p.logo_url;
       crumbs.push(shop, [p.group, p.category_path]);
@@ -72,7 +79,7 @@ export function metadata(view, data, name, fallback, filtered) {
       entity = listingEntity(p, data.reviews || [], {
         name: p.name, description: shorten(description), url: site + path,
         ...(image && { image: site + image }),
-      }, org);
+      }, org, data.maintenance);
       if (entity['@type'] === 'ItemPage') entity.isPartOf = website;
       break;
     }

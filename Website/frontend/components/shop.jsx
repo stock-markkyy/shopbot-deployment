@@ -70,7 +70,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
     </section>
     <section className="wrap store-section">
       <h2>Shop digital subscriptions at {context.shop_name}</h2>
-      <p>Compare AI tools, streaming plans, VPNs and design software. Check each plan’s duration, region and warranty before paying in USDT.</p>
+      <p>Compare AI tools, streaming plans, VPNs and design software. Check each plan’s duration, region and warranty before you buy. Prices are in USD at a fixed store rate of 1 USD = 1 USDT.</p>
       <a className="text-link" href="/about">About {context.shop_name} and digital delivery <Arrow /></a>
     </section>
   </>;
@@ -143,7 +143,8 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
   const long = description?.length > 210;
   const summary = long ? description.slice(0,200).replace(/\s+\S*$/, '')+'…' : description;
   const cost = amount => <div className="sm-price" aria-live="polite">
-    <b data-order-total>{money(amount)}</b> <small>USDT</small>
+    <b data-order-total>{money(amount)}</b> <small>USD</small>
+    <small> · <span data-settlement-total>{money(amount)}</span> USDT</small>
     <Estimate amount={amount} rate={product.ngn} /></div>;
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Shop', allProducts ], [product.group, categoryUrl], ...(product.subgroup ? [[product.subgroup, product.subgroup_path]] : [])]} current={product.name} />
@@ -168,8 +169,10 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           {term && <span><Icon kind="time"/>{term}</span>}
           {warranty && <span><Icon kind="shield"/>{warranty.replace(/^(\d+) (day|week|month|year)s?$/i,'$1-$2')}{!/warranty/i.test(warranty) && ' warranty'}</span>}
         </div>
+        {!safety_notice && <p className="sm-fine">Fixed store rate · 1 USD = 1 USDT</p>}
         {maintenance || !available || safety_notice ? <>
-          <div className="sm-bill">{cost(product.price)}</div>
+          <div className="sm-bill">{cost(product.price*product.min)}</div>
+          {product.min > 1 && <small className="sm-fine">{money(product.price)} USD each · Minimum quantity {product.min}</small>}
           {maintenance && paused}
           {safety_notice && <a href="/help#support-contact" className="button primary wide">Contact support <Arrow /></a>}
         </> : <Form action={path('/cart',product.id)} csrf={context.csrf_token} className="fields sm-buy" data-unit-price={product.price}>
@@ -179,7 +182,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           </div>
           <Submit wide name="action" value="checkout" data-order-pay>Continue to checkout</Submit>
           <Submit wide variant="secondary" name="action" value="add">Add to cart</Submit>
-          <small className="sm-fine">{money(product.price)} USDT each · Minimum quantity {product.min}</small>
+          <small className="sm-fine">{money(product.price)} USD each · Minimum quantity {product.min}</small>
         </Form>}
         {!available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}
         {(long || plan_details || warranty || hasPlanImage(product)) && <details open={Boolean(eligibility || safety_notice)}>
@@ -232,7 +235,7 @@ export function Cart({ cart_items, maintenance, context }) {
         <div className="cart-item">{product ? <>
           {product.image_url ? <img className="cart-image" src={product.image_url} width="58" height="50" alt="" loading="lazy" /> : <Glyph kind={product.kind} />}
           <div><h2><a href={product.public_path || path('/product', product.id)}>{product.name}</a></h2>
-            <p>{product.delivery_minutes > 0 && <>Estimated delivery within {product.delivery_minutes} min · </>}{product.term && `${product.term} · `}{money(product.price)} USDT each</p></div>
+            <p>{product.delivery_minutes > 0 && <>Estimated delivery within {product.delivery_minutes} min · </>}{product.term && `${product.term} · `}{money(product.price)} USD each</p></div>
         </> : <><Glyph /><div><h2>Unavailable product</h2><p>This listing is no longer available.</p></div></>}</div>
         <Form className="cart-item-form" action={path('/cart', id)} csrf={context.csrf_token}>
           {product?.available && <><Quantity id={`cart-quantity-${index + 1}`} product={product} value={quantity} label={`Quantity for ${product.name}`} hideLabel />
@@ -240,7 +243,7 @@ export function Cart({ cart_items, maintenance, context }) {
           <button className="text-link" name="action" value="remove" type="submit" formNoValidate>Remove</button>
         </Form>
         <div className="cart-item-action">{resume ? <Action href={path('/guest/orders', resume)} variant="primary">Resume payment</Action> : available ? <>
-          <strong>{money(product.price * quantity)} <small>USDT</small><Estimate amount={product.price*quantity} rate={product.ngn}/></strong>
+          <strong>{money(product.price * quantity)} <small>USD</small><small> · {money(product.price * quantity)} USDT</small><Estimate amount={product.price*quantity} rate={product.ngn}/></strong>
           {!maintenance && <Action href={query(path('/checkout', id), {quantity})} variant="primary">Checkout</Action>}
         </> : product?.available ? <span className="state attention">Update quantity</span> : <span className="state negative">Unavailable</span>}</div>
       </article>
