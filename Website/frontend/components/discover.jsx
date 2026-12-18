@@ -81,7 +81,8 @@ export function About({ context, telegram_url, email_url, support_email }) {
       <p>Share your order reference only. Keep your password, sign-in code, browser session data and private receipt link to yourself.</p>
     </section>
     <section className="store-section card">
-      <h2>Customer experiences</h2>
+      <h2>Community and reviews</h2>
+      <p>Join the <a className="text-link" href={context.community} target="_blank" rel="noopener noreferrer">{name} Telegram group (@stockmarkkyygroup)</a> for general questions about plans. Anyone in the group can read your messages. For help with an order, use <a className="text-link" href="/help#support-contact">private support</a>.</p>
       <p>Shoppers can review a purchase from their receipt after delivery. Product pages show approved reviews linked to purchases. We welcome honest feedback about what worked and what could improve.</p>
       {context.trust && <a className="text-link" href={context.trust} target="_blank" rel="noopener noreferrer">Visit {name} on Trustpilot ↗</a>}
     </section>

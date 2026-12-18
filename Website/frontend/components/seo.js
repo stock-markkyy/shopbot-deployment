@@ -49,7 +49,7 @@ function listingEntity(p, reviews, details, org, paused) {
   };
 }
 
-export function metadata(view, data, name, fallback, filtered) {
+export function metadata(view, data, name, fallback, filtered, reviewProfile) {
   const org = { '@id': site + '/#organization' };
   const website = { '@id': site + '/#website' };
   const identity = { name, url: site + '/', ...(name === 'Stock Markky' && { alternateName: ['Stockmarkky', 'stockmarkky.com'] }) };
@@ -57,6 +57,7 @@ export function metadata(view, data, name, fallback, filtered) {
   const summary = 'Stockmarkky.com is the online store for ' + name + '. Compare AI tools, streaming plans, design software and VPN subscriptions for digital delivery.';
   const contact = data.support_email ? { email: data.support_email } : {};
   const merchant = { '@type': 'OnlineStore', ...org, ...identity, mainEntityOfPage: site + '/about',
+    ...(reviewProfile === 'https://www.trustpilot.com/review/stockmarkky.com' && { sameAs: [reviewProfile] }),
     description: summary, logo: site + '/assets/cart-motion.svg', ...contact,
     contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: site + '/help#support-contact', ...contact },
     hasMerchantReturnPolicy: { '@type': 'MerchantReturnPolicy', merchantReturnLink: site + '/about#returns' } };

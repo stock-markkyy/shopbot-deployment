@@ -92,6 +92,7 @@ function Footer({ context, guest }) {
     </nav>
     <nav aria-label="Support links"><h2>Support</h2><a href="/about">About {context.shop_name}</a><a href="/help">Help centre</a>
       {context.trust && <a href={context.trust} target="_blank" rel="noopener noreferrer">Reviews on Trustpilot ↗</a>}
+      {context.community && <a href={context.community} target="_blank" rel="noopener noreferrer">Telegram community ↗</a>}
       {context.bot_url && <a href={context.bot_url} rel="noopener noreferrer">Telegram bot <Arrow direction="up" /></a>}
     </nav>
   </div></footer>;
