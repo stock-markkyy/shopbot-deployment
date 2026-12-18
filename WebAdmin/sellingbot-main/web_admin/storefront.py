@@ -224,6 +224,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     app.config["SHOP_CRYPTO_DEPOSITS"] = deposits.ensure_deposit_indexes(db)
     db.storefront_accounts.create_index("telegram_user_id", unique=True, sparse=True)
     db.storefront_email_challenges.create_index("expires_at", expireAfterSeconds=0)
+    db.website_alerts.create_index("accepted_record_expires_at", expireAfterSeconds=0)
+    db.website_alerts.create_index([("state", 1), ("due", 1)])
     quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-wallet-checkout")
     guest_quote = URLSafeTimedSerializer(app.secret_key, salt="storefront-guest-checkout")
     db.pending_payments.create_index("guest_account_key", sparse=True)
@@ -321,19 +323,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         return redirect(url_for("dashboard"))
 
     def available_products(query=None):
-        rows = shop.get_products_with_availability(db, product_query=query)
-        visible = [row for row in rows if row.get("api_enabled") is not False]
-        suppliers = {row["_id"]: row for row in visible if row.get("external_supplier_available")}
-        if suppliers:
-            # Local holds already moved out of stock. Count only outstanding
-            # supplier units, in one read for all products on this page.
-            for item in db.products.find({"_id": {"$in": list(suppliers)}, "stock_reservation_count": {"$gt": 0}},
-                                         {"stock_reservations": 1}):
-                row = suppliers[item["_id"]]
-                allocated = sum(max(0, h["quantity"] - len(h.get("items", [])))
-                                for h in item.get("stock_reservations", {}).values())
-                row["available_stock"] = max(0, row["available_stock"] - min(allocated, row["external_supplier_stock"]))
-        return visible
+        return listing_settings.available_products(db, shop, query)
 
     def current_products():
         revision = shop.get_setting(db, "storefront_catalogue_revision")
@@ -546,7 +536,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 guide_path = "/blog/" + slug
         return render_page("product.html", guide_path=guide_path, variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden","stock","min","manual_minutes")} for x in family],
                            saved=product_id in customer.get("wishlist",[]),
-                           waiting=bool(customer and db.website_alerts.find_one({"_id":tools.digest(customer["_id"],"stock",product_id)})),
+                           waiting=bool(customer and db.website_alerts.find_one({"_id": tools.digest(customer["_id"], "stock", product_id),
+                                                             "state": {"$in": ["waiting", "sending"]}}, {"_id": 1})),
                            product=product, related=seo.recommendations(products, product),
                            faq=custom.get("faq", []), reviews=reviews, safety_choices=custom,
                            maintenance=shop.get_setting(db, "maintenance_mode", False))
@@ -594,7 +585,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         website = order.get("guest_order") or str(order.get("api_client_order_id","")).startswith("web-")
         email = order.get("guest_email") or (g.account or {}).get("_id")
         case = db.website_cases.find_one({"_id":order["order_id"]},{"_id":0,"state":1,"reply":1})
-        alert = db.website_alerts.find_one({"_id":tools.digest(email,"expiry",order["order_id"])},{"date":1})
+        alert = db.website_alerts.find_one({"_id": tools.digest(email, "expiry", order["order_id"]),
+                                           "state": {"$in": ["waiting", "sending"]}}, {"date": 1})
         original = listing_settings.lookup_product(db,shop,pid)
         meta = db.storefront_listings.find_one({"_id":original["_id"]},{"warranty":1,"hidden":1}) if original else {}
         meta = meta or {}
@@ -1259,9 +1251,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return
         url = f'{app.config["SHOP_URL"]}/guest/orders/{ref}'
         try:
-            send_email(app.config, email, f'{app.config["SHOP_NAME"]} order {ref}',
+            provider_id = send_email(app.config, email, f'{app.config["SHOP_NAME"]} order {ref}',
                        f"Your order reference is {ref}. Open this page to view payment and delivery:\n{url}\n"
-                       "On a new device, use a one-time code sent to the email address you entered at checkout.")
+                       "On a new device, use a one-time code sent to the email address you entered at checkout.",
+                       kind="guest_receipt", idempotency_key="guest-receipt/" + ref)
         except (OSError, ValueError, smtplib.SMTPException) as error:
             db.pending_payments.update_one({"_id": ref}, {"$unset": {"mail_until": ""}})
             app.logger.warning("Could not send guest order email (%s)", type(error).__name__)
@@ -1270,7 +1263,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         row["guest_receipt_sent_at"] = shop.utcnow()
         sent = db.pending_payments.update_one(
             {"_id": ref, "status": "web_payment_open"},
-            {"$set": {"guest_receipt_sent_at": row["guest_receipt_sent_at"]}, "$unset": {"mail_until": ""}})
+            {"$set": {"guest_receipt_sent_at": row["guest_receipt_sent_at"],
+                      "guest_receipt_provider_id": provider_id}, "$unset": {"mail_until": ""}})
         if sent.matched_count:
             sync_guest_cart(row)
 
