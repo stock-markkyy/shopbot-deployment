@@ -603,3 +603,19 @@ def test_supplier_description_and_manual_override():
     assert product["description"] == "Access lasts 1 month.\nUse the activation link to set up your plan.\nUse the plan on 2 devices.\nThis plan does not renew."
     db.website_copy.insert_one({"_id": key, "copy": "Specific owner wording"})
     assert get("/product/" + pid)["product"]["description"] == "Specific owner wording"
+
+
+def test_public_title_and_art_do_not_rename_inventory():
+    key = db.products.find_one()["_id"]
+    original = get("/product/" + pid)["product"]["public_path"]
+    db.storefront_listings.insert_one(dict(_id=key, website_name="Telegram Premium · 3 Months",
+                                          card_brand="telegram", website_category="Telegram", website_subgroup="Premium"))
+    page = get("/product/" + pid)
+    p = page["product"]
+    assert p["name"] == "Telegram Premium · 3 Months" and p["brand_name"] == "Telegram"
+    assert p["term"] == "3 months" and p["id"] == pid
+    assert get("/checkout/" + pid)["product"]["name"] == p["name"]
+    assert get("/catalogue")["products"][0]["name"] == p["name"]
+    assert client.get(original).status_code == 301
+    assert client.get(p["preview_image"]).data.startswith(b"RIFF")
+    assert db.products.find_one()["name"] == "Sample plan 1 month"

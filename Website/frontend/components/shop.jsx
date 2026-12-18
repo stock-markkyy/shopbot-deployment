@@ -131,6 +131,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
   ];
   const categoryUrl = product.category_path || query(allProducts, { group: product.group });
   const [brand, plan] = passName(product);
+  const subtitle = [plan, brand !== product.name && product.term].filter(Boolean).join(" · ");
   const {available,term,warranty,description,plan_details,safety_notice,eligibility} = product;
   const saveLabel = !context.account ? 'Sign in to save' : saved ? 'Remove from wishlist' : 'Save to wishlist';
   const heart = <Icon kind="heart" filled={saved} />;
@@ -156,7 +157,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
             <button className="sm-save" aria-label={saveLabel} title={saveLabel} aria-pressed={saved}>{heart}</button>
           </Form> : <a className="sm-save" href="/login" aria-label={saveLabel} title={saveLabel}>{heart}</a>}
         </div>
-        <h1 aria-label={product.name} data-long={brand.length>12 || undefined}>{brand}{plan && <span> {plan}</span>}</h1>
+        <h1 aria-label={product.name} data-long={brand.length>12 || undefined}>{brand}{subtitle && <span> {subtitle}</span>}</h1>
         {summary && <p className="multiline">{summary}</p>}
         <div className="sm-facts">
           {term && <span><Icon kind="time"/>{term}</span>}

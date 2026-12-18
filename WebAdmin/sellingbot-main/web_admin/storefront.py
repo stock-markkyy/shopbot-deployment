@@ -336,7 +336,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         override = (prices or {}).get(shop.product_name_key(row["name"]))
         product = shop.product_effective_price(row, wallet, override) if wallet else row
         product_id = shop.public_api_product_id(row)
-        name = row["name"]
+        name = (listing or {}).get("website_name") or row["name"]
         group = str(row.get("shop_group") or "").strip()
         kind = _product_kind(f"{name} {group}")
         group = (listing or {}).get("website_category") or group or PRODUCT_CATEGORIES[kind]
@@ -459,8 +459,10 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def collection(slug, parent=None):
         groups = seo.collections(listed_products())
         entry = groups.get(request.path)
-        if not entry and request.path == "/category/chatgpt" and "/category/ai-tools/chatgpt" in groups:
-            return redirect("/category/ai-tools/chatgpt", 301)
+        old_path = {"/category/chatgpt": "/category/ai-tools/chatgpt",
+                    "/category/capcut": "/category/design-editing/capcut"}.get(request.path)
+        if not entry and old_path in groups:
+            return redirect(old_path, 301)
         if not entry:
             abort(404)
         return render_page("collection.html", collection=entry["name"], kind=entry["kind"],
@@ -655,7 +657,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             listing = db.storefront_listings.find_one({"_id":product["_id"]}, listing_settings.LISTING_FIELDS) or {}
             if listing_settings.unpublished_reason(product, listing) or listing.get("seo_hidden"):
                 abort(404)
-            name = product["name"]
+            name = listing.get("website_name") or product["name"]
             group = listing.get("website_category") or product.get("shop_group") or PRODUCT_CATEGORIES[_product_kind(name)]
             brand = listing.get("seo_brand") or brand_for(name, listing.get("card_brand"))
             group, child = hierarchy(name, group, listing.get("website_subgroup"))

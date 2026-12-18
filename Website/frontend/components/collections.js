@@ -1,5 +1,7 @@
 // Use the same buying advice in the page heading and the search preview.
 const tips = {
+  telegram: 'Compare Telegram Premium gift durations and check which account will receive the gift. Keep sign-in codes and passwords private.',
+  surfshark: 'Check the term, device allowance and warranty on each Surfshark VPN listing before choosing a plan.',
   'ai tools': 'Compare the models, message limits and credits included with each AI plan. If you work in a shared workspace, check who owns your projects and what you can export when access ends.',
   streaming: 'Choose a music or video plan that fits your devices. Check the account region, simultaneous streams and download options. For trials, confirm that your account history qualifies.',
   'vpn & privacy': 'Count the phones, computers and tablets you need to connect at the same time. Match the VPN to their operating systems and check the activation deadline before choosing a term.',

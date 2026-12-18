@@ -5,6 +5,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 
 PALETTE = {
+    "telegram": "#106599", "surfshark": "#066d72",
     "spotify": "#12563f", "youtube": "#992731", "netflix": "#992731",
     "nordvpn": "#193f89", "capcut": "#52328f", "lovable": "#982052",
     "chatgpt": "#095b46", "canva": "#0b5476",
@@ -37,11 +38,15 @@ def pass_image(name, group, brand, term):
             font = ImageFont.load_default(size=size)
         draw.text((x, y), value, font=font, fill="#ffffff", **style)
 
-    label(132, 126, group.upper(), 36, 930)
+    label(132, 126, group.upper().replace("›", "/"), 36, 930)
+    # Use a shorter headline when the pass footer already carries the duration.
+    if term and name.lower().endswith(" · " + term.lower()):
+        name = name[:-len(term)-3]
     lines = textwrap.wrap(name, 22, max_lines=3, placeholder="...")
     for i, title in enumerate(lines):
         label(128, 330 - (len(lines)-1)*53 + i*106, title, 88, 940, stroke_width=1)
     label(132, 631, term or "Digital pass", 45, 660)
+    label(132, 498, "STOCK MARKKY    /    DIGITAL PASS", 24, 820)
     for i in range(35):
         x = 828 + 7*i
         draw.line((x, 626, x, 689), fill="#effaf6", width=(i*i % 5)+1)

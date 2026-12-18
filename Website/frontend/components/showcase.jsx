@@ -4,7 +4,9 @@ export function identity(product) {
   const name = product.card_brand && product.card_brand !== 'custom' ? product.card_brand : (product.name + ' ' + product.group).toLowerCase();
   if (name.includes('spotify')) return { brand: 'spotify', tone: '#00784d', accent: '#50ee95', scene: 0 };
   if (name.includes('youtube')) return { brand: 'youtube', tone: '#b5242c', accent: '#ff9993', scene: 1 };
-  if (name.includes('nord') || name.includes('vpn')) return { brand: 'nordvpn', tone: '#1c53b7', accent: '#9bceff', scene: 2 };
+  if (name.includes('telegram')) return { brand: 'telegram', tone: '#126eaf', accent: '#96e3ff', scene: 4 };
+  if (name.includes('surfshark')) return { brand: 'surfshark', tone: '#087678', accent: '#80f8ec', scene: 2 };
+  if (/\bnord[ -]?vpn\b/.test(name)) return { brand: 'nordvpn', tone: '#1c53b7', accent: '#9bceff', scene: 2 };
   if (name.includes('capcut')) return { brand: 'capcut', tone: '#6440ab', accent: '#e4e3fa', scene: 3 };
   if (name.includes('lovable')) return { brand: 'lovable', tone: '#a82166', accent: '#ffb6e0', scene: 4 };
   if (name.includes('netflix')) return { brand: 'netflix', tone: '#b5242c', accent: '#ff8a8a', scene: 1 };
@@ -19,6 +21,8 @@ export function identity(product) {
 
 export function Mark({ brand, uid }) {
   switch (brand) {
+    case 'telegram': return <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#209ee5"/><path fill="white" d="M19 48 78 24Q83 22 82 28L72 76Q71 81 66 78L45 63Q42 61 46 57L68 36 37 56Q34 58 30 56L19 52Q14 50 19 48Z"/><path fill="#ffe690" d="M76 64 81 75 94 76 84 85 87 97 76 90 65 97 68 85 58 76 71 75Z"/></svg>;
+    case 'surfshark': return <svg aria-hidden="true" viewBox="0 0 100 100"><path fill="#12b8b6" d="M50 2 91 17V46Q90 79 50 98 10 79 9 46V17Z"/><path fill="#fff" d="M69 25Q55 17 40 22C23 28 22 44 35 51L55 60Q62 66 50 69 38 70 29 61L24 73Q39 84 55 80C75 76 77 57 61 50L42 41Q34 35 46 33 57 31 66 38Z"/></svg>;
     case 'spotify': return <svg aria-hidden="true" viewBox="0 0 100 100" className="brand-svg-spotify"><circle cx="50" cy="50" r="48" fill="#50ee95"/><path d="M20 36Q50 25 81 41M24 51Q50 42 76 56M29 65Q50 59 70 70" fill="none" stroke="#101312" strokeWidth="7" strokeLinecap="round"/></svg>;
     case 'youtube': return <svg aria-hidden="true" viewBox="0 0 100 100"><rect x="2" y="16" width="96" height="68" rx="19" fill="#e00"/><path d="M41 34V66L68 50Z" fill="#fff"/></svg>;
     case 'nordvpn': return <svg aria-hidden="true" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#2653ee"/><path d="M9 70L34 33L42 44L54 23L91 70L63 46L68 63L53 49L41 63L39 50Z" fill="#fff"/></svg>;
@@ -41,7 +45,7 @@ export function ProductMark({ product, uid }) {
   return <Mark brand={identity(product).brand} uid={uid} />;
 }
 
-const brands = { spotify:'Spotify', youtube:'YouTube', nordvpn:'NordVPN', capcut:'CapCut', lovable:'Lovable', chatgpt:'ChatGPT', netflix:'Netflix', canva:'Canva' };
+const brands = { telegram:'Telegram', surfshark:'Surfshark', spotify:'Spotify', youtube:'YouTube', nordvpn:'NordVPN', capcut:'CapCut', lovable:'Lovable', chatgpt:'ChatGPT', netflix:'Netflix', canva:'Canva' };
 
 export function passName(p) {
   const {brand} = identity(p);
@@ -51,13 +55,13 @@ export function passName(p) {
   if (!label || !name.toLowerCase().startsWith(label.toLowerCase())) return [name, p.variant || ''];
   const tail = name.slice(label.length).trim();
   const plan = (p.term ? tail.replace(/\b\d+\s*(?:months?|weeks?|days?|years?|[mdwy])\b/i,'') : tail)
-    .replace(/^[\s·•-]+|[\s·•-]+$/g,'').replace(/\s+/g,' ').replace(/^plus\b/i,'Plus').replace('1200 Credits','· 1,200 credits');
+    .replace(/^[\s·•—–-]+|[\s·•—–-]+$/g,'').replace(/\s+/g,' ').replace(/^plus\b/i,'Plus').replace('1200 Credits','· 1,200 credits');
   return [label, plan || p.variant || ''];
 }
 
 // Keep full listing artwork in the plan details when a pass has its own icon.
 export function hasPlanImage(p) {
-  return Boolean(p.image_url && (p.logo_url || ['spotify','youtube','chatgpt','nordvpn','capcut','lovable'].includes(identity(p).brand)));
+  return Boolean(p.image_url && (p.logo_url || ['telegram','surfshark','spotify','youtube','chatgpt','nordvpn','capcut','lovable'].includes(identity(p).brand)));
 }
 
 export function PassFace({product:p, detail=false, index}) {
@@ -96,7 +100,7 @@ export function PassRail({products, links=false}) {
     <Tag key={p.id} className="sm-pick" {...(links ? {href:p.public_path || path('/product',p.id)} : {type:'button','aria-pressed':false})}
       aria-label={(links?'View ':'Show ')+p.name+' · '+money(p.price)+' USDT · '+stockLabel(p)}>
       <ProductMark product={p} uid={'rail-'+p.id} />
-      <span><b>{passName(p)[0]}</b><small>{money(p.price)} USDT</small><small>{stockLabel(p)}</small></span>
+      <span><b>{p.choices > 1 ? p.family : p.name}</b><small>{money(p.price)} USDT</small><small>{stockLabel(p)}</small></span>
     </Tag>)}</div>;
 }
 
