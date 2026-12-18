@@ -101,7 +101,7 @@ export function Deposit({ methods, minimum, form_id, context }) {
           <input type="radio" name="method" value={method.id} defaultChecked={index === 0} required />
           <Glyph kind={method.kind === 'crypto' ? 'wallet' : 'general'} />
           <span className="method-copy"><strong>{method.label}</strong>
-            <small>{method.kind === 'crypto' ? 'Verify with a transaction hash' : `${method.unit} · Shop review required`}</small></span>
+            <small>{method.kind === 'crypto' ? 'Verify with a transaction hash' : method.kind === 'korapay' ? 'NGN · Automatic confirmation' : `${method.unit} · Shop review required`}</small></span>
         </label>)}
       </fieldset>
       <section className="card sticky-panel"><span className="eyebrow">02 / Amount</span><h2>Amount to add</h2><div className="fields">
@@ -131,8 +131,24 @@ function DeliveryItems({ items }) {
     <button type="button" className="button secondary" data-copy-item>Copy</button></div>);
 }
 
-function Instructions({ row, seconds, expired, type, action, csrf }) {
+function KoraInstructions({ row, expired, action, csrf, ready, url }) {
+  return <>
+    <h2>Pay with KoraPay</h2>
+    <p>Amount due <strong>₦{money(row.web_pay_amount)}</strong></p>
+    {expired ? <p className="notice">This payment window ended. If you already paid, check the payment below.</p> :
+      url ? <Action href={url} variant="primary">Continue to KoraPay</Action> :
+      ready ? <Form action={action} csrf={csrf}><Submit name="korapay_action" value="start">Open KoraPay checkout</Submit></Form> :
+      <p>Sign in to an eligible account to open a KoraPay checkout.</p>}
+    <div className="verify-section">
+      <Form action={action} csrf={csrf}><Submit variant="secondary">Check payment</Submit></Form>
+    </div>
+    <div data-deposit-watch={`${action}/status`} data-current-status={row.status} />
+  </>;
+}
+
+function Instructions({ row, seconds, expired, type, action, csrf, kora }) {
   const method = row.web_method;
+  if (method.kind === 'korapay') return <KoraInstructions row={row} expired={expired} action={action} csrf={csrf} {...kora} />;
   const crypto = method.kind === 'crypto';
   return <>
     {expired && (crypto || type === "order") ? <><h2>Verify an earlier transfer</h2><p className="notice">If you sent the transfer before the payment window ended, check it below.</p></> : <>
@@ -170,7 +186,7 @@ function Submitted({ row, action, children }) {
 
 const declinedTitle = 'Payment wasn’t approved';
 
-export function DepositDetail({ row, checkout_product, seconds_left, expired, context }) {
+export function DepositDetail({ row, checkout_product, seconds_left, expired, korapay_ready, korapay_checkout_url, context }) {
   const method = row.web_method;
   const state = row.status;
   const action = path('/deposit', row.ref_id);
@@ -179,7 +195,8 @@ export function DepositDetail({ row, checkout_product, seconds_left, expired, co
     <Heading title={state === 'completed' ? 'Deposit credited' : 'Deposit details'}><DepositState status={state} expired={expired} /></Heading>
     <div className="detail-grid">
       <section className="card payment-card">{state === 'web_payment_open' ?
-        <Instructions row={row} type="deposit" seconds={seconds_left} expired={expired} action={action} csrf={context.csrf_token} />
+        <Instructions row={row} type="deposit" seconds={seconds_left} expired={expired} action={action} csrf={context.csrf_token}
+          kora={{ ready: korapay_ready, url: korapay_checkout_url }} />
         : state === 'web_payment_submitted' ? <Submitted row={row} action={action}>The shop will review your payment reference before crediting your wallet.</Submitted>
           : state === 'web_payment_verified' ? <>
             <h2>Transfer confirmed</h2><p>Your wallet credit is processing.</p>
@@ -201,7 +218,7 @@ export function DepositDetail({ row, checkout_product, seconds_left, expired, co
   </div>;
 }
 
-function GuestPayment({ row, order, items, seconds, action, csrf }) {
+function GuestPayment({ row, order, items, seconds, action, csrf, kora }) {
   const state = row.status;
   const checkout = query(path('/checkout', row.guest_product_id), {quantity: row.guest_quantity});
   const expired = seconds <= 0 || state === 'web_payment_expired';
@@ -214,7 +231,7 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
       <Form action={action} csrf={csrf}><Submit name="cancel" value="1" variant="secondary">Cancel and change email</Submit></Form></>;
   }
   if (state === 'web_payment_open' || state === 'web_payment_expired') {
-    return <>{row.delivery_minutes > 0 && <DeliveryEstimate minutes={row.delivery_minutes} />}{!row.delivery_minutes && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, submit your proof below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
+    return <>{row.delivery_minutes > 0 && <DeliveryEstimate minutes={row.delivery_minutes} />}{!row.delivery_minutes && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, check your payment below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} kora={kora} />
       {expired && <p className="line-note">Need a new payment window? <a href={checkout}>Start a new checkout</a> if you haven’t paid.</p>}</>;
   }
   if (state === 'web_payment_submitted') {
@@ -257,14 +274,15 @@ function IndependentReview({ context, items }) {
   </section>;
 }
 
-export function GuestOrder({ account_order, care, can_review, row, order, items, seconds_left, context }) {
+export function GuestOrder({ account_order, care, can_review, row, order, items, seconds_left, korapay_ready, korapay_checkout_url, context }) {
   const method = row.web_method;
   const action = path('/guest/orders', row.ref_id);
   return <div className="wrap page">
     <Breadcrumbs links={[[ 'Shop', '/catalogue' ]]} current={account_order ? 'Order' : 'Guest order'} />
     <Heading title={row.guest_product_name}>{row.status === 'completed' ? 'Order receipt' : account_order ? 'Order payment' : 'Guest order payment'}</Heading>
     <div className="detail-grid">
-      <section className="card payment-card"><GuestPayment row={row} order={order} items={items} seconds={seconds_left} action={action} csrf={context.csrf_token} /></section>
+      <section className="card payment-card"><GuestPayment row={row} order={order} items={items} seconds={seconds_left} action={action} csrf={context.csrf_token}
+          kora={{ ready: korapay_ready, url: korapay_checkout_url }} /></section>
       <aside className="card sticky-panel"><h2>Order summary</h2>
         <Values entries={[
           ['Quantity', row.guest_quantity], ['Order total', `${money(row.expected_usdt)} USDT`], ['Method', method.label],

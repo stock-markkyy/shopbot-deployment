@@ -31,3 +31,11 @@ To return to the combined deployment, remove `STOREFRONT_EXTERNAL_URL` from WebA
 ## Update an existing Website deployment from /shop/
 
 Deploy the updated code first. The Website service accepts the existing `STOREFRONT_URL=https://stockmarkky.com/shop` and uses the root address for new links. Set each service's URL as shown above after both deploys are healthy. Existing `/shop/` links redirect to the same page at its new address. Leave the Telegram callback registered as `https://stockmarkky.com/shop/auth/telegram/callback`. Customers signed in before the update may need to sign in again.
+
+## Enable KoraPay for Nigeria
+
+1. In WebAdmin, open **Storefront & listings → Sales & operations → Naira rate** and enable the NGN-per-USDT rate. The website stores the rate and resulting NGN amount when it creates each KoraPay invoice.
+2. In Railway's **Website → Variables**, set `STOREFRONT_KORAPAY_SECRET_KEY` to the verified merchant's live secret key. Set `STOREFRONT_KORAPAY_ENABLED=1` and deploy. KoraPay appears in direct checkout and wallet funding for signed-in customers whose account country is Nigeria.
+3. The Website passes `https://stockmarkky.com/payments/korapay/webhook` to Kora for new charges. The return page is `https://stockmarkky.com/payments/korapay/return`. Kora hosts the payment form and returns customers to their invoice. The website verifies the exact NGN charge with the provider before delivering an order or crediting a wallet.
+
+[Kora Checkout Redirect](https://developers.korapay.com/docs/checkout-redirect)

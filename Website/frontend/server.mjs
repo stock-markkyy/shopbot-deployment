@@ -19,7 +19,7 @@ const flask = process.env.STOREFRONT_EXTERNAL_BACKEND === '1' ? null : spawn('gu
   '--workers', '1', '--threads', '4', '--timeout', '120',
 ], { stdio: 'inherit', env: { ...process.env, STOREFRONT_NEXT_FRONTEND: '1' } });
 
-const flaskPath = /^(?:\/shop(?:\/|$)|\/healthz$|\/assets\/|\/images\/|\/deposit\/[^/]+\/(?:qr|status)$|\/guest\/orders\/[^/]+\/(?:qr|status)$)/;
+const flaskPath = /^(?:\/shop(?:\/|$)|\/healthz$|\/payments\/korapay\/return$|\/assets\/|\/images\/|\/deposit\/[^/]+\/(?:qr|status)$|\/guest\/orders\/[^/]+\/(?:qr|status)$)/;
 
 function proxy(req, res) {
   const headers = { ...req.headers };
