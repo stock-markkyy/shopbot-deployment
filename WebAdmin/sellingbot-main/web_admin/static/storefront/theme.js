@@ -2,7 +2,7 @@
   const key = 'stock-markkyy-storefront-theme';
   const root = document.documentElement;
   const system = window.matchMedia('(prefers-color-scheme: dark)');
-  const meta = document.querySelector('meta[name="theme-color"]');
+
   let toggle;
   let options = [];
 
@@ -18,10 +18,10 @@
   let preference = savedTheme();
 
   function applyTheme() {
-    const theme = preference ?? 'dark';
+    const theme = preference ?? (system.matches ? 'dark' : 'light');
     const dark = theme === 'dark';
     root.dataset.theme = theme;
-    meta?.setAttribute('content', dark ? '#080a0b' : '#ffffff');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#080a0b' : '#ffffff');
     if (toggle) {
       toggle.setAttribute('aria-pressed', String(dark));
       toggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';

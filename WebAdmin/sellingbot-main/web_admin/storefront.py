@@ -357,6 +357,37 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         listing = db.storefront_listings.find_one({"_id": row["_id"]}, listing_settings.LISTING_FIELDS)
         return bool(current and listing and manual_window(current, listing) == minutes)
 
+    def bulk_maximum(row, listing):
+        if not listing.get("allow_bulk") or listing.get("hidden") or row.get("available_stock", 0) <= 0:
+            return 0
+        limit = listing.get("bulk_limit") or 99999
+        if type(limit) is not int or not 1 <= limit <= 99999:
+            return 0
+        return limit
+
+    def website_order_policy(product, quantity, normal_max):
+        # Read the current policy on submission. Never trust a client-supplied flag.
+        listing = db.storefront_listings.find_one({"_id": product["_id"]}, listing_settings.LISTING_FIELDS) or {}
+        if listing.get("hidden"):
+            return 0, 0
+        if not listing.get("allow_bulk"):
+            return normal_max, 0
+        current = next(iter(available_products({"_id": product["_id"]})), None)
+        if not current:
+            return 0, 0
+        limit = bulk_maximum(current, listing)
+        if not limit:
+            return normal_max, 0
+        shortage = max(0, quantity - current["available_stock"])
+        if shortage:
+            prefs = db.website_mail.find_one({"_id": "owner"})
+            custom = db.website_copy.find_one({"_id": product["_id"]})
+            if ((prefs and (not prefs.get("enabled") or "manual" not in prefs.get("topics", [])))
+                    or not email_ready(app.config)
+                    or session_risk(current.get("description"), current.get("description_en"), listing, custom)):
+                return 0, 0
+        return limit, shortage
+
     def normalize_product(row, prices=None, listing=None):
         wallet = g.wallet
         override = (prices or {}).get(shop.product_name_key(row["name"]))
@@ -370,6 +401,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         stock = max(0, int(row.get("available_stock") or 0))
         minimum = shop.parse_positive_int(row.get("min_order_quantity"), 1, minimum=1)
         maximum = shop.parse_positive_int(row.get("max_order_quantity"), 100, minimum=1)
+        bulk = bulk_maximum(row, listing or {})
+        maximum = bulk or maximum
         term = _plan_term(name)
         media = listing or {}
         version = None if media.get("use_art") else media.get("image_version")
@@ -391,7 +424,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 "nord_art": term == "3 months" and bool(re.search(r"\bnord[\s-]*vpn\b", name, re.I)),
                 "description": row.get("description_en") or row.get("description") or "",
                 "stock": stock, "price": product.get("price_usdt", 0), "min": minimum, "max": maximum,
-                "available": min(stock, maximum) >= minimum}
+                "bulk": bool(bulk), "available": (maximum if bulk else min(stock, maximum)) >= minimum}
 
     def listed_products(*, cart_ids=None):
         prices = shop.user_product_custom_price_map(db, g.wallet["user_id"]) if g.wallet else {}
@@ -536,10 +569,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         current = next(iter(available_products({"_id": product["db_key"]})), None)
         if not current or shop.public_api_product_id(current) != product_id:
             abort(404)
-        product["manual_minutes"] = manual_window(current, db.storefront_listings.find_one(
-            {"_id": current["_id"]}, listing_settings.LISTING_FIELDS) or {})
-        product["stock"] = current["available_stock"]
-        product["available"] = min(product["stock"], product["max"]) >= product["min"]
+        listing = db.storefront_listings.find_one({"_id": current["_id"]}, listing_settings.LISTING_FIELDS) or {}
+        if listing.get("hidden"):
+            abort(404)
+        fresh = normalize_product(current, listing=listing)
+        for key in ("stock", "min", "max", "bulk", "available", "manual_minutes"):
+            product[key] = fresh[key]
         custom = db.website_copy.find_one({"_id": product["db_key"]}) or {}
         product["source_description"] = product["description"]
         product["description"] = custom.get("copy") or product["description"]
@@ -553,7 +588,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             override = db.website_articles.find_one({"_id": slug}, {"published": 1})
             if not override or override.get("published"):
                 guide_path = "/blog/" + slug
-        return render_page("product.html", guide_path=guide_path, variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden","stock","min","manual_minutes")} for x in family],
+        return render_page("product.html", guide_path=guide_path, variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden","min","manual_minutes")} for x in family],
                            saved=product_id in customer.get("wishlist",[]),
                            waiting=bool(customer and db.website_alerts.find_one({"_id": tools.digest(customer["_id"], "stock", product_id),
                                                              "state": {"$in": ["waiting", "sending"]}}, {"_id": 1})),
@@ -636,7 +671,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         save_cart(lines)
 
     def purchase_limit(product):
-        return product["max"] if product.get("manual_minutes") else min(product["stock"], product["max"])
+        return product["max"] if product.get("manual_minutes") or product.get("bulk") else min(product["stock"], product["max"])
 
     @app.get("/cart")
     def cart():
@@ -682,7 +717,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if maximum < product["min"]:
             flash("This product is currently unavailable.")
         elif not product["min"] <= quantity <= maximum:
-            flash(f"Choose a quantity between {product['min']} and {maximum}.")
+            flash("That quantity is unavailable. Choose a different quantity.")
         elif product_id not in lines and len(lines) >= CART_LIMIT:
             flash(f"Your cart can hold up to {CART_LIMIT} products.")
         elif lines.get(product_id, {}).get("quantity") != quantity:
@@ -1213,7 +1248,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             {"$set": {"web_wallet_id": key, "web_user_id": user["user_id"]},
              "$unset": {"web_wallet_pending": ""}})
         if activated.modified_count:
-            flash("Your email wallet is ready. You can add funds now.")
+            flash("Your wallet is ready. You can add funds now.")
             return redirect(url_for("deposit"))
         return redirect(url_for("wallet"))
 
@@ -1409,8 +1444,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(back)
         minimum = shop.parse_positive_int(product.get("min_order_quantity"), 1, minimum=1)
         maximum = shop.parse_positive_int(product.get("max_order_quantity"), 100, minimum=1)
+        maximum, shortage = website_order_policy(product, quantity, maximum)
         if not minimum <= quantity <= maximum:
-            flash(f"Choose a quantity between {minimum} and {maximum}.")
+            flash("That quantity is unavailable. Choose a different quantity.")
             return redirect(back)
         name = product["name"]
         owner = direct_key(email)
@@ -1420,7 +1456,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             if not accepts_manual(product, manual):
                 flash("Availability or delivery time changed. Please review your order.")
                 return redirect(back)
-        else:
+        elif not shortage:
             pending = shop.get_pending_stock_quantity(db, name)
             capacity = 0
             if shop.get_stock_count(db, name) - pending < quantity:
@@ -1445,7 +1481,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         try:
             row = deposits.create_payment_quote(
                 db, {"_id": ref, "ref_id": ref, "pay_type": guest.PAY_TYPE, "user_id": 0,
-                     **owner, "guest_stock_held": not manual, "manual_minutes": manual, "guest_cart_revision": fields.get("cart_revision"),
+                     **owner, "guest_stock_held": not (manual or shortage), "bulk_shortage": shortage, "manual_minutes": manual, "guest_cart_revision": fields.get("cart_revision"),
                      "guest_browser": digest, "guest_email": email, "guest_product_id": product_id,
                      "guest_product_key": product["_id"], "guest_product_name": name, "guest_quantity": quantity},
                 method, amount, shop.utcnow(), timeout,
@@ -1682,7 +1718,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                 response = make_response(purchase_with_wallet(app, shop, g.wallet, {
                     "client_order_id": fields["id"], "product_id": product_id, "quantity": quantity,
                 }, expected_unit_price=Decimal(fields["price"]),
-                    manual_minutes=listing_settings.delivery_minutes(fields), validate_manual=accepts_manual))
+                    manual_minutes=listing_settings.delivery_minutes(fields), validate_manual=accepts_manual,
+                    website_policy=website_order_policy))
         except RuntimeError:
             flash("The shop is temporarily busy. Check your orders before retrying.")
             return redirect(url_for("orders"))

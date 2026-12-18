@@ -1637,3 +1637,24 @@ html{scroll-padding-top:98px}
 @media(max-width:400px){.site-header .header-search{display:none}}
 @media(max-width:1460px){.floating-support,.floating-support.support-in-flow{display:flex}}
 @media(min-width:781px){main .page .sticky-panel{top:100px}}
+
+/* Give category and plan filters distinct touch targets. */
+.shop-options .shop-pills,.shop-pills.subcategories{gap:14px;flex-wrap:wrap}
+.shop-options .shop-pills a,.shop-pills.subcategories a{
+  min-height:48px;min-width:64px;justify-content:center;padding:10px 20px;
+  touch-action:manipulation;translate:none;text-align:center;overflow-wrap:anywhere
+}
+.shop-pills a:focus-visible{outline:3px solid var(--primary);outline-offset:4px}
+.shop-pills.subcategories{margin:24px 0 18px}
+.subgroup-title{flex-basis:100%;font-size:.9rem;font-weight:700;color:var(--ink)}
+@media(max-width:680px){
+  .shop-controls .shop-options .shop-pills,.shop-pills.subcategories{white-space:normal;overflow:visible;
+    display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px
+  }
+  .shop-pills .subgroup-title{grid-column:1/-1}
+  .shop-options .shop-pills a,.shop-pills.subcategories a{
+    min-height:52px;padding:10px 8px;border-radius:16px;font-size:.9rem
+  }
+  .shop-options .filter-tools{margin:6px 0 0;width:100%;gap:12px}
+  .shop-options select{min-height:46px}
+}

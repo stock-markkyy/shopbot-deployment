@@ -111,7 +111,8 @@ export function Catalogue({ subgroups = [], subgroup, groups, products, selected
       </div>
     </form>
     <div data-results aria-busy="false">
-      {subgroups.length > 0 && <nav className="shop-pills" aria-label={selected + ' subgroups'}>
+      {subgroups.length > 0 && <nav className="shop-pills subcategories" aria-label={selected + ' subgroups'}>
+        <span className="subgroup-title">Narrow down {selected}</span>
         {['', ...subgroups].map(name => <a key={name} data-subgroup={name}
           aria-current={(subgroup || '') === name ? 'true' : undefined}
           href={query(allProducts, {...filters, group: selected, subgroup: name})}>{name || 'All ' + selected}</a>)}
@@ -267,8 +268,8 @@ export function Cart({ cart_items, maintenance, context }) {
 }
 
 const topics = [
-  ['email-wallet', 'Can I use Stock Markky without Telegram?', 'Yes. Sign up with your email, verify the code in your inbox, then choose Use email wallet on your dashboard. You can add funds, pay for products and open deliveries on the website.', '/signup', 'Create an account'],
-  ['wallet-choice', 'Which wallet should I choose?', 'If you already use the bot, choose Link Telegram wallet to access your existing balance and orders. Otherwise, choose Use email wallet to start with 0 USDT. You can’t switch wallets after setup or combine their balances.', '/wallet', 'Open wallet'],
+  ['email-wallet', 'Can I use Stock Markky without Telegram?', 'Yes. Sign up with your email, verify the code in your inbox, then choose Create my wallet on your dashboard. You can add funds, pay for products and open deliveries on the website.', '/signup', 'Create an account'],
+  ['wallet-choice', 'Which wallet should I choose?', 'If you already use the bot, choose Connect my Telegram wallet to access your existing balance and orders. Otherwise, choose Create my wallet to start with 0 USDT. You can’t switch wallets after setup or combine their balances.', '/wallet', 'Open wallet'],
   ['wallet', 'How do I add funds to my balance?', 'Open Wallet, select Add funds, choose a payment method and enter the amount in USDT. Follow the instructions on the deposit page. For a crypto transfer, check the network, address and exact amount before sending.', '/wallet', 'Open wallet'],
   ['deposit', 'I paid but my deposit is still pending. What should I do?', 'Open Website deposits and select the deposit. For a crypto transfer, submit the transaction hash. For a manual payment, submit the transaction reference from your receipt. If it’s under review, wait for confirmation. Don’t send a second payment.', '/wallet#website-deposits', 'Check website deposits'],
   ['expired-deposit', 'My deposit expired or was rejected. What now?', 'If you already sent funds, contact support with your deposit reference and payment details before trying again. If you haven’t paid, start a new deposit and follow the new instructions.', '/wallet#website-deposits', 'Find deposit reference'],

@@ -305,7 +305,7 @@ def test_last_item_race(wallet_buyer):
     opened = db.pending_payments.count_documents({"status": "web_payment_open"})
     delivered = db.orders.count_documents({"status": "delivered"})
     assert opened + delivered == 1 and stock() == []
-    assert get(checkout)["product"]["stock"] == 0 and not get(checkout, other)["guest_ticket"]
+    assert not get(checkout)["product"]["available"] and not get(checkout, other)["guest_ticket"]
     if wallet_buyer:
         assert balance() == pytest.approx(10 - 1.8*delivered)
 
@@ -382,9 +382,9 @@ def test_stale_wallet_ticket_and_fresh_worker():
     get(checkout, second)
     url = direct(3, c=second)
     post(checkout, ticket=page["ticket"], quantity=1)
-    assert balance() == 10 and get(checkout)["product"]["stock"] == 0
+    assert balance() == 10 and not get(checkout)["product"]["available"]
     guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
-    assert get(checkout, second)["product"]["stock"] == 3
+    assert get(checkout, second)["product"]["available"]
     assert payment(url)["status"] == "web_payment_expired"
 
 
@@ -394,7 +394,7 @@ def test_wallet_wins_over_stale_direct_quote():
     page = get(checkout)
     url = post(checkout, ticket=page["ticket"], quantity=3)
     assert get(url)["items"] == ["A", "B", "C"]
-    assert get(checkout)["product"]["stock"] == 0
+    assert not get(checkout)["product"]["available"]
     assert direct(ticket=page["guest_ticket"]) == checkout
     assert not db.pending_payments.find_one({"pay_type": "guest_order"})
 
@@ -436,9 +436,9 @@ def test_supplier_capacity_shared():
         "supplier_fallbacks": [{"supplier_id": "test", "supplier_product_id": "plan"}]}})
     with patch.object(shop, "get_external_supplier_available_stock", return_value=1):
         page = get(checkout)
-        assert page["product"]["stock"] == 1
+        assert page["product"]["available"]
         assert direct().startswith("/orders/")
-        assert get(checkout)["product"]["stock"] == 0
+        assert not get(checkout)["product"]["available"]
         post(checkout, ticket=page["ticket"], quantity=1)
         assert balance() == 10
         assert direct(ticket=page["guest_ticket"]) == checkout
@@ -482,7 +482,7 @@ def test_duplicate_ticket_and_repeated_resend():
 def test_earlier_backorders_keep_priority():
     db.orders.insert_one({"product_name": "Sample plan 1 month", "status": "pending_stock", "quantity": 2})
     page = get(checkout)
-    assert page["product"]["stock"] == 1
+    assert page["product"]["available"]
     url = direct()
     assert transfer(url) == "completed"
     assert get(url)["items"] == ["C"] and stock() == ["A", "B"]
@@ -534,7 +534,7 @@ def test_pending_hash_cannot_extend_window_indefinitely():
 def test_product_and_cart_with_custom_public_id():
     db.products.update_one({}, {"$set": {"api_product_id": "sample-month"}})
     page = get("/product/sample-month")
-    assert page["product"]["stock"] == 3
+    assert page["product"]["available"]
     post("/cart/sample-month", action="add", quantity=2)
     assert get("/cart")["cart_items"][0]["available"]
     db.products.update_one({}, {"$set": {"stock": []}})
@@ -549,11 +549,11 @@ def test_cart_and_product_supplier_hold():
         "supplier_fallbacks": [{"supplier_id": "test", "supplier_product_id": "plan"}]}})
     with patch.object(shop, "get_external_supplier_available_stock", return_value=2):
         page = get("/product/"+pid)
-        assert page["product"]["stock"] == 3
+        assert page["product"]["available"]
         post("/cart/"+pid, action="add", quantity=2)
         direct(2, c=app.test_client())
-        assert get("/cart")["cart_items"][0]["product"]["stock"] == 1
-        assert get("/product/"+pid)["product"]["stock"] == get(checkout)["product"]["stock"] == 1
+        assert get("/cart")["cart_items"][0]["product"]["available"]
+        assert get("/product/"+pid)["product"]["available"] and get(checkout)["product"]["available"]
 
 
 def test_public_preview_artwork_respects_exclusions():
@@ -595,14 +595,14 @@ def test_catalogue_change_is_visible_across_worker_caches():
     assert "/api/auth/session" not in str(data) and "Owner text" not in str(data)
 
 
-def test_stock_counts_are_independent_of_purchase_limits():
+def test_public_availability_omits_inventory():
     db.products.update_one({}, {"$set": {"max_order_quantity": 2}})
     for product in (get("/catalogue")["products"][0], get("/product/" + pid)["product"]):
-        assert product["available_count"] == 3
-        assert product["stock"] == product["max"] == 2
+        assert "available_count" not in product and product["available"]
+        assert "stock" not in product and product["max"] == 2
     db.products.update_one({}, {"$set": {"stock": []}})
     product = get("/product/" + pid)["product"]
-    assert product["available_count"] == 0 and not product["available"]
+    assert "available_count" not in product and not product["available"]
 
 
 def test_automatic_guides_and_editorial_overrides():
@@ -648,10 +648,10 @@ def test_grouped_stock_is_split_out_by_plan():
     for product, variant in ((key, "Monthly"), (other, "Quarterly")):
         db.storefront_listings.insert_one({"_id": product, "family": "Sample", "variant": variant})
     group, = get("/catalogue")["products"]
-    assert group["available_count"] == 5 and group["choices"] == 2
+    assert "available_count" not in group and group["choices"] == 2
     page = get("/product/" + pid)
-    assert page["product"]["available_count"] == 3
-    assert sorted(v["stock"] for v in page["variants"]) == [2, 3]
+    assert "available_count" not in page["product"]
+    assert len(page["variants"]) == 2 and all("stock" not in v and v["available"] for v in page["variants"])
 
 
 def test_nested_subgroup_browsing_and_old_chatgpt_category():
@@ -1101,3 +1101,57 @@ def test_korapay_wallet_recovers_from_signed_provider_notification(monkeypatch):
     post(url)
     assert balance() == 10 and payment(url)["status"] == "completed"
     assert db.wallet_ledger.count_documents({"source": "storefront_topup"}) == 1
+
+
+def bulk_listing(limit=0):
+    db.products.update_one({}, {"$set": {"stock": ["A", "B"]}})
+    db.storefront_listings.update_one({"_id": db.products.find_one()["_id"]},
+        {"$set": {"allow_bulk": True, "bulk_limit": limit}}, upsert=True)
+
+
+@pytest.mark.parametrize("wallet", [False, True])
+def test_bulk_private_fulfillment_and_owner_alert(wallet):
+    bulk_listing()
+    if wallet:
+        register()
+        db.users.update_one({}, {"$set": {"wallet_usdt": 50}})
+    page = get(checkout + "?quantity=20")
+    assert page["initial_quantity"] == 20
+    assert not {"bulk", "stock", "available_count", "bulk_shortage"} & page["product"].keys()
+    if wallet:
+        args = dict(ticket=page["ticket"], quantity=20)
+        url = post(checkout, **args)
+        assert post(checkout, **args) == url and balance() == 14
+    else:
+        url = direct(20)
+        assert payment(url)["guest_stock_held"] is False
+        assert transfer(url, "less") == "web_payment_open" and not db.orders.find_one()
+        assert transfer(url) == transfer(url) == "completed"
+    order = db.orders.find_one()
+    assert order["status"] == "manual_paid" and order["bulk_shortage"] == 18
+    assert db.orders.count_documents({}) == 1 and stock() == ["A", "B"]
+    data = get(url)
+    assert data["order"]["status"] == "paid" and "bulk_shortage" not in str(data)
+    with patch.object(sf.tools, "send_email") as send:
+        send.return_value = "sent"
+        for _ in range(2):
+            sf.tools.send_owner_alerts(app, shop.utcnow())
+        send.assert_called_once()
+        body = send.call_args.args[-1]
+        assert order["order_id"] in body and "all 20" in body and "Short by 18" in body
+
+
+def test_bulk_limits_stale_tickets_and_normal_delivery():
+    bulk_listing()
+    register()
+    db.users.update_one({}, {"$set": {"wallet_usdt": 50}})
+    page = get(checkout)
+    for update in ({"bulk_limit": 5}, {"allow_bulk": False}):
+        db.storefront_listings.update_one({}, {"$set": update})
+        post(checkout, ticket=page["ticket"], quantity=20)
+        direct(20, ticket=page["guest_ticket"])
+        assert not db.pending_payments.find_one() and not db.orders.find_one() and balance() == 50
+    bulk_listing()
+    url = post(checkout, ticket=get(checkout)["ticket"], quantity=2)
+    assert get(url)["order"]["status"] == "delivered" and not stock()
+    assert not get(checkout)["guest_ticket"]

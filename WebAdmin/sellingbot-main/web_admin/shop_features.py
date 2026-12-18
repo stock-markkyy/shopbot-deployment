@@ -369,10 +369,15 @@ def send_owner_alerts(app, now):
             continue
         field = "owner_alert_" + topic
         refs = []
-        for row, key in claim_mail(db[name], query, field, now, 20, {ref: 1, "manual_minutes": 1}):
+        for row, key in claim_mail(db[name], query, field, now, 20, {ref: 1, "manual_minutes": 1, "bulk_shortage": 1, "quantity": 1, "product_name": 1}):
             reference = str(row.get(ref) or row["_id"])
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", reference):
                 reference = "See WebAdmin"
+            if topic == "manual" and row.get("bulk_shortage"):
+                title = " ".join(str(row["product_name"]).split())[:160]
+                reference += (f" · {title} · Deliver all {row['quantity']} units manually. "
+                              f"Short by {row['bulk_shortage']} at checkout. Check stock and replenish before delivery. "
+                              "No units were reserved. Remove any units you use from inventory.")
             if topic == "manual" and row.get("manual_minutes"):
                 reference += f" · {int(row['manual_minutes'])} min estimate"
             refs.append(reference)
