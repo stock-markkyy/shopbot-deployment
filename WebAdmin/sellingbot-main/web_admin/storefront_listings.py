@@ -24,7 +24,7 @@ def delivery_minutes(row):
     return value if type(value) is int and 1 <= value <= 43200 else 0
 
 
-LISTING_FIELDS = {"manual_minutes": 1, "manual_hours": 1, "website_name": 1, "family":1, "variant":1, "warranty":1, "seo_title": 1, "seo_description": 1, "seo_slug": 1, "seo_brand": 1,
+LISTING_FIELDS = {"allow_bulk": 1, "bulk_limit": 1, "manual_minutes": 1, "manual_hours": 1, "website_name": 1, "family":1, "variant":1, "warranty":1, "seo_title": 1, "seo_description": 1, "seo_slug": 1, "seo_brand": 1,
                   "plan_details": 1, "seo_hidden": 1, "card_brand": 1, "card_colour": 1, "logo_version": 1, "use_art": 1, "website_category": 1, "website_subgroup": 1, "hidden": 1, "image_version": 1, "image_width": 1, "image_height": 1, "image_alt": 1}
 PRODUCT_FIELDS = {"name": 1, "shop_group": 1, "enabled": 1, "api_enabled": 1, "api_product_id": 1, "price_usdt": 1}
 

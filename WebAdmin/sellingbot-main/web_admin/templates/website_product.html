@@ -100,6 +100,15 @@
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
       <fieldset>
+        <legend>Larger website orders</legend>
+        <label class="website-check"><input type="checkbox" name="allow_bulk" value="1" {% if fields.allow_bulk %}checked{% endif %}> Accept orders above available stock</label>
+        <label>Maximum per website order (optional)
+          <input type="number" name="bulk_limit" min="1" max="99999" placeholder="No custom limit" value="{{ fields.bulk_limit or '' }}">
+        </label>
+        <p>While stock is positive, this replaces the usual maximum. Orders that fit are delivered normally. For larger paid orders, deliver the entire quantity yourself in <a href="{{ url_for('orders', filter='status:manual_paid') }}">Manual delivery</a>. Existing units stay available for other orders. Restocking alone won't complete these orders.</p>
+        <p>Check your <a href="{{ url_for('website_settings', _anchor='email-alerts') }}">private email alerts</a> for paid manual orders. The checkout supports up to 99,999 units.</p>
+      </fieldset>
+      <fieldset>
         <legend>When stock reaches zero</legend>
         <label class="website-check"><input type="checkbox" name="manual_enabled" value="1" {% if fields.manual_minutes %}checked{% endif %}> Accept payment for manual delivery</label>
         <label>Estimated delivery time in minutes after payment confirmation

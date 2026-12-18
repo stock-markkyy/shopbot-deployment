@@ -294,6 +294,18 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 [request.form.get(f"q{i}", "").strip(), request.form.get(f"a{i}", "").strip()]
                 for i in range(6)]}
         try:
+            if "bulk_limit" in request.form:
+                raw = request.form["bulk_limit"].strip()
+                if raw and not re.fullmatch(r"[1-9][0-9]{0,4}", raw):
+                    raise ListingError("Enter a maximum from 1 to 99,999 or leave it blank.")
+                fields.update(allow_bulk=request.form.get("allow_bulk") == "1", bulk_limit=int(raw or 0))
+                if fields["allow_bulk"]:
+                    prefs = mail_preferences()
+                    if not prefs.get("enabled") or "manual" not in prefs.get("topics", []):
+                        raise ListingError("Enable email alerts for paid manual orders before accepting larger orders.")
+                    source_product = db.products.find_one({"_id": product["_id"]}, {"min_order_quantity": 1}) or {}
+                    if fields["bulk_limit"] and fields["bulk_limit"] < shop.parse_positive_int(source_product.get("min_order_quantity"), 1, minimum=1):
+                        raise ListingError("The maximum must be at least the minimum order quantity.")
             if "manual_hours" in request.form:
                 raise ListingError("Reload the listing and enter delivery time in minutes.")
             if "manual_minutes" in request.form or "manual_enabled" in request.form:
@@ -375,7 +387,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 if "faq_locked" in request.form and not request.form.get("discard_faq"):
                     draft["faq"] = previous.get("faq", [])
             effective = public_text(source, fields, draft or previous)
-            if fields.get("manual_minutes") and (effective.get("safety_notice") or session_risk(
+            if (fields.get("manual_minutes") or fields.get("allow_bulk")) and (effective.get("safety_notice") or session_risk(
                     source.get("description"), source.get("description_en"), fields, draft or previous)):
                 raise ListingError("Review the safety warning before enabling manual delivery.")
             if effective.get("safety_notice") and draft is not None:
