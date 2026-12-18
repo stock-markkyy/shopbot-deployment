@@ -1,4 +1,4 @@
-import { Glyph, money, path, stockLabel } from './ui';
+import { Arrow, Glyph, money, path, stockLabel } from './ui';
 
 export function identity(product) {
   const name = product.card_brand && product.card_brand !== 'custom' ? product.card_brand : (product.name + ' ' + product.group).toLowerCase();
@@ -94,14 +94,27 @@ export function Tile({ product:p, index }) {
   </a>;
 }
 
-export function PassRail({products, links=false}) {
-  const Tag = links ? 'a' : 'button';
-  return <div className="sm-rail">{products.map(p=>
-    <Tag key={p.id} className="sm-pick" {...(links ? {href:p.public_path || path('/product',p.id)} : {type:'button','aria-pressed':false})}
-      aria-label={(links?'View ':'Show ')+p.name+' · '+money(p.price)+' USDT · '+stockLabel(p)}>
-      <ProductMark product={p} uid={'rail-'+p.id} />
-      <span><b>{p.choices > 1 ? p.family : p.name}</b><small>{money(p.price)} USDT</small><small>{stockLabel(p)}</small></span>
-    </Tag>)}</div>;
+export function PassRail({ products, label = 'Product links' }) {
+  return <nav className="sm-rail" aria-label={label}>
+    {products.map(p => {
+      const name = p.choices > 1 ? p.family : p.name;
+      const stock = stockLabel(p).replace(/ · 0$/, '');
+      const estimated = p.delivery_minutes > 0 && !(p.available_count ?? p.stock);
+      const state = p.available ? 'in-stock' : estimated ? 'estimated' : 'sold-out';
+      return <a key={p.id} className="sm-pick" href={p.public_path || path('/product', p.id)}
+        data-skin={identity(p).brand} data-tint={p.card_colour} aria-label={`View ${name} · ${money(p.price)} USDT · ${stock}`}>
+        <span className="sm-pick-head">
+          <span className="sm-pick-icon"><ProductMark product={p} uid={'rail-' + p.id} /></span>
+          <span className="sm-pick-arrow"><Arrow direction="up" /></span>
+        </span>
+        <strong className="sm-pick-name">{name}</strong>
+        <span className="sm-pick-meta">
+          <span className="sm-pick-price">{money(p.price)} <small>USDT</small></span>
+          <span className={`stock ${state}`}><i />{stock}</span>
+        </span>
+      </a>;
+    })}
+  </nav>;
 }
 
 export function PassGallery({products}) {

@@ -197,7 +197,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
     </div>
     {related.length > 0 && <section className="store-section">
       <div className="section-heading"><h2>Explore more passes</h2><a className="text-link" href={categoryUrl}>View category <Arrow /></a></div>
-      <PassRail products={related} links />
+      <PassRail products={related} label="Related product links" />
     </section>}
     <section className="store-section card">
       <h2>Questions about {product.name}</h2>
