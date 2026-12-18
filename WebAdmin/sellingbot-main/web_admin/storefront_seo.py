@@ -11,7 +11,7 @@ GUIDES = {
         'intro': 'Compare the price you see on Stock Markky with the total at checkout, then find your receipt after payment.',
         'sections': [
             ['Read the price for the full term', 'Check the minimum quantity and the subscription length. A three-month plan is paid for up front. A monthly equivalent helps compare plans, but it is not a monthly payment option.'],
-            ['Check your payment options', 'Sign in and confirm Nigeria in Profile if that is your country. Naira estimates use the store rate. When KoraPay is offered, check the exact naira invoice and follow the hosted checkout instructions. Guest checkout has a different selection of payment methods.'],
+            ['Check your payment options', 'Sign in and confirm Nigeria in Profile if that is your country. Naira estimates are for comparison. The amount on your invoice can differ. When KoraPay is offered, check the exact naira invoice and follow the hosted checkout instructions. Guest checkout has a different selection of payment methods.'],
             ['Match the amount to the order', 'A wallet payment uses your existing store balance. Direct payment covers the selected order. For USDT, Stock Markky uses 1 USDT per USD of the listed price. Check the currency and any network instructions on your invoice before paying.'],
             ['If a payment is pending', 'Open the original order or wallet transaction to check its status before trying again. If you were charged, keep your payment reference and contact support. Never post your receipt or bank details in a public group.'],
         ]},

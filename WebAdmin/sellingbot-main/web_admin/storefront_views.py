@@ -125,7 +125,7 @@ def page_response(view, context, data, *, category_kind, display_date):
     if "items" in data:
         result["items"] = [str(item) for item in data["items"]]
 
-    common = select(context, ("country","ngn","ga", "trust", "shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
+    common = select(context, ("reference_date","country","ngn","ga", "trust", "shop_name", "bot_url", "csrf_token", "cart_count", "password_min", "password_max"))
     account, wallet = context["account"], context["wallet"]
     common["account"] = ({"email": account["_id"], "name": account.get("name") or "",
                           "username": account.get("shop_handle", ""),

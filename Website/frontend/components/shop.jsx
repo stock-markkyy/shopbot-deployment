@@ -201,7 +201,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
         </details>}
         {!product.seo_hidden && <details><summary>Buying {product.name} in Nigeria?</summary>
           <p>The minimum order costs {money(product.price * product.min)} USD{product.min > 1 ? ' for ' + product.min + ' units' : ''}.
-            {product.ngn && <> That’s approximately ₦{Math.round(product.ngn * product.price * product.min).toLocaleString('en-US')} at the store rate.</>}
+            {product.ngn && <> That’s approximately ₦{Math.round(product.ngn * product.price * product.min).toLocaleString('en-US')} at the displayed rate.</>}
             {' '}Check account region and activation requirements before paying. Your checkout shows the final amount and payment options.</p>
           <a className="text-link" href={product.brand_path?.replace('/brand/', '/nigeria/') || '/nigeria'}>Compare prices in Nigeria</a>
         </details>}
