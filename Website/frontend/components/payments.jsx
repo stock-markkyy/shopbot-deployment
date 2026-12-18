@@ -8,18 +8,15 @@ function Total({ children, amount,rate }) {
   return <div className="total"><span>{children}</span><strong><output data-order-total>{money(amount)}</output> <small>USDT</small><Estimate amount={amount} rate={rate} /></strong></div>;
 }
 
-function ManualWait({minutes}) {
-  return <p className="notice">We’ll deliver manually on this order page within an estimated {minutes} {minutes === 1 ? 'minute' : 'minutes'} of payment confirmation. Return here to check for delivery.</p>;
+function DeliveryEstimate({minutes}) {
+  return <p className="notice">Estimated delivery on this order page within {minutes} {minutes === 1 ? 'minute' : 'minutes'} after payment confirmation.</p>;
 }
 
 export function Checkout({ product, ticket, guest_ticket, guest_methods, maintenance, initial_quantity, cart_quantity, context }) {
   const { wallet, account, csrf_token } = context;
-  const manual = product.manual_minutes > 0;
-  const checkoutReady = !maintenance && (product.available || manual);
-  const consent = manual && <label style={{display:'flex',alignItems:'center',gap:10}}>
-    <input type="checkbox" style={{width:20,height:20,flexShrink:0}} required name="manual_ack" value="1" />
-    I agree to pay now and wait for manual delivery, estimated within {product.manual_minutes} {product.manual_minutes === 1 ? 'minute' : 'minutes'} after payment confirmation.
-  </label>;
+  const estimated = product.delivery_minutes > 0;
+  const checkoutReady = !maintenance && (product.available || estimated);
+  const estimateField = estimated && <input type="hidden" name="delivery_minutes" value={product.delivery_minutes} />;
   const canPayWallet = Boolean(wallet && ticket && checkoutReady);
   const canPayDirect = Boolean(guest_ticket && checkoutReady);
   const walletTotal = product.price * initial_quantity;
@@ -39,8 +36,8 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
           <div><strong>{product.name}</strong><small>{product.group}{product.term && ` · ${product.term}`}</small></div><Stock product={product} />
         </div>
         <Values entries={[...prices, wallet && ['Wallet balance', `${money(wallet.wallet_usdt)} USDT`]]} />
-        {checkoutReady && manual && <p className="notice">Out of stock. Your order will be delivered manually on your private order page.</p>}
-        {checkoutReady && !manual && product.supplier && <p className="notice">This plan may use supplier stock. If supplier availability changes, delivery may take longer.</p>}
+        {checkoutReady && estimated && <p className="notice">Estimated delivery within {product.delivery_minutes} min after payment confirmation.</p>}
+        {checkoutReady && !estimated && product.supplier && <p className="notice">This plan may use supplier stock. If supplier availability changes, delivery may take longer.</p>}
         <a className="text-link" href="/help#checkout" target="_blank" rel="noopener noreferrer" aria-label="Checkout help (opens in a new tab)">Checkout help <Arrow /></a>
       </aside>
       <section className="card checkout-payment" aria-labelledby="checkout-payment-title" data-checkout-methods
@@ -57,24 +54,25 @@ export function Checkout({ product, ticket, guest_ticket, guest_methods, mainten
               <input type="hidden" name="ticket" value={ticket} /><Quantity id="quantity" product={product} value={initial_quantity} stepper />
               <Total rate={context.ngn} amount={walletTotal}>Total</Total>
               <p className="notice" data-funds-warning hidden={!walletShort}>Your wallet balance is below the order total.</p>
-              {consent}
+              {estimateField}
               <Submit wide data-order-pay disabled={walletShort}>Pay from wallet</Submit>
             </Form>
             <a className="text-link action-link" data-checkout-resume href={query("/deposit", { product: product.id, quantity: initial_quantity })}>Add funds to wallet <Arrow direction="up" /></a>
           </div>}
           {canPayDirect && <div className="checkout-method" id="checkout-direct" data-checkout-panel="direct">
-            <h3>{account ? 'Direct payment' : 'Guest checkout'}</h3><p>We’ll email you a private link to follow your order and open your delivery.</p>
-            {account && <p className="subtext">Use your account email to save this purchase in Orders. Another email receives a guest receipt only.</p>}
-            <Form className="fields" data-unit-price={product.guest_price} action={`${checkoutPath}/guest`} csrf={csrf_token}>
+            <h3>{account ? 'Direct payment' : 'Guest checkout'}</h3>
+            {account ? <p>We’ll send your receipt to {account.email}. Once payment is confirmed, you can track this purchase in <a href="/orders">Orders</a>.</p>
+              : <p>We’ll email you a private link to follow your order and open your delivery.</p>}
+            <Form className="fields" data-unit-price={product.guest_price} action={`${checkoutPath}/${account ? 'direct' : 'guest'}`} csrf={csrf_token}>
               <input type="hidden" name="guest_ticket" value={guest_ticket} />
-              <label htmlFor="guest-email">Email for your order</label><input id="guest-email" name="guest_email" type="email" autoComplete="email"
-                maxLength={254} defaultValue={account?.email} placeholder="you@example.com" required />
+              {!account && <><label htmlFor="guest-email">Email for your order</label><input id="guest-email" name="guest_email" type="email" autoComplete="email"
+                maxLength={254} placeholder="you@example.com" required /></>}
               <Quantity id="guest-quantity" product={product} value={initial_quantity} stepper />
               <label htmlFor="guest-method">Payment method</label><select id="guest-method" name="method" required>
                 {guest_methods.map(method => <option key={method.id} value={method.id}>{method.label}</option>)}
               </select>
               <Total rate={context.ngn} amount={product.guest_price * initial_quantity}>Order total</Total>
-              {consent}
+              {estimateField}
               <Submit wide data-order-pay>Continue to payment</Submit>
             </Form>
           </div>}
@@ -215,7 +213,7 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
       <Form action={action} csrf={csrf}><Submit name="cancel" value="1" variant="secondary">Cancel and change email</Submit></Form></>;
   }
   if (state === 'web_payment_open' || state === 'web_payment_expired') {
-    return <>{row.manual_minutes > 0 && <ManualWait minutes={row.manual_minutes} />}{!row.manual_minutes && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, submit your proof below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
+    return <>{row.delivery_minutes > 0 && <DeliveryEstimate minutes={row.delivery_minutes} />}{!row.delivery_minutes && state === 'web_payment_expired' && <p className="notice">Stock is no longer reserved. If you already paid, submit your proof below. Delivery may have to wait for restocking.</p>}<Instructions row={row} type="order" seconds={seconds} expired={expired} action={action} csrf={csrf} />
       {expired && <p className="line-note">Need a new payment window? <a href={checkout}>Start a new checkout</a> if you haven’t paid.</p>}</>;
   }
   if (state === 'web_payment_submitted') {
@@ -225,7 +223,7 @@ function GuestPayment({ row, order, items, seconds, action, csrf }) {
     return <><h2>{items.length ? 'Your delivery is ready' : 'Payment confirmed'}</h2>
       {items.length ? <><p>Save the details below. You can return to this receipt using your order email.</p><DeliveryItems items={items} /></>
         : order.delivery_revoked ? <p className="notice">Delivery access has been revoked. Contact support with your order reference.</p>
-          : order.status === 'manual_paid' ? <ManualWait minutes={order.manual_minutes} />
+          : order.status === 'paid' && order.delivery_minutes > 0 ? <DeliveryEstimate minutes={order.delivery_minutes} />
           : order.status === 'guest_review' ? <p>Your delivery is under review. Keep your order reference handy if you contact support.</p>
             : <><p>We’re preparing your delivery. You can reopen this page from your order email.</p>
               <Form className="fields" action={action} csrf={csrf}><Submit>Check delivery</Submit></Form></>}
@@ -258,12 +256,12 @@ function IndependentReview({ context, items }) {
   </section>;
 }
 
-export function GuestOrder({ care, can_review, row, order, items, seconds_left, context }) {
+export function GuestOrder({ account_order, care, can_review, row, order, items, seconds_left, context }) {
   const method = row.web_method;
   const action = path('/guest/orders', row.ref_id);
   return <div className="wrap page">
-    <Breadcrumbs links={[[ 'Shop', '/catalogue' ]]} current="Guest order" />
-    <Heading title={row.guest_product_name}>{row.status === 'completed' ? 'Order receipt' : 'Guest order payment'}</Heading>
+    <Breadcrumbs links={[[ 'Shop', '/catalogue' ]]} current={account_order ? 'Order' : 'Guest order'} />
+    <Heading title={row.guest_product_name}>{row.status === 'completed' ? 'Order receipt' : account_order ? 'Order payment' : 'Guest order payment'}</Heading>
     <div className="detail-grid">
       <section className="card payment-card"><GuestPayment row={row} order={order} items={items} seconds={seconds_left} action={action} csrf={context.csrf_token} /></section>
       <aside className="card sticky-panel"><h2>Order summary</h2>
@@ -272,6 +270,7 @@ export function GuestOrder({ care, can_review, row, order, items, seconds_left, 
           ['Payment amount', `${row.web_pay_amount} ${method.unit}`], ['Order email', row.guest_email, 'reference'],
         ]} />
         <SummaryRef title="Order reference" value={row.ref_id} />
+        {account_order && <a className="text-link action-link" href="/orders">My orders <Arrow /></a>}
         <a className="text-link action-link" href="/help">Get order help <Arrow /></a>
       </aside>
     </div>
@@ -312,7 +311,7 @@ export function OrderDetail({ care, order, items, context, can_review }) {
       <section className="card"><h2>Delivery</h2>
         {items.length ? <><p>Open or copy the details below.</p><DeliveryItems items={items} /></>
           : order.delivery_revoked ? <p className="notice">Delivery access for this order has been revoked.</p>
-            : order.status === 'manual_paid' ? <ManualWait minutes={order.manual_minutes} />
+            : order.status === 'paid' && order.delivery_minutes > 0 ? <DeliveryEstimate minutes={order.delivery_minutes} />
             : order.error_message ? <p className="notice">{order.error_message}</p>
               : <p>{['api_processing', 'pending_stock', 'paid', 'processing'].includes(order.status)
                 ? 'Your order is processing. Check back here for delivery updates.' : 'There are no delivery details for this order yet.'}</p>}

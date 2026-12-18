@@ -343,7 +343,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         return minutes
 
     def accepts_manual(row, minutes):
-        if not row or request.form.get("manual_ack") != "1":
+        if not row or (request.form.get("delivery_minutes") != str(minutes) and request.form.get("manual_ack") != "1"):
             return False
         current = next(iter(available_products({"_id": row["_id"]})), None)
         listing = db.storefront_listings.find_one({"_id": row["_id"]}, listing_settings.LISTING_FIELDS)
@@ -442,7 +442,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
                     if (not selected or item["group"] == selected)
                     and (not subgroup or item["subgroup"] == subgroup)
                     and query.casefold() in tools.search_text(item)
-                    and (not in_stock or item["available"]) and (not sold_out or not item["available"])]
+                    and (not in_stock or item["available"]) and (not sold_out or not (item["available"] or item["manual_minutes"]))]
         if sort.startswith("price"):
             products.sort(key=lambda product: product["price"], reverse=sort == "price-desc")
         elif sort == "name":
@@ -532,7 +532,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             override = db.website_articles.find_one({"_id": slug}, {"published": 1})
             if not override or override.get("published"):
                 guide_path = "/blog/" + slug
-        return render_page("product.html", guide_path=guide_path, variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden","stock","min")} for x in family],
+        return render_page("product.html", guide_path=guide_path, variants=[{k:x[k] for k in ("name","variant","public_path","available","price","id","term","ngn","seo_hidden","stock","min","manual_minutes")} for x in family],
                            saved=product_id in customer.get("wishlist",[]),
                            waiting=bool(customer and db.website_alerts.find_one({"_id":tools.digest(customer["_id"],"stock",product_id)})),
                            product=product, related=seo.recommendations(products, product),
@@ -612,6 +612,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             lines.pop(product_id)
         save_cart(lines)
 
+    def purchase_limit(product):
+        return product["max"] if product.get("manual_minutes") else min(product["stock"], product["max"])
+
     @app.get("/cart")
     def cart():
         lines = session.get("cart", {})
@@ -620,7 +623,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         for product_id, line in lines.items():
             product = products.get(product_id)
             quantity = line["quantity"]
-            available = bool(product and product["min"] <= quantity <= min(product["stock"], product["max"]))
+            available = bool(product and product["min"] <= quantity <= purchase_limit(product))
             pending = guest.find_payment(db, line.get("pending", ""))
             resume = (pending and guest_owns(pending) and pending["status"] == "web_payment_open"
                       and pending["web_pay_before"] > shop.utcnow().timestamp())
@@ -652,7 +655,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         value = request.form.get("quantity", "")
         quantity = int(value) if re.fullmatch(r"[0-9]{1,5}", value) else 0
-        maximum = min(product["stock"], product["max"])
+        maximum = purchase_limit(product)
         if maximum < product["min"]:
             flash("This product is currently unavailable.")
         elif not product["min"] <= quantity <= maximum:
@@ -1259,6 +1262,12 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if sent.matched_count:
             sync_guest_cart(row)
 
+    def direct_destination(row):
+        if account_owns(row):
+            return url_for("order_detail", order_id=row["ref_id"])
+        return url_for("guest_order", ref_id=row["ref_id"])
+
+    @app.post("/checkout/<product_id>/direct")
     @app.post("/checkout/<product_id>/guest")
     def open_guest_checkout(product_id):
         check_csrf()
@@ -1273,14 +1282,18 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         digest = guest_browser_digest()
         if not digest or fields["browser"] != digest or fields["product"] != product_id:
             abort(403)
+        # Do not silently switch buyer or fall back to an anonymous order on logout.
+        if fields.get("account") != (g.account or {}).get("_id"):
+            flash("Your sign-in changed. Review checkout again.")
+            return redirect(back)
         ref = fields["ref"]
         existing = guest.find_payment(db, ref)
         if existing:
             if not guest_owns(existing):
                 abort(403)
             sync_guest_cart(existing)
-            return redirect(url_for("guest_order", ref_id=ref))
-        email = normalize_email(request.form.get("guest_email", ""))
+            return redirect(direct_destination(existing))
+        email = g.account["_id"] if g.account else normalize_email(request.form.get("guest_email", ""))
         quantity_raw = request.form.get("quantity", "")
         if not email or not re.fullmatch(r"[0-9]{1,5}", quantity_raw):
             flash("Enter a valid email address and quantity.")
@@ -1325,7 +1338,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         manual = listing_settings.delivery_minutes(fields)
         if manual:
             if not accepts_manual(product, manual):
-                flash("Review the latest availability and confirm manual delivery before paying.")
+                flash("Availability or delivery time changed. Please review your order.")
                 return redirect(back)
         else:
             pending = shop.get_pending_stock_quantity(db, name)
@@ -1338,7 +1351,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             if not hold.get("ok"):
                 existing = guest.find_payment(db, ref)
                 if guest_owns(existing):
-                    return redirect(url_for("guest_order", ref_id=ref))
+                    return redirect(direct_destination(existing))
                 flash("Stock or price changed. Review availability before paying.")
                 return redirect(back)
         # A concurrent replay can finish and discard its hold between our
@@ -1348,7 +1361,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             release_stock(db, ref, name)
             if not guest_owns(existing):
                 abort(403)
-            return redirect(url_for("guest_order", ref_id=ref))
+            return redirect(direct_destination(existing))
         try:
             row = deposits.create_payment_quote(
                 db, {"_id": ref, "ref_id": ref, "pay_type": guest.PAY_TYPE, "user_id": 0,
@@ -1363,7 +1376,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             flash(str(error))
             return redirect(back)
         send_guest_receipt(row)
-        return redirect(url_for("guest_order", ref_id=ref))
+        return redirect(direct_destination(row))
 
     @app.route("/guest/orders", methods=["GET", "POST"])
     def guest_lookup():
@@ -1383,11 +1396,13 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if not guest_owns(row):
             challenge = session.get("guest_challenge", {})
             return render_page("guest_access.html", ref_id=ref_id, has_challenge=challenge.get("ref") == ref_id)
+        if request.endpoint == "guest_order" and account_owns(row):
+            return redirect(direct_destination(row))
         sync_guest_cart(row)
         order = db.orders.find_one({"_id": ref_id, "guest_order": True}) if row["status"] == "completed" else None
         items = (order.get("items") or []) if order and order.get("status") == "delivered" and not order.get("delivery_revoked") else []
         seconds_left = max(0, row["web_pay_before"] - shop.utcnow().timestamp())
-        return render_page("guest_order.html", row=row, order=order, items=items, seconds_left=seconds_left, **receipt(order,row.get("guest_product_id")))
+        return render_page("guest_order.html", account_order=account_owns(row), row=row, order=order, items=items, seconds_left=seconds_left, **receipt(order,row.get("guest_product_id")))
 
     @app.post("/guest/orders/<ref_id>/access")
     def guest_access(ref_id):
@@ -1447,13 +1462,19 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         return jsonify(status=row["status"])
 
+    @app.post("/orders/<ref_id>")
+    def check_direct_order(ref_id):
+        if not account_owns(guest.find_payment(db, ref_id)):
+            abort(404)
+        return check_guest_order(ref_id)
+
     @app.post("/guest/orders/<ref_id>")
     def check_guest_order(ref_id):
         check_csrf()
         row = guest.find_payment(db, ref_id)
         if not guest_owns(row):
             abort(404)
-        back = url_for("guest_order", ref_id=ref_id)
+        back = direct_destination(row)
         if rate_limit(db, f"guest-payment-check:{ref_id}", 8):
             flash("Please wait a minute before checking this payment again.")
             return redirect(back)
@@ -1515,7 +1536,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             abort(404)
         ticket = None
         cart_line = session.get("cart", {}).get(product_id, {})
-        maximum = product["max"] if product["manual_minutes"] else min(product["stock"], product["max"])
+        maximum = purchase_limit(product)
         previous = session.get("checkout_quantity") if session.get("checkout_product") == product_id else None
         selected = request.args.get("quantity", "")
         requested = int(selected) if re.fullmatch(r"[1-9][0-9]{0,4}", selected) else previous
@@ -1535,7 +1556,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             methods, _ = available_deposits()
             if methods:
                 session.setdefault("guest_browser", secrets.token_urlsafe(24))
-                guest_ticket = guest_quote.dumps({"manual_minutes": product["manual_minutes"], "browser": guest_browser_digest(), "product": product_id,
+                guest_ticket = guest_quote.dumps({"account": (g.account or {}).get("_id"), "manual_minutes": product["manual_minutes"], "browser": guest_browser_digest(), "product": product_id,
                                                   "price": str(found["price_usdt"]), "ref": "GS-" + secrets.token_hex(16).upper(),
                                                   "cart_revision": cart_revision})
                 product["guest_price"] = found["price_usdt"]
@@ -1629,9 +1650,9 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     def order_detail(order_id):
         if guest.REF.fullmatch(order_id.upper()) and g.account:
             row = guest.find_payment(db, order_id.upper())
-            if not account_owns(row) or row["status"] != "completed":
+            if not account_owns(row):
                 abort(404)
-            return redirect(url_for("guest_order", ref_id=row["ref_id"]))
+            return guest_order(row["ref_id"])
         if not g.wallet:
             return wallet_redirect()
         order = db.orders.find_one({"order_id": order_id.upper(), "user_id": g.wallet["user_id"]})

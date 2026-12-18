@@ -181,13 +181,14 @@ def test_history_and_recovery(wallet, method):
     assert not get("/orders?status=closed", fresh)["orders"]
     assert get("/orders/"+row["ref_id"], fresh)["items"] == ["A", "B"]
     other = app.test_client()
-    assert "items" not in get(url, other)
+    guest_url = "/guest/orders/"+row["ref_id"]
+    assert "items" not in get(guest_url, other)
     # Signup and receipt used this address's two sends in the current minute.
     with patch("web_admin.api_security.time") as clock:
         clock.time.return_value = shop.utcnow().timestamp() + 61
-        post(url+"/access", other, email=EMAIL)
-    post(url+"/access", other, code=code())
-    assert get(url, other)["items"] == ["A", "B"]
+        post("/guest/orders/"+row["ref_id"]+"/access", other, email=EMAIL)
+    post("/guest/orders/"+row["ref_id"]+"/access", other, code=code())
+    assert get(guest_url, other)["items"] == ["A", "B"]
 
 
 @pytest.mark.parametrize("guest_first", [True, False])
@@ -196,8 +197,11 @@ def test_email_text_is_not_ownership(guest_first):
         register()
     url = direct(email=EMAIL if guest_first else "someone@example.test")
     assert transfer(url) == "completed"
-    if guest_first:
-        register()
+    if not guest_first:
+        assert url.startswith("/orders/") and payment(url)["guest_email"] == EMAIL
+        assert get(url)["account_order"] and get("/orders?q=Sample")["orders"]
+        return
+    register()
     assert not get("/orders?q=Sample")["orders"] and not get("/dashboard")["recent_orders"]
     assert client.get("/orders/"+payment(url)["ref_id"], headers={"X-Storefront-View": "next"}).status_code == 404
 
@@ -358,7 +362,7 @@ def test_supplier_capacity_shared():
     with patch.object(shop, "get_external_supplier_available_stock", return_value=1):
         page = get(checkout)
         assert page["product"]["stock"] == 1
-        assert direct().startswith("/guest/orders/")
+        assert direct().startswith("/orders/")
         assert get(checkout)["product"]["stock"] == 0
         post(checkout, ticket=page["ticket"], quantity=1)
         assert balance() == 10
@@ -631,22 +635,22 @@ def test_manual_wallet_requires_consent_and_preserves_stock():
     register()
     db.users.update_one({}, {"$set": {"wallet_usdt": 10}})
     manual_listing()
-    assert get("/product/"+pid)["product"]["manual_minutes"] == 12
+    assert get("/product/"+pid)["product"]["delivery_minutes"] == 12
     args = dict(ticket=get(checkout)["ticket"], quantity=2)
     post(checkout, **args)
     assert balance() == 10 and not db.orders.find_one()
-    args["manual_ack"] = "1"
+    args["delivery_minutes"] = "12"
     manual_listing(3)
     post(checkout, **args)
     assert balance() == 10 and not db.orders.find_one()
     manual_listing()
     url = post(checkout, **args)
     assert db.orders.find_one()["status"] == "manual_paid"
-    assert get(url)["order"]["manual_minutes"] == 12
+    assert get(url)["order"]["delivery_minutes"] == 12
     db.products.update_one({}, {"$set": {"stock": ["A", "B"]}})
     assert post(checkout, **args) == url
     assert balance() == 6.4 and stock() == ["A", "B"]
-    assert get(checkout)["product"]["manual_minutes"] == 0
+    assert get(checkout)["product"]["delivery_minutes"] == 0
 
 
 def test_manual_guest_verified_only_and_replay():
@@ -655,14 +659,14 @@ def test_manual_guest_verified_only_and_replay():
     manual_listing()
     args = dict(guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL, quantity=1, method="polygon")
     assert post(checkout+"/guest", **args) == checkout
-    args["manual_ack"] = "1"
+    args["delivery_minutes"] = "12"
     url = post(checkout+"/guest", **args)
     assert payment(url)["guest_stock_held"] is False
     assert transfer(url, "late") == "web_payment_open" and not db.orders.find_one()
     manual_listing(0)
     db.products.update_one({}, {"$set": {"stock": ["X"]}})
     assert transfer(url) == transfer(url) == "completed"
-    assert get(url)["order"]["status"] == "manual_paid"
+    assert get(url)["order"]["status"] == "paid"
     assert not guest.deliver_paid_order(db, shop, payment(url)["ref_id"])
     assert stock() == ["X"] and db.orders.count_documents({}) == 1
     db.orders.update_one({}, {"$set": {"status": "delivered", "items": ["Y"]}})
@@ -672,7 +676,7 @@ def test_manual_guest_verified_only_and_replay():
 
 def test_manual_guest_stale_and_expired():
     manual_listing()
-    args = dict(guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL, quantity=1, method="polygon", manual_ack="1")
+    args = dict(guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL, quantity=1, method="polygon", delivery_minutes="12")
     db.products.update_one({}, {"$set": {"stock": ["X"]}})
     assert post(checkout+"/guest", **args) == checkout
     manual_listing()
@@ -680,7 +684,7 @@ def test_manual_guest_stale_and_expired():
     guest.sweep_invoices(db, shop.utcnow()+timedelta(days=1))
     assert payment(url)["status"] == "web_payment_expired" and not db.orders.find_one()
     assert transfer(url, "late") == "web_payment_expired"
-    assert transfer(url) == "completed" and get(url)["order"]["status"] == "manual_paid"
+    assert transfer(url) == "completed" and get(url)["order"]["status"] == "paid"
 
 
 @pytest.mark.parametrize("approve", [True, False])
@@ -688,14 +692,14 @@ def test_manual_payment_review(approve):
     register(False)
     manual_listing()
     url = post(checkout+"/guest", guest_ticket=get(checkout)["guest_ticket"], guest_email=EMAIL,
-               quantity=1, method="binance", manual_ack="1")
+               quantity=1, method="binance", delivery_minutes="12")
     get(url)
     post(url, reference="Example0001")
     assert payment(url)["status"] == pay.REVIEW and not db.orders.find_one()
     assert pay.review_deposit(db, payment(url), approve=approve, reviewer="qa", now=shop.utcnow(),
                               settle=lambda db, row, now: guest.settle_payment(db, row, now, shop=shop))
     if approve:
-        assert get("/orders")["orders"][0]["status"] == "manual_paid"
+        assert get("/orders")["orders"][0]["status"] == "paid"
     else:
         assert not db.orders.find_one()
 
@@ -703,6 +707,36 @@ def test_manual_payment_review(approve):
 def test_legacy_delivery_estimate_keeps_original_duration():
     db.products.update_one({}, {"$set": {"stock": []}})
     db.storefront_listings.insert_one({"_id": db.products.find_one()["_id"], "manual_hours": 2})
-    assert get(checkout)["product"]["manual_minutes"] == 120
+    assert get(checkout)["product"]["delivery_minutes"] == 120
     manual_listing(1)
-    assert get(checkout)["product"]["manual_minutes"] == 1
+    assert get(checkout)["product"]["delivery_minutes"] == 1
+
+
+def test_estimated_delivery_cart_and_signed_in_direct_checkout():
+    register()
+    manual_listing(15)
+    page = get("/product/"+pid)
+    assert page["product"]["available"] and "manual_minutes" not in page["product"]
+    post("/cart/"+pid, action="add", quantity=2)
+    assert get("/cart")["cart_items"][0]["available"]
+    data = get(checkout)
+    url = post(checkout+"/direct", guest_ticket=data["guest_ticket"], method="polygon",
+               quantity=2, delivery_minutes=15)
+    assert url.startswith("/orders/") and payment(url)["guest_email"] == EMAIL
+    assert get(url)["account_order"] and not get("/cart")["cart_items"]
+    other = app.test_client()
+    denied = other.get(url, headers={"X-Storefront-View": "next"})
+    assert denied.status_code == 302 and denied.location == "/login"
+    assert transfer(url) == "completed"
+    assert get(url)["order"]["status"] == "paid"
+    assert get("/orders")["orders"][0]["order_id"] == payment(url)["ref_id"]
+    assert db.orders.find_one()["status"] == "manual_paid" and stock() == []
+
+
+def test_direct_payment_does_not_fall_back_to_guest_on_expired_sign_in():
+    register(False)
+    data = get(checkout)
+    db.storefront_accounts.update_one({}, {"$set": {"auth_version": "expired"}})
+    assert post(checkout+"/direct", guest_ticket=data["guest_ticket"], guest_email=EMAIL,
+                quantity=1, method="polygon") == checkout
+    assert not db.pending_payments.find_one() and len(stock()) == 3

@@ -252,7 +252,7 @@ def purchase_with_wallet(app, shop, user, payload, *, expected_unit_price=None, 
         available = shop.get_available_stock_count(app.db, product["name"])
         if manual_minutes:
             if expected_unit_price is None or not validate_manual or not validate_manual(product, manual_minutes):
-                return shop.buyer_api_error("Review availability and confirm manual delivery before paying.", 409)
+                return shop.buyer_api_error("Availability or delivery time changed. Please review your order.", 409)
         elif available < quantity and not shop.normalize_supplier_fallbacks(product):
             return shop.buyer_api_error("Inventory not enough", 409)
         if not manual_minutes and available < quantity:

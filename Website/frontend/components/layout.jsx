@@ -87,7 +87,7 @@ function Footer({ context, guest }) {
     <nav aria-label="Shop links"><h2>Shop</h2><a href="/catalogue">Browse products</a>
       {!guest && <><a href="/wallet">My wallet</a><a href="/orders">Order history</a></>}
       <a href="/compare">Compare plans</a><a href="/saved">Saved &amp; recent</a>
-      <a href="/blog">Buying guides</a><a href="/guest/orders">Find guest order</a>
+      <a href="/blog">Buying guides</a><a href="/guest/orders">{context.account ? "Find an order" : "Find guest order"}</a>
     </nav>
     <nav aria-label="Support links"><h2>Support</h2><a href="/about">About {context.shop_name}</a><a href="/help">Help centre</a>
       {context.trust && <a href={context.trust} target="_blank" rel="noopener noreferrer">Reviews on Trustpilot ↗</a>}
@@ -97,8 +97,8 @@ function Footer({ context, guest }) {
 }
 
 export function Storefront({ context, screen, data, seo, nonce, verification }) {
-  const guest = ['guest_order', 'guest_lookup'].includes(context.endpoint);
-  const payment = paymentPages.includes(context.endpoint);
+  const guest = !context.account && ['guest_order', 'guest_lookup'].includes(context.endpoint);
+  const payment = paymentPages.includes(context.endpoint) || data.account_order;
   const Screen = screen.Component;
   const main = <main id="main" data-screen={context.endpoint} className={screen.soft ? 'soft-page' : undefined}>
     {context.endpoint !== 'index' && <div className="page-tide" aria-hidden="true" />}

@@ -13,7 +13,7 @@ function offer(product, paused, seller) {
   if (product.safety_notice || !(Number(price) > 0)) return null;
   return {
     '@type': 'Offer', url: site + product.public_path, price, priceCurrency: 'USDT', seller,
-    availability: 'https://schema.org/' + (product.available && !paused ? 'InStock' : 'OutOfStock'),
+    availability: 'https://schema.org/' + (paused ? 'OutOfStock' : product.delivery_minutes ? 'BackOrder' : product.available ? 'InStock' : 'OutOfStock'),
     ...(product.min > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: product.min } }),
   };
 }

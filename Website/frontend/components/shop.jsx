@@ -166,10 +166,6 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
         {maintenance || !available || safety_notice ? <>
           <div className="sm-bill">{cost(product.price)}</div>
           {maintenance && paused}
-          {!maintenance && !safety_notice && product.manual_minutes > 0 && <>
-            <p>Pay now for manual delivery. Estimated delivery within {product.manual_minutes} {product.manual_minutes === 1 ? 'minute' : 'minutes'} after payment confirmation.</p>
-            <a className="button primary wide" href={path('/checkout',product.id)}>Order for manual delivery <Arrow /></a>
-          </>}
           {safety_notice && <a href="/help#support-contact" className="button primary wide">Contact support <Arrow /></a>}
         </> : <Form action={path('/cart',product.id)} csrf={context.csrf_token} className="fields sm-buy" data-unit-price={product.price}>
           <div className="sm-bill sm-spread">
@@ -228,7 +224,7 @@ export function Cart({ cart_items, maintenance, context }) {
         <div className="cart-item">{product ? <>
           {product.image_url ? <img className="cart-image" src={product.image_url} width="58" height="50" alt="" loading="lazy" /> : <Glyph kind={product.kind} />}
           <div><h2><a href={product.public_path || path('/product', product.id)}>{product.name}</a></h2>
-            <p>{product.term && `${product.term} · `}{money(product.price)} USDT each</p></div>
+            <p>{product.delivery_minutes > 0 && <>Estimated delivery within {product.delivery_minutes} min · </>}{product.term && `${product.term} · `}{money(product.price)} USDT each</p></div>
         </> : <><Glyph /><div><h2>Unavailable product</h2><p>This listing is no longer available.</p></div></>}</div>
         <Form className="cart-item-form" action={path('/cart', id)} csrf={context.csrf_token}>
           {product?.available && <><Quantity id={`cart-quantity-${index + 1}`} product={product} value={quantity} label={`Quantity for ${product.name}`} hideLabel />

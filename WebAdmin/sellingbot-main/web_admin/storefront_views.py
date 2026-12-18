@@ -33,7 +33,7 @@ PAGE_FIELDS = {
     "deposit": ("minimum", "form_id"),
     "deposit_detail": ("checkout_product", "seconds_left", "expired"),
     "guest_access": ("ref_id", "has_challenge"),
-    "guest_order": ("seconds_left","can_review","purchase","care"),
+    "guest_order": ("account_order","seconds_left","can_review","purchase","care"),
     "checkout": ("ticket", "guest_ticket", "maintenance", "initial_quantity", "cart_quantity"),
     "orders": ("page", "total_pages", "q", "status", "order_filters"),
     "order_detail": ("can_review","purchase","care"),
@@ -42,7 +42,12 @@ PAGE_FIELDS = {
 
 
 def select(row, fields):
-    return {key: row[key] for key in fields if key in row}
+    public = {key: row[key] for key in fields if key in row}
+    if "manual_minutes" in public:
+        public["delivery_minutes"] = public.pop("manual_minutes")
+    if public.get("status") == "manual_paid":
+        public["status"] = "paid"
+    return public
 
 
 def page_response(view, context, data, *, category_kind, display_date):
@@ -50,10 +55,15 @@ def page_response(view, context, data, *, category_kind, display_date):
         raise ValueError(f"Unsupported storefront view: {view}")
     result = select(data, PAGE_FIELDS[view])
 
+    if "variants" in result:
+        result["variants"] = [select(variant, variant.keys()) for variant in result["variants"]]
+
     def product(row):
         if row is None:
             return None
         item = select(row, PRODUCT)
+        if item.get("delivery_minutes"):
+            item["available"] = True
         item["available_count"] = max(0, int(row.get("family_stock", row["stock"])))
         item["stock"] = min(row["stock"], row["max"])
         if view == "product" and row is data.get("product"):

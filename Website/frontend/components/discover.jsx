@@ -12,7 +12,7 @@ export function Collection({ collection, products, kind, maintenance, context })
     {kind === 'category' && children.size > 0 && <nav className="shop-pills" aria-label={collection + ' subgroups'}>
       {[...children].map(([path, title]) => <a href={path} key={path}>{title}</a>)}
     </nav>}
-    <p>{context.shop_name} · Prices in USDT · {available ? available + ' of ' + products.length + ' in stock' : 'Currently sold out'}</p>
+    <p>{context.shop_name} · Prices in USDT · {available ? available + ' of ' + products.length + ' available to order' : 'Currently sold out'}</p>
     {!available && <p>Open a listing and sign in for a restock alert, or browse other products.</p>}
     {maintenance && <p className="notice">Checkout is temporarily paused. You can still browse.</p>}
     <div className="bento-grid">{products.map(p => <Tile key={p.id} product={p} />)}</div>
