@@ -1,0 +1,10 @@
+.filters, .filters label {display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.filters input[type=search] {flex:1 1 16rem;max-width:32rem;min-width:0;border:1px solid #8794ab88;border-radius:.7rem;padding:.85rem 1rem;color:inherit;background:transparent;font:inherit}
+.filters input[type=checkbox] {width:1.1rem;height:1.1rem;margin:0;accent-color:#2775de}
+.filters label {cursor:pointer;gap:.5rem}
+.list {list-style:none;margin:0;padding:0}
+.row {display:grid;grid-template-columns:minmax(0,2fr) 1fr 1.2fr;align-items:center;gap:.6rem 1rem;border-top:1px solid #8794ab44;padding:1rem 0;line-height:1.55;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.row small {display:block;opacity:.85}
+.row a {display:inline;font-weight:650}
+.row div:last-child {text-align:right;font-size:.93rem}
+@media(max-width:680px){.row {grid-template-columns:1fr 1fr}.row div:first-child {grid-column:1/-1}}

@@ -29,3 +29,13 @@ export function collectionCopy({ collection, products, kind }) {
   const sample = examples.length ? ' including ' + examples.join(', ') : '';
   return 'Compare ' + collection + ' options' + sample + '. Check which account you need, how to activate your purchase and whether the term begins at checkout or redemption.';
 }
+
+
+// Only use a tier in the heading when it describes the whole comparison.
+export function nigeriaSubject(brand, products) {
+  if (!brand) return 'Subscription';
+  const tier = ['ChatGPT Plus', 'Telegram Premium', 'CapCut Pro', 'Spotify Premium', 'YouTube Premium']
+    .find(label => label.toLowerCase().startsWith(brand.toLowerCase() + ' ') &&
+      products.length && products.every(p => p.name.toLowerCase().includes(label.toLowerCase())));
+  return tier || brand;
+}

@@ -87,6 +87,7 @@ function Footer({ context, guest }) {
     <div><Brand name={context.shop_name} /><p>Digital subscriptions and products.</p></div>
     <nav aria-label="Shop links"><h2>Shop</h2><a href="/catalogue">Browse products</a>
       {!guest && <><a href="/wallet">My wallet</a><a href="/orders">Order history</a></>}
+      <a href="/nigeria">Nigeria price guide</a>
       <a href="/compare">Compare plans</a><a href="/saved">Saved &amp; recent</a>
       <a href="/blog">Buying guides</a><a href="/guest/orders">{context.account ? "Find an order" : "Find guest order"}</a>
     </nav>
