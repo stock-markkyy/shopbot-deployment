@@ -27,7 +27,7 @@ function Icon({kind,filled}) {
     fill={filled?'currentColor':'none'} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]}/></svg>;
 }
 
-export function Home({ context, products, featured, groups, homepage, maintenance, count }) {
+export function Home({ context, products, featured, groups, homepage, maintenance, count, brands = [] }) {
   // Flask sends at most six home tiles, but groups describe the entire catalog.
   const partial = count > products.length;
   return <>
@@ -69,8 +69,12 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
       </div>
     </section>
     <section className="wrap store-section">
-      <h2>Shop digital subscriptions at {context.shop_name}</h2>
-      <p>Compare AI tools, streaming plans, VPNs and design software. Check each plan’s duration, region and warranty before you buy. Prices are in USD at a fixed store rate of 1 USD = 1 USDT.</p>
+      <h2>What does {context.shop_name} sell?</h2>
+      <p>{context.shop_name} is an online store for digital subscriptions. Compare AI tools, streaming plans, VPNs and design software by price and duration. Each listing shows whether you can order today.</p>
+      {brands.length > 0 && <nav className="shop-pills" aria-label="Browse plans by brand">
+        {brands.map(brand => <a href={brand.path} key={brand.path}>{brand.name}</a>)}
+      </nav>}
+      <p>Prices are in USD at a fixed store rate of 1 USD = 1 USDT. After delivery, open Orders or the private link in your guest receipt.</p>
       <a className="text-link" href="/about">About {context.shop_name} and digital delivery <Arrow /></a>
     </section>
   </>;
@@ -212,6 +216,15 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
     </section>}
     <section className="store-section card">
       <h2>Questions about {product.name}</h2>
+      {!safety_notice && !product.seo_hidden && <section className="store-section">
+        <h3>Can I buy {product.name} from {context.shop_name}?</h3>
+        <p>{maintenance ? 'Checkout is temporarily paused.' : !available ?
+          'This plan is currently unavailable. Check this page for stock updates or sign in for a restock alert.' :
+          <>Yes. {context.shop_name} lists {product.name} for {money(product.price)} USD per item.
+            {product.min > 1 && <> The minimum order is {product.min} items ({money(product.min * product.price)} USD).</>}
+            {product.delivery_minutes > 0 && <> Estimated delivery is {product.delivery_minutes} {product.delivery_minutes === 1 ? 'minute' : 'minutes'} after payment confirmation.</>}
+            {' '}Check the account and region requirements before checkout.</>}</p>
+      </section>}
       {questions.map(([question,answer],i)=><details className="store-section" key={i}>
         <summary><strong>{question}</strong></summary><p className="multiline">{answer}</p></details>)}
       <div className="button-row"><a className="text-link" href={guide_path || "/blog"}>{guide_path ? "Read this plan’s buying guide" : "Buying guides"} <Arrow /></a></div>

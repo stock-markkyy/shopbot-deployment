@@ -409,6 +409,11 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             counts[group] = counts.get(group, 0) + 1
         return dict(sorted(counts.items(), key=lambda item: item[0].casefold()))
 
+    def public_brands(products):
+        paths = {p["brand_name"]: p["brand_path"] for p in products
+                 if p.get("brand_path") and not p["seo_hidden"]}
+        return [{"name": name, "path": paths[name]} for name in sorted(paths, key=str.casefold)]
+
     @app.get("/")
     def index():
         if any(request.args.get(key) for key in ("q", "group", "stock", "sort")):
@@ -423,7 +428,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             featured = next((item for item in products if item["nord_art"]), ordered[0] if ordered else None)
         return render_page("index.html", products=tools.collapse(ordered)[:6], featured=featured,
                                groups=product_groups(products), count=len(products),
-                               homepage=homepage,
+                               homepage=homepage, brands=public_brands(products),
                                maintenance=shop.get_setting(db, "maintenance_mode", False))
 
     @app.get("/catalogue")
@@ -471,7 +476,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         published = seo.published_guides(db, article, compact=not article, products=products)
         if article and article not in published:
             abort(404)
-        return render_page("guides.html", article=article, guides=published if article else {k: dict(title=v["title"], intro=v["intro"]) for k,v in published.items()})
+        brands = public_brands(listed_products()) if article == "choosing-a-chatgpt-plan" else []
+        return render_page("guides.html", article=article, brands=brands, guides=published if article else {k: dict(title=v["title"], intro=v["intro"]) for k,v in published.items()})
 
     @app.get("/category/<parent>/<slug>")
     @app.get("/category/<slug>")
@@ -485,6 +491,13 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             return redirect(old_path, 301)
         if not entry:
             abort(404)
+        # Use the same safety signals as the product page for buying summaries.
+        rows = entry["products"]
+        copies = {r["_id"]: r for r in db.website_copy.find(
+            {"_id": {"$in": [item["db_key"] for item in rows]}}, {"copy": 1, "faq": 1})}
+        for item in rows:
+            if session_risk(item["description"], item["plan_details"], item["seo_description"], copies.get(item["db_key"])):
+                item["safety_notice"] = True
         return render_page("collection.html", collection=entry["name"], kind=entry["kind"],
                            collection_path=entry["path"], products=entry["products"],
                            maintenance=shop.get_setting(db, "maintenance_mode", False))

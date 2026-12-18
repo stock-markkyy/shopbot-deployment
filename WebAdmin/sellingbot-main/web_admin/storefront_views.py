@@ -3,7 +3,7 @@
 from flask import get_flashed_messages, jsonify, request
 from .product_defaults import apply_defaults
 
-PRODUCT = ("manual_minutes", "ngn","family","variant","choices","warranty",
+PRODUCT = ("safety_notice", "manual_minutes", "ngn","family","variant","choices","warranty",
     "public_path", "category_path", "subgroup", "subgroup_path", "brand_path", "brand_name", "seo_title", "seo_description", "seo_hidden", "plan_details",
     "card_brand", "logo_url", "card_colour",
     "id", "name", "group", "term", "kind", "image_url", "image_alt", "image_width",
@@ -17,9 +17,9 @@ INSTRUCTIONS = ("destination", "network_label", "instructions")
 
 PAGE_FIELDS = {
     "library": ("compare","options","alerts","cases"),
-    "guides": ("article", "guides"),
+    "guides": ("article", "guides", "brands"),
     "collection": ("collection", "collection_path", "kind", "maintenance"),
-    "index": ("count", "maintenance"),
+    "index": ("count", "maintenance", "brands"),
     "catalogue": ("subgroups", "subgroup", "query", "count", "selected", "in_stock", "sold_out", "sort", "filtered", "maintenance"),
     "product": ("maintenance","guide_path","faq","reviews","variants","saved","waiting"),
     "cart": ("maintenance",),
