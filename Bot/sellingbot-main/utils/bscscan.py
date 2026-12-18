@@ -46,6 +46,9 @@ ETHERSCAN_V2_BASE = "https://api.etherscan.io/v2/api"
 USDT_QUANT = Decimal("0.001")
 USDT_LEGACY_QUANT = Decimal("0.000001")
 LOOKBACK_SECONDS = int(USDT_LOOKBACK_SECONDS or 3600)
+# Leave time for several providers within the storefront's verification deadline.
+RECEIPT_PROVIDER_TIMEOUT_SECONDS = 3.5
+BSC_OFFICIAL_RPC = "https://bsc-dataseed.bnbchain.org"
 
 
 @dataclass(frozen=True)
@@ -101,6 +104,7 @@ def _split_rpc_urls(value: str, defaults: list[str]) -> list[str]:
 _DEFAULT_BSC_RPCS = [
     BSC_RPC_URL,
     "https://bsc-rpc.publicnode.com",
+    BSC_OFFICIAL_RPC,
     "https://bsc.drpc.org",
     "https://rpc.ankr.com/bsc",
 ]
@@ -111,6 +115,11 @@ _DEFAULT_POLYGON_RPCS = [
     "https://rpc.ankr.com/polygon",
 ]
 
+_BSC_RPC_URLS = _split_rpc_urls(BSC_RPC_URLS, _DEFAULT_BSC_RPCS)
+# Existing installations can have the previous default list saved in WebAdmin.
+if _BSC_RPC_URLS == ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org", "https://rpc.ankr.com/bsc"]:
+    _BSC_RPC_URLS.insert(1, BSC_OFFICIAL_RPC)
+
 NETWORKS: dict[str, UsdtNetworkConfig] = {
     "bep20": UsdtNetworkConfig(
         key="bep20",
@@ -120,7 +129,7 @@ NETWORKS: dict[str, UsdtNetworkConfig] = {
         decimals=18,
         legacy_base_url="https://api.bscscan.com/api",
         legacy_api_key=BSCSCAN_API_KEY,
-        rpc_urls=_split_rpc_urls(BSC_RPC_URLS, _DEFAULT_BSC_RPCS),
+        rpc_urls=_BSC_RPC_URLS,
         rpc_block_chunk_size=max(10, int(BSC_RPC_BLOCK_CHUNK_SIZE or 450)),
         required_confirmations=max(1, int(BEP20_REQUIRED_CONFIRMATIONS or 3)),
         estimated_block_time_seconds=3.0,
@@ -284,27 +293,28 @@ async def verify_usdt_tx_hash_detailed(
 
     for rpc_url in cfg.rpc_urls:
         try:
-            chain_id, latest_hex, receipt = await asyncio.gather(
-                _rpc_call(rpc_url, "eth_chainId", []),
-                _rpc_call(rpc_url, "eth_blockNumber", []),
-                _rpc_call(rpc_url, "eth_getTransactionReceipt", [normalized_hash]),
-            )
-            if _parse_int(chain_id) != int(cfg.chainid):
-                result.errors.append(f"RPC did not identify as {cfg.display_name}")
-                continue
-            latest_block = _parse_int(latest_hex)
-            if latest_block is None or not isinstance(receipt, dict):
-                result.errors.append(f"Transaction not found on {cfg.display_name}")
-                continue
-            if str(receipt.get("transactionHash") or "").lower() != normalized_hash:
-                result.errors.append("Receipt does not identify the requested transaction")
-                continue
-            tx, error = await _match_receipt_transfer(
-                cfg=cfg, receipt=receipt, expected=expected, tolerance=tolerance,
-                wallet_address=wallet_address, wallet_topic=wallet_topic,
-                latest_block=latest_block, rpc_url=rpc_url, min_timestamp=min_timestamp,
-                max_timestamp=max_timestamp,
-            )
+            async with asyncio.timeout(RECEIPT_PROVIDER_TIMEOUT_SECONDS):
+                chain_id, latest_hex, receipt = await asyncio.gather(
+                    _rpc_call(rpc_url, "eth_chainId", []),
+                    _rpc_call(rpc_url, "eth_blockNumber", []),
+                    _rpc_call(rpc_url, "eth_getTransactionReceipt", [normalized_hash]),
+                )
+                if _parse_int(chain_id) != int(cfg.chainid):
+                    result.errors.append(f"RPC did not identify as {cfg.display_name}")
+                    continue
+                latest_block = _parse_int(latest_hex)
+                if latest_block is None or not isinstance(receipt, dict):
+                    result.errors.append(f"Transaction not found on {cfg.display_name}")
+                    continue
+                if str(receipt.get("transactionHash") or "").lower() != normalized_hash:
+                    result.errors.append("Receipt does not identify the requested transaction")
+                    continue
+                tx, error = await _match_receipt_transfer(
+                    cfg=cfg, receipt=receipt, expected=expected, tolerance=tolerance,
+                    wallet_address=wallet_address, wallet_topic=wallet_topic,
+                    latest_block=latest_block, rpc_url=rpc_url, min_timestamp=min_timestamp,
+                    max_timestamp=max_timestamp,
+                )
         except Exception as exc:
             result.errors.append(f"{_safe_rpc_name(rpc_url)} verification unavailable: {type(exc).__name__}")
             continue
@@ -417,6 +427,9 @@ async def _details_via_rpc_logs(
     errors: list[str] = []
 
     for rpc_url in cfg.rpc_urls:
+        if rpc_url == BSC_OFFICIAL_RPC:
+            # BNB Chain's public endpoint serves receipts and finality, but disables eth_getLogs.
+            continue
         try:
             latest_hex = await _rpc_call(rpc_url, "eth_blockNumber", [])
             latest_block = int(latest_hex, 16)

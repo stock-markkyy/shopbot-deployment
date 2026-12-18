@@ -2,6 +2,7 @@
 import asyncio
 import os
 import time
+from dataclasses import replace
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -38,6 +39,40 @@ def test_chain_discovery_verifies_candidate_receipt(monkeypatch):
     assert result.found and result.tx["finalized"] is True
     assert calls == [(TX_HASH, dict(wallet_address=WALLET, network="bep20", amount_tolerance=0,
                                   min_timestamp=now-60, max_timestamp=now+60))]
+
+
+def test_stalled_rpc_leaves_time_for_finalized_receipt_from_backup(monkeypatch):
+    cfg = bscscan.NETWORKS["bep20"]
+    urls = ["https://slow.example.test", "https://ready.example.test"]
+    monkeypatch.setitem(bscscan.NETWORKS, "bep20", replace(cfg, rpc_urls=urls))
+    monkeypatch.setattr(bscscan, "RECEIPT_PROVIDER_TIMEOUT_SECONDS", 0.02)
+    block_hash = "0x" + "b" * 64
+    now = int(time.time())
+    block = {"number": "0x64", "hash": block_hash, "timestamp": hex(now)}
+    receipt = {"status": "0x1", "transactionHash": TX_HASH, "blockNumber": "0x64",
+               "blockHash": block_hash, "logs": [
+                   {"address": cfg.contract, "topics": [bscscan.TRANSFER_TOPIC, "0x" + "0"*64,
+                                                         bscscan._address_to_topic(WALLET)],
+                    "data": hex(2 * 10 ** cfg.decimals)}
+               ]}
+    called = set()
+
+    async def rpc(url, method, params):
+        called.add(url)
+        if url == urls[0]:
+            await asyncio.sleep(2)
+            pytest.fail("The slow provider exceeded its receipt verification budget")
+        return {"eth_chainId": hex(int(cfg.chainid)), "eth_blockNumber": "0xc8",
+                "eth_getTransactionReceipt": receipt, "eth_getBlockByNumber": block}[method]
+
+    monkeypatch.setattr(bscscan, "_rpc_call", rpc)
+    result = asyncio.run(bscscan.verify_usdt_tx_hash_detailed(
+        TX_HASH, "2.000", network="bep20", wallet_address=WALLET, amount_tolerance=0,
+        min_timestamp=now-1, max_timestamp=now+60,
+    ))
+    assert called == set(urls)
+    assert result.found and result.tx["finalized"] is True
+    assert any("TimeoutError" in reason for reason in result.errors)
 
 
 @pytest.mark.parametrize("field", ["confirmations", "contractAddress"])
