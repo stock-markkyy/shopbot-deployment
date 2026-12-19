@@ -36,7 +36,7 @@ export async function getServerSideProps({ req, res, resolvedUrl }) {
     context.community = 'https://t.me/stockmarkkyygroup';
     context.trust ||= 'https://www.trustpilot.com/review/stockmarkky.com';
     const seo = metadata(view, data, context.shop_name, pages[view].title(data),
-      ['q', 'stock', 'sort', 'group'].some(key => url.searchParams.has(key)), context.trust);
+      ['q', 'stock', 'sort', 'group'].some(key => url.searchParams.has(key)), context.trust, Boolean(context.account));
     if (seo.hidden || upstream.status >= 400) res.setHeader('X-Robots-Tag', 'noindex, follow');
     const verification = view === 'index' ? process.env.GOOGLE_SITE_VERIFICATION || null : null;
     return { props: { ...props, view, context, data, seo, verification } };
