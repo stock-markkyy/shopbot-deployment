@@ -7,6 +7,7 @@ from hashlib import sha256
 import unicodedata
 
 from web_admin import website_operations
+from web_admin.answer_review import answer_questions, missed_searches
 from web_admin.product_defaults import brand_for, SAFETY_OPTIONS
 from web_admin.listing_review import (automatic_category, category_choices, subgroup_choices,
                                       public_text, placement, review)
@@ -96,13 +97,14 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             if published and listing.get("seo_hidden"):
                 reason = "Excluded from search"
             rows.append(dict(name=item["name"], group=group, title=item["seo_title"], summary=item["seo_description"],
+                             questions=answer_questions(item) if not reason else [],
                              brand=item["brand_name"], id=shop.public_api_product_id(product), reason=reason,
                              warnings=item["warnings"], published=published, automatic=automatic, details=bool(item["plan_details"]),
                              faq=bool(item["faq"]), safety=item.get("safety_notice"), missing_alt=not item["image_alt"]))
         eligible = [r for r in rows if not r["reason"]]
         titles = Counter(r["title"].casefold() for r in eligible)
         descriptions = Counter(r["summary"].casefold() for r in eligible if r["summary"])
-        labels = {"quality": "Listing details", "all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
+        labels = {"answers": "Buyer questions", "quality": "Listing details", "all": "All products", "review": "Needs review", "duplicate": "Duplicate text",
                   "summary": "Generic description", "details": "Missing plan details",
                   "alt": "Missing image text", "safety": "Review activation safety", "faq": "Missing FAQs", "ready": "Checks passed", "excluded": "Excluded"}
         counts = Counter()
@@ -113,6 +115,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                     issues["duplicate"] = "Repeated title"
                 if descriptions[row["summary"].casefold()] > 1:
                     issues["duplicate"] = "Repeated title and description" if "duplicate" in issues else "Repeated description"
+                if row["questions"]:
+                    issues["answers"] = "1 buyer question to check" if len(row["questions"]) == 1 else f'{len(row["questions"])} buyer questions to check'
                 if row["warnings"]:
                     issues["quality"] = " ".join(row["warnings"])
                 if row["safety"]:
@@ -136,6 +140,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
             r[k] for k in ("name", "title", "group", "brand")).casefold()]
         selected, pages = shop.paginate(matches, page, shop.PAGE_SIZE)
         return render_template("website_seo.html", rows=selected, q=q, check=check, labels=labels,
+                               missed=missed_searches(db, shop.utcnow()),
+                               question_count=sum(len(r["questions"]) for r in eligible),
                                counts=counts, page=min(page, pages), pages=pages, total=len(matches),
                                public_url=public_storefront_url().rstrip("/"))
 

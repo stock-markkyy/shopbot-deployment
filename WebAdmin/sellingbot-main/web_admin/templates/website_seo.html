@@ -22,6 +22,13 @@
 {% endfor %}
 </nav>
 <section class="panel seo-list">
+  <h2 id="answers">Buyer questions · AEO</h2>
+  <p><a class="website-action" href="{{ url_for('website_settings', view='seo', check='answers') }}">{{ question_count }} {{ 'question' if question_count == 1 else 'questions' }} to check across {{ counts['answers'] }} {{ 'listing' if counts['answers'] == 1 else 'listings' }}</a></p>
+  <p>These checks run when you open this page. They look for wording about activation, eligibility, duration and replacement terms. Review the listing first. Only add facts you can confirm.</p>
+  <details><summary>Shop searches with no results · last 30 days</summary>
+    <p>Top eight phrases from the store search box, ranked by missed searches. Check spelling and product names before deciding to add a new listing. This list only covers on-site searches.</p>
+    <ul>{% for phrase, n in missed %}<li>{{ phrase }} · {{ n }} missed</li>{% else %}<li>No missed searches recorded.</li>{% endfor %}</ul>
+  </details>
   <h2 id="product-checks">Product checks</h2>
   <details><summary>How to check what Google has indexed</summary>
     <p>Open Search Console and select stockmarkky.com. In URL inspection, paste the full address of the <a href="https://stockmarkky.com/">homepage</a>, <a href="https://stockmarkky.com/about">About page</a> or a product from View. Check the last crawl and the canonical URL Google chose. Request indexing if the page has changed.</p>
@@ -42,6 +49,11 @@
       <small>{{ row.group }} · {{ row.name }}</small>
       <h3>{{ row.title }}</h3>
       <p>{{ row.summary or 'Check the product and remove any request for private session data.' }}</p>
+      {% if row.questions %}
+      <details {% if check == 'answers' %}open{% endif %}><summary>Questions to verify</summary>
+        <ul>{% for question in row.questions %}<li>{{ question }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
       <small>{{ "Automatic" if row.automatic else "Includes manual edits" }}</small>
     </div>
     <div>
