@@ -5,25 +5,27 @@
     dict(page='stock_manager_dashboard', title='My stock dashboard', role='stock_manager', tip='Check your stock, save payout details and request payment.'),
     dict(page='help_page', title='Admin Map', tip='Find a task, see what each page does and open the right tool.')
   ]),
-  ('Website', [
-    dict(page='website_settings', title='Storefront & listings', tip='Edit the homepage, support email, product passes and public descriptions. Choose a product to edit its image, warranty, plan details or FAQs.',
-         links=[('Homepage','homepage'),('Support email','website-support'),('Product listings','website-products')]),
-    dict(page='website_settings', view='seo', title='SEO centre', tip='Review automatic product text, edit search results and FAQs, or check the sitemap and Google indexing. Check indexing in Google Search Console.', links=[('Product checks','product-checks')]),
-    dict(page='website_settings', view='content', title='Blog & reviews', tip='Publish buying guides, approve customer reviews and connect Google Analytics or Trustpilot.',
-         links=[('Write a guide','editor'),('Customer reviews','reviews'),('Integrations','integrations')]),
-    dict(page='website_settings', view='operations', title='Sales & operations', tip='See website revenue and searches, set the naira (NGN) exchange rate, review country changes and handle website replacement requests.',
-         links=[('Naira rate','naira'),('Customer countries','country'),('Country history','country-history'),('Website replacements','case')])
-  ]),
   ('Inventory', [
-    dict(page='products', title='Products & stock', badge=true, tip=('Open an assigned product to add or remove your own stock.' if current_admin_role == 'stock_manager' else 'Add products, change prices and edit their display order. Choose Manage to add or remove stock.')),
+    dict(page='products', title='Products & stock', badge=true, tip=('Open an assigned product to add or remove your own stock.' if current_admin_role == 'stock_manager' else 'Choose a product to change stock, prices or descriptions. Order settings control sold-out sales, manual delivery time in minutes and larger website orders.'),
+         links=([('Find a product','product-list'),('Add product','add-product'),('Check a stock item','lookup')] if current_admin_role == 'owner' else [])),
     dict(page='product_requests', title='Product requests', tip='See which products customers want you to add or restock.'),
-    dict(page='supplier_apis', title='Suppliers & APIs', role='owner', tip='Connect vendors and check their catalogues for products you can source when local stock runs low.')
+    dict(page='supplier_apis', title='Suppliers & APIs', role='owner', tip='Connect backup suppliers for products that run low.')
   ]),
   ('Orders & support', [
-    dict(page='orders', title='Orders & refunds', badge=true, tip='Find a purchase by order ID or product. Open it to check delivery and refund status. An R badge opens pending refunds first.'),
-    dict(page='pending_orders', title='Waiting for stock', badge=true, tip='Find paid orders waiting for inventory. Adding stock serves the oldest paid orders first.'),
+    dict(page='orders', title='Orders & refunds', badge=true, tip='Find an order, check refunds or open Manual delivery for paid orders that need the owner.', links=[('Delivery queues','delivery-queues')]),
+    dict(page='pending_orders', title='Waiting for stock', badge=true, tip='Add stock to send these paid orders automatically, oldest first.'),
     dict(page='replacements', title='Replacement requests', badge=true, tip='Review reports about faulty items before issuing replacements. For website receipt requests, use Sales & operations.'),
     dict(page='replacement_orders', title='Replacement history', tip='Look up replacement orders and their delivery status separately from original purchases.')
+  ]),
+  ('Website', [
+    dict(page='website_settings', title='Storefront & listings', tip='Edit the homepage, product images, descriptions and FAQs. Set the support address and private email alerts.',
+         links=[('Homepage','homepage'),('Support email','website-support'),('Owner email alerts','email-alerts'),('Website listings','website-products')]),
+    dict(page='website_settings', view='seo', title='SEO centre', tip='Check how products appear in search. Review missing answers and searches with no results.',
+         links=[('Buyer questions · AEO','answers'),('Product checks','product-checks')]),
+    dict(page='website_settings', view='content', title='Blog & reviews', tip='Publish buying guides, approve customer reviews and connect Google Analytics or Trustpilot.',
+         links=[('Write a guide','editor'),('Customer reviews','reviews'),('Integrations','integrations')]),
+    dict(page='website_settings', view='operations', title='Sales & operations', tip='View website sales and searches. Find customers by email, review country changes and replacements, or set the naira rate.',
+         links=[('Naira rate','naira'),('Customer countries','country'),('Country history','country-history'),('Website replacements','case')])
   ]),
   ('Payments', [
     dict(page='payments', title='Payment reviews', badge=true, tip='Check manual transfer submissions against the payment received before approving or rejecting them.'),
@@ -42,9 +44,9 @@
   ]),
   ('Administration', [
     dict(page='admins_panel', title='Admins & payouts', badge=true, tip='Manage staff accounts and permissions. Open a stock manager’s account to review payout requests.'),
-    dict(page='secret_settings_form', title='Secret settings', tip='Manage bot credentials, support contacts, payment verification, API access and backups. Save general settings together. Backup and admin address actions have their own controls.',
+    dict(page='secret_settings_form', title='Secret settings', tip='Set up the bot, payment verification, API access and backups.',
          links=[('Bot setup','secret-bot'),('Channel access','secret-access'),('Notifications','secret-notifications'),('Payment verification','secret-payments'),('API & admin security','secret-security'),('Backups','secret-backups'),('Automatic wallet checks','secret-wallet')]),
-    dict(page='system_health', title='System health', tip='Check database connectivity, payment checks, stock alerts and pending work.'),
+    dict(page='system_health', title='System health', tip='Check the database, payments, stock alerts and pending work.'),
     dict(page='activity_log', title='Activity log', tip='See who changed what and when, including staff, bot and automated actions.'),
     dict(page='admin_security', title='Login security', tip='Set up two-factor authentication and manage recovery codes for your own account.')
   ])

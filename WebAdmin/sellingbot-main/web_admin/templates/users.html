@@ -2,7 +2,7 @@
 {% block title %}Users{% endblock %}
 {% block content %}
 <div class="page-header"><div><h1>Users &amp; wallets</h1>
-    <p>Open a profile to view orders, adjust a wallet, send a message or block an account.</p></div></div>
+    <p>Open a profile to view orders, adjust a wallet, send a message or block an account.{% if can_access('website_settings') %} <a href="{{ url_for('website_settings', view='operations', _anchor='country') }}">Find a website customer by email</a>.{% endif %}</p></div></div>
 <section class="panel">
   <div class="toolbar">
     <form method="get" class="search-form">

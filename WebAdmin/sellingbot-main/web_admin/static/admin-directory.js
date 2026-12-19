@@ -53,3 +53,18 @@
     sidebar.scrollTop = active.offsetTop - sidebar.clientHeight / 2;
   }
 })();
+
+// A shortcut to a collapsed form should open it even on a repeat visit.
+(() => {
+  function reveal(hash) {
+    if (!['#lookup', '#add-product'].includes(hash)) return;
+    const panel = document.getElementById(hash.slice(1));
+    if (panel?.matches('details.task-fold')) panel.open = true;
+  }
+  reveal(location.hash);
+  window.addEventListener('hashchange', () => reveal(location.hash));
+  document.addEventListener('click', e => {
+    const href = e.target.closest('a')?.getAttribute('href');
+    if (href) reveal(href);
+  });
+})();

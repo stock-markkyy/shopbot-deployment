@@ -7,17 +7,26 @@
   <div>
     <h1>Products & Stock</h1>
     {% if show_prices or show_status_controls %}
-      <p>Choose Manage to add or remove stock. Edit prices and availability here. {% if can_access('website_settings') %}For product passes and descriptions, open <a href="{{ url_for('website_settings', _anchor='website-products') }}">Storefront &amp; listings</a>.{% endif %}</p>
+      <p>Change prices here. Open a product to add stock or change how orders are delivered.</p>
     {% else %}
-      <p>Stock manager view: only products assigned to you are shown. Product prices and product-detail controls are hidden. You can only add or remove your own stock.</p>
+      <p>You can add or remove your own stock for assigned products.</p>
     {% endif %}
   </div>
 </div>
 
 {% if can_access('add_product') %}
-<section class="panel">
-  <h2>Add product</h2>
-  <p class="muted">A positive USDT price lists the product online. SEO checks run before publishing. Preview to check your wording without creating a product or sending notifications. Choose Manage after saving to add stock.</p>
+<nav class="panel-jumps" aria-label="Product tasks">
+  <a href="#product-list">Find a product</a>
+  <a href="#add-product">Add product</a>
+  {% if current_admin_role == 'owner' %}
+  <a href="#lookup">Check a stock item</a>
+  <a href="{{ url_for('orders',filter='status:manual_paid') }}">Manual delivery</a>
+  <a href="{{ url_for('pending_orders') }}">Waiting for stock</a>
+  {% endif %}
+</nav>
+<details class="panel task-fold" id="add-product" {% if product_review or request.method=='POST' %}open{% endif %}>
+  <summary>Add product</summary>
+  <p class="muted">Set a USDT price above zero to list online. Preview checks your text without publishing. After saving, open Manage to add stock.</p>
   {% if not payment_currencies %}
     <p class="warning">Enable at least one payment method in Payment Settings before adding product prices.</p>
   {% endif %}
@@ -67,16 +76,16 @@
     <button class="primary" type="submit" {% if not payment_currencies %}disabled{% endif %}>Add product</button>
     {% if current_admin_role == 'owner' %}<button name="preview" value="1" type="submit" {% if not payment_currencies %}disabled{% endif %}>Preview &amp; check SEO</button>{% endif %}
   </form>
-</section>
+</details>
 {% endif %}
 
 
 {% if can_access('add_product') and current_admin_role == 'owner' %}
-<section class="panel stock-lookup-panel">
+<details id="lookup" class="panel task-fold stock-lookup-panel" {% if lookup_q %}open{% endif %}>
+  <summary>Check a stock item</summary>
   <div class="section-heading-row">
     <div>
-      <h2>Stock lookup</h2>
-      <p class="muted">Paste an email, username, code, or any part of the reported stock to check if it is valid, available, sold, replaced, or admin-sent.</p>
+      <p class="muted">Enter a code, email or username to check whether an item is available, sold or replaced.</p>
     </div>
   </div>
   <form method="get" action="{{ url_for('products') }}" class="stock-lookup-form">
@@ -118,13 +127,18 @@
       {% endif %}
     </div>
   {% endif %}
-</section>
+</details>
 {% endif %}
 
-<section class="panel">
+<section class="panel" id="product-list">
+  {% if current_admin_role == 'owner' %}
+    {% set settings = stock_options(products) %}
+    <h2>Products &amp; delivery</h2>
+    <p class="muted">Use Order settings for sold-out sales, delivery time and larger orders. Website listing controls images, descriptions and FAQs.</p>
+  {% endif %}
   <div class="toolbar">
     <form method="get" class="search-form">
-      <input name="q" placeholder="Search product" value="{{ q }}">
+      <input name="q" placeholder="Product or bot group" aria-label="Search products" value="{{ q }}">
       <button type="submit">Search</button>
     </form>
     <div class="toolbar-actions product-toolbar-actions">
@@ -153,10 +167,17 @@
               <strong>{{ p.name }}</strong>
               {% if can_access('website_product_form') %}
                 <a href="{{ url_for('website_product_form', product_id=p.api_product_id or p._id) }}">Website listing &amp; FAQs</a>
+                {% set opts = settings.get(p._id, {}) %}
+                <a href="{{ url_for('product_manage', name=p.name, _anchor='stock-options') }}">Order settings</a>
+                {% if opts.hidden %}<small>Hidden on website · Order options paused</small>
+                {% else %}
+                  {% if opts.manual_minutes %}<small>At zero stock · {{ opts.manual_minutes }} min · Website + bot</small>{% endif %}
+                  {% if opts.allow_bulk %}<small>Above stock · Up to {{ opts.bulk_limit or '99,999' }} · Website only</small>{% endif %}
+                {% endif %}
               {% endif %}
               <span class="product-row-meta">
                 <small class="date-pill">{{ fmt_dt(p.created_at) }}</small>
-                {% if p.shop_group %}<small class="date-pill">Shop group · {{ p.shop_group }}</small>{% endif %}
+                {% if p.shop_group %}<small class="date-pill">Bot group · {{ p.shop_group }}</small>{% endif %}
                 {% if current_admin_role == 'owner' and p.rejected_upload_count %}<small class="date-pill stock-rejection-row-badge">R{{ p.rejected_upload_count }} rejected upload log(s)</small>{% endif %}
               </span>
             </span>
@@ -214,7 +235,7 @@
         </td>
         {% endif %}
         <td class="actions-cell">
-          <a class="manage-link" href="{{ url_for('product_manage', name=p.name) }}">▶ Manage</a>
+          <a class="manage-link" href="{{ url_for('product_manage', name=p.name) }}">Manage stock</a>
         </td>
       </tr>
       {% endfor %}

@@ -1,0 +1,38 @@
+<section class="panel task-stock" id="stock-options" aria-labelledby="stock-title">
+  <h2 id="stock-title">Orders when stock runs low</h2>
+  {% for message in get_flashed_messages(category_filter=['stock_saved']) %}<p role="status" class="flash success">{{ message }}</p>{% endfor %}
+  <p class="muted">Use these options only if you can deliver paid orders yourself. Leave both off to keep your usual stock limits.</p>
+  {% if options.hidden %}<p class="warning">This listing is hidden. Both options stay inactive until you show it on the website.</p>{% endif %}
+  {% if product.enabled is sameas false %}<p class="warning">Enable this product in Products &amp; stock before taking new orders.</p>{% endif %}
+  {% if product.api_enabled is sameas false %}<p class="warning">API listing is off. Website checkout is unavailable for this product.</p>{% endif %}
+  <form method="post" action="{{ url_for('website_product_save', product_id=stock_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="scope" value="stock">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <div class="task-grid">
+      <fieldset>
+        <legend>When stock is zero</legend>
+        <small class="task-scope">Website + Telegram bot</small>
+        <label class="task-switch"><input type="checkbox" name="manual_enabled" value="1" {% if options.manual_minutes %}checked{% endif %}> Accept orders when sold out</label>
+        <p>Buyers see the wait time and pay now. This takes priority over bot preorders.</p>
+        <label>Estimated delivery after payment (minutes)
+          <input type="number" name="manual_minutes" min="1" max="43200" value="{{ options.manual_minutes or 30 }}">
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>When some stock remains</legend>
+        <small class="task-scope">Website only</small>
+        <label class="task-switch"><input type="checkbox" name="allow_bulk" value="1" {% if options.allow_bulk %}checked{% endif %}> Allow orders above available stock</label>
+        <p>If 2 are left and a buyer orders 5, you deliver all 5 yourself. The 2 stay in stock.</p>
+        <label>Maximum per order (replaces usual limit)
+          <input type="number" name="bulk_limit" min="1" max="99999" placeholder="Blank allows up to 99,999" value="{{ options.bulk_limit or '' }}">
+        </label>
+        <small>Requires <a href="{{ url_for('website_settings', _anchor='email-alerts') }}">email alerts for paid manual orders</a>.</small>
+      </fieldset>
+    </div>
+    <div class="task-footer">
+      <button class="primary" type="submit">Save order settings</button>
+      <span>Open <a href="{{ url_for('orders', filter='status:manual_paid') }}">Manual delivery</a> to fulfil these orders. Restocking won’t send them.</span>
+    </div>
+  </form>
+</section>

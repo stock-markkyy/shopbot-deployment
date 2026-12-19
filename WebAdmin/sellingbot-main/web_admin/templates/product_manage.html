@@ -6,17 +6,29 @@
   <div>
     <h1>Manage product</h1>
     <p><a href="{{ url_for('products') }}">← Back to products</a></p>
-    {% if can_access('website_product_form') %}<p><a href="{{ url_for('website_product_form', product_id=product.api_public_product_id) }}">Manage website listing and image ↗</a></p>{% endif %}
+    <p class="task-title">{{ product.name }}</p>
   </div>
   {% if can_access('resend_fresh_stock_notification') %}
   <form method="post" action="{{ url_for('resend_fresh_stock_notification', name=product.name) }}" class="manual-stock-notify-form page-stock-notify-form" data-product-danger-confirm data-confirm-title="Resend fresh stock notification?" data-confirm-action="Send notification" data-confirm-message="This will send the fresh stock notification again for this product to users. Current available stock: {{ product.available_stock or 0 }}." data-confirm-button="Send notification" data-confirm-tone="primary">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="primary" type="submit" {% if (product.available_stock or 0) <= 0 or product.enabled is sameas false %}disabled{% endif %}>Resend fresh stock notification</button>
+    <button class="primary" type="submit" {% if (product.available_stock or 0) <= 0 or product.enabled is sameas false %}disabled{% endif %}>Resend restock alert</button>
     <small class="muted">Current available stock: <b>{{ product.available_stock or 0 }}</b></small>
   </form>
   {% endif %}
 </div>
 
+<nav class="panel-jumps" aria-label="Manage this product">
+  {% if can_access('add_stock') %}<a href="#add-stock">Add stock</a><a href="#replacement-stock">Replacement stock</a>{% endif %}
+  {% if can_access('remove_stock') %}<a href="#remove-stock">Remove stock</a>{% endif %}
+  <a href="#current-stock">Current stock</a>
+  {% if current_admin_role == 'owner' %}
+  <a href="#stock-options">Order settings</a>
+  <a href="#order-limits">Limits &amp; preorders</a>
+  <a href="#product-details">Description</a>
+  <a href="{{ url_for('website_product_form', product_id=product.api_public_product_id) }}">Website listing &amp; FAQs</a>
+  <a href="#advanced">Advanced tools</a>
+  {% endif %}
+</nav>
 <section class="panel product-manage-header">
   <div class="product-manage-title-block">
     {% if can_edit_details %}
@@ -26,7 +38,7 @@
       <input id="product-name-inline" name="name" value="{{ product.name }}" required>
       <button class="primary" type="submit">Save</button>
     </form>
-    <p class="muted product-name-help">Edit the product name here. Pending stock orders and users' favorites are moved automatically.</p>
+    <p class="muted product-name-help">Rename this product. Pending orders and favourites follow the new name.</p>
     {% else %}
     <h2>{{ product.name }}</h2>
     <p class="muted product-name-help">Stock manager view: product details and prices are hidden. Only stock actions are available.</p>
@@ -43,10 +55,10 @@
     </form>
     <form method="post" action="{{ url_for('update_product_premium_emoji', name=product.name) }}" class="product-emoji-inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label for="product-premium-emoji-id">Premium emoji ID</label>
+      <label for="product-premium-emoji-id">Telegram emoji ID</label>
       <input id="product-premium-emoji-id" name="premium_emoji_id" value="{{ product.premium_emoji_id or '' }}" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20" autocomplete="off" placeholder="Optional emoji ID">
       <button class="primary" type="submit">Save</button>
-      <small>Blank or premium emojis disabled: no service logo.</small>
+      <small>Leave blank for no emoji in the bot.</small>
     </form>
     </div>
     {% endif %}
@@ -86,9 +98,54 @@
   </div>
 </section>
 
+{% if current_admin_role == 'owner' %}
+{% with options=stock_options([product]).get(product._id, {}), stock_id=product.api_public_product_id, return_to='manage' %}
+{% include '_stock_options.html' %}
+{% endwith %}
+{% endif %}
+{% if can_access('update_product_limits') %}
+<section id="order-limits" class="panel order-limits-panel">
+  <h2>Order limits &amp; low-stock alerts</h2>
+  <p class="muted">Set the normal order range and when to warn you about low stock.</p>
+  <form method="post" action="{{ url_for('update_product_limits', name=product.name) }}" class="stacked-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="settings-grid">
+      <label>Minimum quantity per order
+        <input name="min_order_quantity" type="number" min="1" step="1" value="{{ product.min_order_quantity or 1 }}">
+      </label>
+      <label>Maximum quantity per order
+        <input name="max_order_quantity" type="number" min="1" step="1" value="{{ product.max_order_quantity or 100 }}">
+      </label>
+      <label>Low-stock alert threshold
+        <input name="low_stock_threshold" type="number" min="1" step="1" value="{{ product.low_stock_threshold or low_stock_threshold }}">
+      </label>
+    </div>
+    <h3>Preorders · Telegram bot only</h3>
+    <p class="muted">Buyers wait for restocking. To take payment and deliver the order yourself, use <a href="#stock-options">Order settings</a> instead.</p>
+    <div class="settings-grid preorder-limits-row">
+      <label class="preorder-enable-button">
+        <input class="sr-only" type="checkbox" name="preorder_enabled" value="1" {% if product.preorder_enabled %}checked{% endif %}>
+        <span class="preorder-enable-button-body">
+          <span class="preorder-enabled-label">Preorder enabled</span>
+          <span class="preorder-disabled-label">Preorder disabled</span>
+        </span>
+      </label>
+      <label>Units per buyer
+        <input name="preorder_max_quantity" type="number" min="1" step="1" value="{{ product.preorder_max_quantity or 10 }}">
+      </label>
+      <label>Total units waiting
+        <input name="preorder_total_limit" type="number" min="1" step="1" value="{{ product.preorder_total_limit or 50 }}">
+      </label>
+    </div>
+    <p class="muted">The total includes unpaid checkouts, paid orders and staff orders waiting for stock. Staff can exceed it. Buyers can place multiple orders within both limits.</p>
+    <button class="primary" type="submit">Save order limits</button>
+  </form>
+</section>
+{% endif %}
+
 {% if can_access('update_product_shop_group') %}
 <section class="panel">
-  <h2>Telegram Shop group</h2>
+  <h2>Telegram shop group</h2>
   <form method="post" action="{{ url_for('update_product_shop_group', name=product.name) }}" class="settings-grid compact-settings-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Group name
@@ -99,14 +156,15 @@
     </datalist>
     <div class="form-button-cell"><button class="primary" type="submit">Save group</button></div>
   </form>
-  <p id="shop-group-help" class="muted">Give each variant the same group name. Leave it blank to show the product on its own in Shop.</p>
+  <p id="shop-group-help" class="muted">Give related plans the same name to group them in the bot. Set website categories in Website listing.</p>
 </section>
 {% endif %}
 
 <section class="product-manage-grid">
   {% if can_access('add_stock') %}
   <div class="panel">
-    <h2>Add stock</h2>
+    <h2 id="add-stock">Add stock</h2>
+    <p class="muted">For regular orders. Separate items with three dashes on their own line.</p>
     <form method="post" action="{{ url_for('add_stock', name=product.name) }}" class="stacked-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="stock_upload_kind" value="normal">
@@ -117,7 +175,7 @@
     </form>
   </div>
   <div class="panel replacement-stock-panel">
-    <h2>Add replacement stock</h2>
+    <h2 id="replacement-stock">Add replacement stock</h2>
     <form method="post" action="{{ url_for('add_stock', name=product.name) }}" class="stacked-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="stock_upload_kind" value="replacement">
@@ -131,7 +189,7 @@
 
   {% if can_access('remove_stock') %}
   <div class="panel">
-    <h2>Remove stock</h2>
+    <h2 id="remove-stock">Remove stock</h2>
     <form method="post" action="{{ url_for('remove_stock', name=product.name) }}" class="stacked-form" data-product-danger-confirm data-confirm-title="Remove stock item(s)?" data-confirm-action="Remove stock" data-confirm-message="This will remove the pasted matching item(s) from this product's current stock. Copy from the Current stock section and paste here. Items not found are skipped." data-confirm-button="Remove items">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Stock item text to remove
@@ -184,7 +242,10 @@ item 2"></textarea>
 </section>
 
 {% if current_admin_role == 'owner' %}
-<section class="panel approved-stock-pool-panel approved-stock-pool-panel-v2">
+<nav id="advanced" class="panel-jumps" aria-label="Advanced tools">
+  <a href="#approved">Approved stock</a><a href="#pricing">Group pricing</a><a href="#api-access">API access</a><a href="#suppliers">Backup suppliers</a><a href="#staff-pay">Staff rates</a>
+</nav>
+<section id="approved" class="panel approved-stock-pool-panel approved-stock-pool-panel-v2">
   <div class="approved-pool-hero">
     <div class="approved-pool-heading">
       <span class="section-eyebrow">Owner control</span>
@@ -354,7 +415,7 @@ item 2"></textarea>
 </section>
 {% endif %}
 
-<details class="panel current-stock-panel stock-section-details" open>
+<details id="current-stock" class="panel current-stock-panel stock-section-details" open>
   {% set current_stock = product.stock or [] %}
   <summary class="current-stock-header stock-section-summary">
     <div>
@@ -411,7 +472,7 @@ item 2"></textarea>
 
 {% if can_access('update_product_price') and current_admin_role == 'owner' %}
 <section class="panel custom-pricing-panel">
-  <h2>Custom pricing groups</h2>
+  <h2 id="pricing">Custom pricing groups</h2>
   <p class="muted">Normal users use the default product price from the Products page. Fill only the group prices you want to override. Blank fields use the default price.</p>
   <form method="post" action="{{ url_for('update_product_group_prices', name=product.name) }}" class="stacked-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -441,8 +502,8 @@ item 2"></textarea>
 
 {% if current_admin_role == 'owner' %}
 <section class="panel">
-  <h2>API settings</h2>
-  <p class="muted">Reseller API purchases use this public product ID and the USDT price shown to the reseller.</p>
+  <h2 id="api-access">Reseller API &amp; website access</h2>
+  <p class="muted">Resellers use this ID to order. Turning off API access also hides this product on the website.</p>
   <form method="post" action="{{ url_for('update_product_api_settings', name=product.name) }}" class="stacked-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Product API ID
@@ -457,7 +518,7 @@ item 2"></textarea>
 
 {% if current_admin_role == 'owner' %}
 <section class="panel">
-  <h2>Vendor fallback</h2>
+  <h2 id="suppliers">Backup suppliers</h2>
   <p class="muted">Local stock is always used first. When local stock is low or unavailable, the bot checks these vendors in priority order.</p>
   {% if supplier_apis %}
   <form method="post" action="{{ url_for('update_product_supplier_fallbacks', name=product.name) }}" class="stacked-form">
@@ -495,8 +556,8 @@ item 2"></textarea>
 
 {% if can_access('update_stock_manager_rates') %}
 <section class="panel stock-manager-rates-panel">
-  <h2>Stock manager settlement rates</h2>
-  <p class="muted">Owner-only rate used for the Stock Manager Dashboard. This value is saved on newly added stock items so manager earnings are calculated from stock added, not product sale price.</p>
+  <h2 id="staff-pay">Stock manager pay rates</h2>
+  <p class="muted">These rates apply to newly added stock. The quantity added determines earnings.</p>
   <form method="post" action="{{ url_for('update_stock_manager_rates', name=product.name) }}" class="settings-grid compact-settings-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Manager earning per added stock
@@ -535,8 +596,8 @@ item 2"></textarea>
       </label>
     </div>
     <div class="field-help-block">
-      <h3>Order TXT instructions</h3>
-      <p class="muted">Optional. These instructions are added above the delivered stock/items in the TXT file, so you can tell buyers where to redeem codes or what steps to follow.</p>
+      <h3>Delivery file instructions</h3>
+      <p class="muted">Optional. Buyers see these steps above their items in the delivery file.</p>
     </div>
     <div class="bilingual-field-grid">
       <label>English order TXT instructions
@@ -547,44 +608,6 @@ item 2"></textarea>
       </label>
     </div>
     <button class="primary" type="submit">Save product details</button>
-  </form>
-</section>
-{% endif %}
-
-{% if can_access('update_product_limits') %}
-<section class="panel order-limits-panel">
-  <h2>Order and preorder limits</h2>
-  <p class="muted">Set per-product order limits, low-stock warning, and paid preorder limits for when stock is out.</p>
-  <form method="post" action="{{ url_for('update_product_limits', name=product.name) }}" class="stacked-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="settings-grid">
-      <label>Minimum quantity per order
-        <input name="min_order_quantity" type="number" min="1" step="1" value="{{ product.min_order_quantity or 1 }}">
-      </label>
-      <label>Maximum quantity per order
-        <input name="max_order_quantity" type="number" min="1" step="1" value="{{ product.max_order_quantity or 100 }}">
-      </label>
-      <label>Low-stock alert threshold
-        <input name="low_stock_threshold" type="number" min="1" step="1" value="{{ product.low_stock_threshold or low_stock_threshold }}">
-      </label>
-    </div>
-    <div class="settings-grid preorder-limits-row">
-      <label class="preorder-enable-button">
-        <input class="sr-only" type="checkbox" name="preorder_enabled" value="1" {% if product.preorder_enabled %}checked{% endif %}>
-        <span class="preorder-enable-button-body">
-          <span class="preorder-enabled-label">Preorder enabled</span>
-          <span class="preorder-disabled-label">Preorder disabled</span>
-        </span>
-      </label>
-      <label>Max preorder quantity per user/product
-        <input name="preorder_max_quantity" type="number" min="1" step="1" value="{{ product.preorder_max_quantity or 10 }}">
-      </label>
-      <label>Max total active preorder/backorder stock
-        <input name="preorder_total_limit" type="number" min="1" step="1" value="{{ product.preorder_total_limit or 50 }}">
-      </label>
-    </div>
-    <p class="muted">This limit includes unpaid checkout sessions, paid waiting-stock orders, and admin-created waiting-stock orders. Admin/owner orders can exceed this limit, but new user preorders stop when the total active demand reaches the limit. Users may create multiple preorders as long as their active preorder units stay within the per-user/product limit.</p>
-    <button class="primary" type="submit">Save order limits</button>
   </form>
 </section>
 {% endif %}

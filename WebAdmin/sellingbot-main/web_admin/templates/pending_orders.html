@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Waiting for stock</h1>
-    <p>Add stock for the product to auto-deliver oldest paid orders first.{% if not show_order_user_identity %} User IDs are hidden for orders managers.{% endif %}</p>
+    <p>Restocking sends the oldest paid orders first. {% if can_access('orders') %}Orders you must send yourself are in <a href="{{ url_for('orders',filter='status:manual_paid') }}">Manual delivery</a>.{% endif %}{% if not show_order_user_identity %} User IDs are hidden for orders managers.{% endif %}</p>
   </div>
 </div>
 <section class="panel">

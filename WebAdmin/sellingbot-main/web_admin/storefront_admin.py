@@ -200,6 +200,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
         for product in products:
             listing = metadata.get(product["_id"], {})
             rows.append({
+                "inventory_name": product.get("name", ""),
                 "name": listing.get("website_name") or product.get("name", ""),
                 "id": shop.public_api_product_id(product),
                 "key": str(product["_id"]),
@@ -284,12 +285,75 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     def website_product_form(product_id):
         return listing_editor(product_record(product_id), product_id)
 
+    @app.template_global()
+    def manual_order_count():
+        return db.orders.count_documents({"status": "manual_paid"}) if shop.is_owner_role() else 0
+
+    @app.template_global()
+    def stock_options(rows):
+        if not shop.is_owner_role():
+            return {}
+        listings = listings_by_product(db, rows)
+        return {key: dict(row, manual_minutes=delivery_minutes(row)) for key, row in listings.items()}
+
+    def read_order_settings(product, fields):
+        if "bulk_limit" in request.form:
+            raw = request.form["bulk_limit"].strip()
+            if raw and not re.fullmatch(r"[1-9][0-9]{0,4}", raw):
+                raise ListingError("Enter a maximum from 1 to 99,999 or leave it blank.")
+            fields.update(allow_bulk=request.form.get("allow_bulk") == "1", bulk_limit=int(raw or 0))
+            if fields["allow_bulk"]:
+                prefs = mail_preferences()
+                if not prefs.get("enabled") or "manual" not in prefs.get("topics", []):
+                    raise ListingError("Enable email alerts for paid manual orders before accepting larger orders.")
+                source_product = db.products.find_one({"_id": product["_id"]}, {"min_order_quantity": 1}) or {}
+                if fields["bulk_limit"] and fields["bulk_limit"] < shop.parse_positive_int(source_product.get("min_order_quantity"), 1, minimum=1):
+                    raise ListingError("The maximum must be at least the minimum order quantity.")
+        if "manual_hours" in request.form:
+            raise ListingError("Reload the listing and enter delivery time in minutes.")
+        if "manual_minutes" in request.form or "manual_enabled" in request.form:
+            fields["manual_minutes"] = 0
+            if request.form.get("manual_enabled") == "1":
+                minutes = request.form.get("manual_minutes", "")
+                if not (minutes.isascii() and minutes.isdigit() and len(minutes) <= 5 and 1 <= int(minutes) <= 43200):
+                    raise ListingError("Enter a delivery estimate from 1 to 43,200 minutes.")
+                fields["manual_minutes"] = int(minutes)
+
+    def save_stock_options(product, product_id):
+        key = {"_id": product["_id"]}
+        current = db.storefront_listings.find_one(key, LISTING_FIELDS) or {}
+        changes = {}
+        saved = False
+        try:
+            if not {"manual_minutes", "bulk_limit"}.issubset(request.form):
+                raise ListingError("Reload the page and try again. No settings changed.")
+            read_order_settings(product, changes)
+            if changes["manual_minutes"] or changes["allow_bulk"]:
+                source = with_description(product)
+                custom = db.website_copy.find_one(key) or {}
+                if session_risk(source.get("description"), source.get("description_en"), current, custom):
+                    raise ListingError("Check the activation safety warning before enabling manual delivery.")
+        except ListingError as error:
+            flash(str(error), "error")
+        else:
+            db.storefront_listings.update_one(key, {"$set": {**changes, "updated_at": shop.utcnow()},
+                                                     "$unset": {"manual_hours": ""}}, upsert=True)
+            log_admin_action(db, "product_delivery_settings_updated", product["name"])
+            saved = True
+            flash("Order settings saved for " + product["name"] + ".", "stock_saved")
+        anchor = "stock-options" if saved else None
+        if request.form.get("return_to") == "listing":
+            return redirect(url_for("website_product_form", product_id=product_id, _anchor=anchor))
+        return redirect(url_for("product_manage", name=product["name"], _anchor=anchor))
+
     @app.post("/website/products/<product_id>")
     @login_required
     @owner_required
     @csrf_required
     def website_product_save(product_id):
         product = product_record(product_id)
+        if request.form.get("scope") == "stock":
+            return save_stock_options(product, product_id)
         alt = request.form.get("image_alt", "").strip()
         fields = {"hidden": request.form.get("visible") != "1", "image_alt": alt}
         uploaded = request.files.get("image")
@@ -300,27 +364,7 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
                 [request.form.get(f"q{i}", "").strip(), request.form.get(f"a{i}", "").strip()]
                 for i in range(6)]}
         try:
-            if "bulk_limit" in request.form:
-                raw = request.form["bulk_limit"].strip()
-                if raw and not re.fullmatch(r"[1-9][0-9]{0,4}", raw):
-                    raise ListingError("Enter a maximum from 1 to 99,999 or leave it blank.")
-                fields.update(allow_bulk=request.form.get("allow_bulk") == "1", bulk_limit=int(raw or 0))
-                if fields["allow_bulk"]:
-                    prefs = mail_preferences()
-                    if not prefs.get("enabled") or "manual" not in prefs.get("topics", []):
-                        raise ListingError("Enable email alerts for paid manual orders before accepting larger orders.")
-                    source_product = db.products.find_one({"_id": product["_id"]}, {"min_order_quantity": 1}) or {}
-                    if fields["bulk_limit"] and fields["bulk_limit"] < shop.parse_positive_int(source_product.get("min_order_quantity"), 1, minimum=1):
-                        raise ListingError("The maximum must be at least the minimum order quantity.")
-            if "manual_hours" in request.form:
-                raise ListingError("Reload the listing and enter delivery time in minutes.")
-            if "manual_minutes" in request.form or "manual_enabled" in request.form:
-                fields["manual_minutes"] = 0
-                if request.form.get("manual_enabled") == "1":
-                    minutes = request.form.get("manual_minutes", "")
-                    if not (minutes.isascii() and minutes.isdigit() and len(minutes) <= 5 and 1 <= int(minutes) <= 43200):
-                        raise ListingError("Enter a delivery estimate from 1 to 43,200 minutes.")
-                    fields["manual_minutes"] = int(minutes)
+            read_order_settings(product, fields)
             for key,limit in (("website_name",100),("family",80),("variant",60),("warranty",500)):
                 if key in request.form:
                     fields[key] = " ".join(request.form[key].split())

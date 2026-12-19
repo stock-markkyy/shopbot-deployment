@@ -8,7 +8,7 @@
 {% macro audit_url(key, number=1) %}{{ url_for('website_settings', view='seo', check=key, q=q, page=number) }}{% endmacro %}
 <header class="page-header">
   <div><a href="{{ url_for('website_settings') }}">← Storefront &amp; listings</a>
-    <h1>SEO centre</h1><p>Every product gets a search title, summary, image text, plan guidance and FAQs automatically. Use Edit SEO to make corrections.</p></div>
+    <h1>SEO centre</h1><p>Search titles and descriptions are automatic. Choose Edit SEO to correct a listing.</p></div>
   <div class="seo-actions">
     <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://stockmarkky.com/sitemap.xml">Sitemap ↗</a>
     <a class="website-action" target="_blank" rel="noopener noreferrer" href="https://search.google.com/search-console?resource_id=sc-domain%3Astockmarkky.com">Search Console ↗</a>
@@ -24,7 +24,7 @@
 <section class="panel seo-list">
   <h2 id="answers">Buyer questions · AEO</h2>
   <p><a class="website-action" href="{{ url_for('website_settings', view='seo', check='answers') }}">{{ question_count }} {{ 'question' if question_count == 1 else 'questions' }} to check across {{ counts['answers'] }} {{ 'listing' if counts['answers'] == 1 else 'listings' }}</a></p>
-  <p>These checks run when you open this page. They look for wording about activation, eligibility, duration and replacement terms. Review the listing first. Only add facts you can confirm.</p>
+  <p>Check missing answers about activation, countries, duration and replacements. Add only facts you can confirm.</p>
   <details><summary>Shop searches with no results · last 30 days</summary>
     <p>Top eight phrases from the store search box, ranked by missed searches. Check spelling and product names before deciding to add a new listing. This list only covers on-site searches.</p>
     <ul>{% for phrase, n in missed %}<li>{{ phrase }} · {{ n }} missed</li>{% else %}<li>No missed searches recorded.</li>{% endfor %}</ul>
@@ -34,7 +34,7 @@
     <p>Open Search Console and select stockmarkky.com. In URL inspection, paste the full address of the <a href="https://stockmarkky.com/">homepage</a>, <a href="https://stockmarkky.com/about">About page</a> or a product from View. Check the last crawl and the canonical URL Google chose. Request indexing if the page has changed.</p>
     <p>In Sitemaps, check that https://stockmarkky.com/sitemap.xml was read successfully. New public products appear there automatically. Under Performance, compare queries for “Stock Markky” and “stockmarkky”.</p>
   </details>
-  <p class="muted">“Checks passed” means the listing passed this panel’s checks. Google decides which pages to index and show. Open Search Console to check indexing, clicks and rankings. Excluded pages are skipped when checking for duplicate text.</p>
+  <p class="muted">These checks cover listing quality. Use Search Console to see Google indexing, clicks and rankings.</p>
   <form method="get" class="seo-actions" action="{{ url_for('website_settings') }}">
     <input type="hidden" name="view" value="seo">
     <input aria-label="Search listings" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="Product, title, brand or category">

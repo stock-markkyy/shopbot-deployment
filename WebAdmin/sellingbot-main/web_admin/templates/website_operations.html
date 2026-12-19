@@ -19,7 +19,7 @@
 {{ table('Searches in the store',searches) }}{{ table('Searches without matches',misses) }}
 </div>
 <div class="website-settings-side">
-<section class="panel" id="naira"><h2>Naira estimates</h2><p>Enter the naira equivalent of 1 USDT. Customers who confirm Nigeria see an estimated local price. Checkout amounts stay in USDT.</p>
+<section class="panel" id="naira"><h2>Naira estimates</h2><p>Set the naira rate for website estimates. Buyers see the final amount at checkout.</p>
 <form class="stacked-form" method="post" action="{{ url_for('website_settings_save') }}">{{ form('naira') }}
 <label>NGN per USDT<input name="rate" type="number" min="0" step="0.0001" max="10000000" value="{{ config_ng.rate|default('') }}"></label>
 <label class="website-check"><input type="checkbox" name="enabled" value="1" {% if config_ng.enabled %}checked{% endif %}> Show estimates</label>
