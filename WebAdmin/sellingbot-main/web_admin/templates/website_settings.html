@@ -49,7 +49,7 @@
         {% for key, title in alert_types.items() %}
         <label class="website-check"><input type="checkbox" name="topic" value="{{ key }}" {% if key in alerts.topics %}checked{% endif %}> {{ title }}</label>
         {% endfor %}
-        <small>We check about once a minute and group new requests together. Unpaid checkouts are excluded. Each open request is reported once per category.</small>
+        <small>New alerts are grouped about once a minute. Unpaid checkouts are excluded.</small>
         <div class="toolbar-actions">
           <button class="primary" type="submit">Save alerts</button>
           <button type="submit" name="action" value="test">Save and send test</button>
@@ -68,7 +68,7 @@
 </div>
 <section class="panel" aria-labelledby="website-products">
   <div class="website-list-heading">
-    <div><h2 id="website-products">Product listings</h2><p>Choose Edit listing to change the pass, product description, FAQs, visibility, manual delivery or search text.</p></div>
+    <div><h2 id="website-products">Product listings</h2><p>Edit images, text and visibility here. Use Order settings to change how orders are delivered.</p></div>
     <form class="search-form" method="get" action="{{ url_for('website_settings') }}#website-products" role="search">
       <label class="sr-only" for="website-search">Search products</label>
       <input id="website-search" type="search" name="q" value="{{ q }}" maxlength="100" placeholder="Search products or categories">
@@ -84,7 +84,7 @@
           {% else %}
             <span class="website-list-image website-no-image" aria-hidden="true">—</span>
           {% endif %}
-          <div class="website-product-name"><strong>{{ product.name }}</strong><small>{{ product.group or 'Products' }} · {{ 'Image uploaded' if product.image_version else 'No image' }}</small>{% if product.manual_minutes %}<small>At zero stock · Manual delivery within {{ product.manual_minutes }} min</small>{% endif %}</div>
+          <div class="website-product-name"><strong>{{ product.name }}</strong><small>{{ product.group or 'Products' }} · {{ 'Image uploaded' if product.image_version else 'No image' }}</small>{% if product.manual_minutes %}<small>At zero stock · Estimated delivery {{ product.manual_minutes }} min</small>{% endif %}<a href="{{ url_for('product_manage',name=product.inventory_name,_anchor='stock-options') }}">Order settings</a></div>
           <span class="badge {{ 'success-badge' if not product.reason else '' }}">{{ product.reason or 'Visible online' }}</span>
           <a class="website-action" href="{{ url_for('website_product_form', product_id=product.id) }}">Edit listing</a>
         </li>

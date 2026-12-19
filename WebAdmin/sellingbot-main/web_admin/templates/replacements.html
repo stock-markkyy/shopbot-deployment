@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Replacement requests</h1>
-    <p>Open a report to check a faulty item before issuing replacement stock. For reports from website receipts, open <a href="{{ url_for('website_settings', view='operations', _anchor='case') }}">Website replacements</a>.</p>
+    <p>Open a report to check a faulty item before issuing replacement stock. {% if can_access('website_settings') %}For reports from website receipts, open <a href="{{ url_for('website_settings', view='operations', _anchor='case') }}">Website replacements</a>.{% endif %}</p>
   </div>
 </div>
 
@@ -12,7 +12,7 @@
   <div class="section-heading-row manual-report-heading">
     <div>
       <h2>Manual report lookup</h2>
-      <p class="muted">Paste what the user reported manually. The panel will find the delivered stock, product, buyer, and original stock manager, then let you add it to that manager's replacement due count.</p>
+      <p class="muted">Paste the reported item to find its order and the stock manager responsible.</p>
     </div>
   </div>
   <form method="post" action="{{ url_for('manual_replacement_lookup') }}" class="manual-report-form">

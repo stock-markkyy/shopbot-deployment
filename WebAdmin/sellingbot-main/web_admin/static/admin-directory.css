@@ -99,3 +99,40 @@
   .map-card:only-child .map-primary strong { gap:12px; margin:0; }
 }
 @media(min-width:1550px) { .map-cards { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+/* Common tasks and per-product order settings */
+.task-home, .task-grid, .task-queues {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));
+  gap:12px; margin:0 0 20px;
+}
+.task-home > div, .task-queues > a, .task-grid fieldset {
+  background:#101b2c; border:1px solid #2a405b; border-radius:14px;
+  min-width:0; margin:0; padding:16px; overflow-wrap:anywhere;
+}
+.task-home h2, .task-grid legend { color:var(--directory-ink); font-size:1rem; font-weight:700; margin:0 0 6px; }
+.task-home a { display:block; padding:8px 0; font-size:.92rem; line-height:1.4; }
+.task-home a + a { border-top:1px solid #26374c; }
+.task-home a:hover, .task-queues a:hover { color:var(--directory-accent); }
+.task-queues small, .task-grid small { display:block; margin-top:6px; color:var(--directory-muted); line-height:1.45; }
+.task-stock .task-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); margin-top:22px; }
+.task-grid legend { padding:0 6px; }
+.task-grid .task-scope { color:var(--directory-accent); font-weight:650; margin:0 0 14px; }
+.task-grid .task-switch { display:flex; align-items:center; gap:9px; font-size:1rem; color:var(--directory-ink); cursor:pointer; }
+.task-switch input[type=checkbox] { width:19px; height:19px; margin:0; flex:none; accent-color:var(--directory-accent); }
+.task-grid fieldset:has(input:checked) { border-color:#459c98; }
+.task-grid p, .task-footer { color:var(--directory-muted); font-size:.9rem; line-height:1.5; }
+.task-footer { display:flex; align-items:center; flex-wrap:wrap; gap:14px; }
+.task-footer span { flex:1 1 260px; }
+.task-fold > summary { color:var(--directory-ink); cursor:pointer; font-size:1rem; font-weight:650; }
+.task-fold[open] > summary { margin-bottom:14px; }
+.task-fold:not([open]) { padding:14px 18px; margin-bottom:10px; }
+.task-fold:target, .task-stock:target { border-color:#459c98; }
+.main :is(details,nav)[id] { scroll-margin-top:85px; }
+.task-title { overflow-wrap:anywhere; }
+@media(max-width:600px) {
+  .task-home > div { padding:12px 14px; }
+  .task-home a { padding:9px 0; }
+  .task-stock { padding:14px; }
+  .task-stock fieldset { padding:12px; }
+  .task-footer button { width:100%; }
+}

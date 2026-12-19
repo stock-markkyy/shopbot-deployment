@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Payment settings</h1>
-    <p>Enable the methods customers can use in the bot. Set wallet limits below or jump to <a href="#website-payments">Website payments</a> for website deposit options. Save each form separately.</p>
+    <p>Choose payment methods and wallet limits. Save <a href="#website-payments">website deposit methods</a> separately.</p>
   </div>
 </div>
 
@@ -105,7 +105,7 @@
 
 <section class="panel">
   <h2>How this works</h2>
-  <p>The bot reads these settings from the database when showing checkout and wallet top-up options. If a method is disabled, users will not see that payment option. If a method is enabled but required details are empty, it is treated as disabled.</p>
+  <p>The bot shows enabled payment methods only when all required details are filled in.</p>
   <p>Disabled methods lock and hide their detail fields on this page. The saved values are kept so you can re-enable the method later without retyping everything.</p>
   <p>Active payment sessions keep the exact wallet/payee details shown to that user, so a later update here will not make an already-created payment verify against a different wallet/payee.</p>
   <p>Manual TxHash tolerance is read live from this page. It affects only user-submitted USDT TxHash auto-checks; automatic background USDT/Binance checks still require the exact unique amount.</p>

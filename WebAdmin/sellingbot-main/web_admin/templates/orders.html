@@ -12,7 +12,11 @@
   </div>
 </div>
 <section class="panel">
-  <p><a href="{{ url_for('orders', filter='status:manual_paid') }}">Manual delivery ({{ manual_count }})</a> · Paid orders waiting for the owner to deliver</p>
+  <nav class="task-queues" id="delivery-queues" aria-label="Order queues">
+    <a href="{{ url_for('orders') }}">All orders</a>
+    <a href="{{ url_for('orders',filter='status:manual_paid') }}">Manual delivery ({{ manual_count }})<small>Owner sends the items after payment.</small></a>
+    {% if can_access('pending_orders') %}<a href="{{ url_for('pending_orders') }}">Waiting for stock<small>Restocking sends the oldest paid orders first.</small></a>{% endif %}
+  </nav>
   {% if pending_refund_request_count and filter_value != 'status:refund_requested' %}
     <div class="inline-alert warning-alert">
       <strong>{{ pending_refund_request_count }} refund request{{ '' if pending_refund_request_count == 1 else 's' }} pending.</strong>

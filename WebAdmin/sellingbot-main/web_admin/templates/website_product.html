@@ -12,6 +12,7 @@
 
 </header>
 <nav class="panel-jumps" aria-label="Edit product">
+  <a href="{{ url_for('product_manage', name=product.name, _anchor='add-stock') }}">Manage stock</a><a href="#stock-options">Order settings</a>
   <a href="#listing-settings">Plan &amp; artwork</a><a href="#search-editor">SEO &amp; activation</a><a href="#public-copy">Description &amp; FAQs</a>
 </nav>
 {% if safety %}
@@ -57,15 +58,15 @@
     </div>
   </section>
   <section class="panel">
-    <h2 id="listing-settings">Plan &amp; artwork</h2>
-    <p class="panel-hint">Save all changes applies the listing, SEO, <a href="#public-copy">description and FAQs</a> together.</p>
+    <h2 id="listing-settings">Plan &amp; artwork · Website only</h2>
+    <p class="panel-hint">Save the image, search text, description and FAQs together. Order settings have their own Save button.</p>
     <div class="stacked-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Website product name<input name="website_name" maxlength="100" value="{{ fields.website_name or '' }}" placeholder="{{ product.name }}"></label>
       <small>This name appears on the website. Clear it to use the inventory name. Stock and order records keep their original names.</small>
       <label>Plan group<input name="family" maxlength="80" placeholder="Spotify Premium" value="{{ fields.family|default('') }}"></label>
-      <small>Use exactly the same group on related plans. Leave blank to list separately. Each plan keeps its own stock, price and checkout.</small>
-      <label>Plan option (variant label)<input name="variant" maxlength="60" placeholder="3 months · Individual" value="{{ fields.variant|default('') }}"></label>
+      <small>Give related options the same group name. Each keeps its own price and stock.</small>
+      <label>Option name<input name="variant" maxlength="60" placeholder="3 months · Individual" value="{{ fields.variant|default('') }}"></label>
       <small>Use a short name that distinguishes this option from others in the group.</small>
       <label>Warranty terms<textarea name="warranty" maxlength="500" rows="3">{{ fields.warranty|default('') }}</textarea></label>
       <small>Enter the coverage period and any limits. Leave blank if you cannot confirm the warranty.</small>
@@ -99,26 +100,10 @@
       <small class="muted" id="website-image-formats">JPG, PNG or WebP, up to 5 MB. On branded passes, the logo can appear on the pass and the image under Plan details.</small>
       <label>Image description<input name="image_alt" maxlength="160" value="{{ fields.image_alt|default('') }}" placeholder="Describe the image for screen readers"></label>
       <label class="website-check"><input type="checkbox" name="visible" value="1" {% if not fields.hidden %}checked{% endif %}> Show this product on the website</label>
-      <fieldset>
-        <legend>Larger website orders</legend>
-        <label class="website-check"><input type="checkbox" name="allow_bulk" value="1" {% if fields.allow_bulk %}checked{% endif %}> Accept orders above available stock</label>
-        <label>Maximum per website order (optional)
-          <input type="number" name="bulk_limit" min="1" max="99999" placeholder="No custom limit" value="{{ fields.bulk_limit or '' }}">
-        </label>
-        <p>While stock is positive, this replaces the usual maximum. Orders that fit are delivered normally. For larger paid orders, deliver the entire quantity yourself in <a href="{{ url_for('orders', filter='status:manual_paid') }}">Manual delivery</a>. Existing units stay available for other orders. Restocking alone won't complete these orders.</p>
-        <p>Check your <a href="{{ url_for('website_settings', _anchor='email-alerts') }}">private email alerts</a> for paid manual orders. The checkout supports up to 99,999 units.</p>
-      </fieldset>
-      <fieldset>
-        <legend>When stock reaches zero</legend>
-        <label class="website-check"><input type="checkbox" name="manual_enabled" value="1" {% if fields.manual_minutes %}checked{% endif %}> Accept payment for manual delivery</label>
-        <label>Estimated delivery time in minutes after payment confirmation
-          <input type="number" name="manual_minutes" min="1" max="43200" value="{{ fields.manual_minutes or 30 }}">
-        </label>
-        <p>Applies to the website and Telegram bot. At zero stock this takes priority over preorder. Shoppers confirm the wait and pay now. Deliver each paid order in <a href="{{ url_for('orders', filter='status:manual_paid') }}">Orders → Manual delivery</a>. Restocking resumes normal checkout for new buyers. Existing orders still need your attention.</p>
-      </fieldset>
+      <small>Hiding the listing also pauses sold-out orders in the bot.</small>
       {% if listing.image_version %}<label class="website-check"><input type="checkbox" name="remove_image" value="1"> Remove the current image when saving</label>{% endif %}
       <fieldset id="search-editor" class="stacked-form" data-search-editor data-suggestions='{{ suggestions|tojson }}' data-default-slug="{{ default_slug }}" data-key="{{ seo_key }}" data-name="{{ product.name }}">
-        <legend>SEO &amp; activation</legend>
+        <legend>Search results &amp; activation · Website only</legend>
         <small class="muted">Automatic fields follow product changes. Type a correction to keep your own text, or clear it and save to restore automatic text. Google may choose a different snippet.</small>
         <label>Search title<input name="seo_title" maxlength="100" value="{{ fields.seo_title|default('') }}" placeholder="{{ product.name }}"></label>
         <label>Search description<textarea rows="3" name="seo_description" maxlength="160" placeholder="What is included and who is this plan for?">{{ fields.seo_description|default('') }}</textarea></label>
@@ -134,7 +119,7 @@
         <span data-search-description></span>
         <small class="muted" data-search-checks aria-live="polite"></small>
       </fieldset>
-      <div><button type="submit" class="primary">Save all changes</button></div>
+      <div><button type="submit" class="primary">Save website listing</button></div>
     </div>
   </section>
 </div>
@@ -176,8 +161,11 @@
   </details>
   {% endfor %}
   {% endif %}
-  <button type="submit" class="primary">Save all changes</button>
+  <button type="submit" class="primary">Save website listing</button>
  </div>
 </section>
 </form>
+{% with options=stock_options([product]).get(product._id, {}), stock_id=product_id, return_to='listing' %}
+{% include '_stock_options.html' %}
+{% endwith %}
 {% endblock %}

@@ -19,15 +19,27 @@
   </div>
 </div>
 
-<nav class="panel-jumps" aria-label="Common tasks">
-  <a href="{{ url_for('products') }}">Manage stock</a>
-  <a href="{{ url_for('website_settings', _anchor='website-products') }}">Edit website products</a>
-  <a href="{{ url_for('website_settings', view='operations') }}">View website sales</a>
-  <a href="{{ url_for('website_settings', view='content', _anchor='reviews') }}">Review customer feedback</a>
+<nav class="task-home" aria-label="Common tasks">
+  <div><h2>Products &amp; stock</h2>
+    <a href="{{ url_for('products',_anchor='add-product') }}">Add a product</a>
+    <a href="{{ url_for('products',_anchor='product-list') }}">Stock, prices &amp; order settings</a>
+    <a href="{{ url_for('products',_anchor='lookup') }}">Check a stock item</a>
+  </div>
+  <div><h2>Orders &amp; support</h2>
+    <a href="{{ url_for('orders',filter='status:manual_paid') }}">Manual delivery · {{ manual_order_count() }} paid</a>
+    <a href="{{ url_for('website_settings', view='operations', _anchor='case') }}">Website replacements</a>
+    <a href="{{ url_for('website_settings',_anchor='email-alerts') }}">Private email alerts</a>
+  </div>
+  <div><h2>Website</h2>
+    <a href="{{ url_for('website_settings',_anchor='website-products') }}">Images, descriptions &amp; FAQs</a>
+    <a href="{{ url_for('website_settings',view='operations') }}">Sales &amp; customers</a>
+    <a href="{{ url_for('website_settings',view='seo') }}">Search checks &amp; buyer questions</a>
+    <a href="{{ url_for('website_settings',view='content',_anchor='reviews') }}">Customer reviews</a>
+  </div>
 </nav>
 <h2 class="work-heading">Pending work</h2>
 <section class="grid cards work-cards">
-  <a class="card" href="{{ url_for('pending_orders') }}"><span>Waiting for stock</span><strong>{{ pending_stock }}</strong><small>paid orders awaiting delivery</small></a>
+  <a class="card" href="{{ url_for('pending_orders') }}"><span>Waiting for stock</span><strong>{{ pending_stock }}</strong><small>sent automatically on restock</small></a>
   <a class="card" href="{{ url_for('orders', filter='status:refund_requested') }}"><span>Refund requests</span><strong>{{ pending_refunds }}</strong><small>manual refunds pending</small></a>
   <a class="card" href="{{ url_for('payments') }}"><span>Payment reviews</span><strong>{{ pending_payments }}</strong><small>transfers to check</small></a>
   <a class="card" href="{{ url_for('replacements', status='pending') }}"><span>Replacement requests</span><strong>{{ pending_replacement_report_count }}</strong><small>item reports to check</small></a>
