@@ -1,5 +1,5 @@
 import { money } from './ui';
-import { collectionCopy, nigeriaSubject } from './collections.js';
+import { collectionCopy, nigeriaSubject, priceFacts } from './collections.js';
 
 
 const site = 'https://stockmarkky.com';
@@ -49,7 +49,7 @@ function listingEntity(p, reviews, details, org, paused) {
   };
 }
 
-export function metadata(view, data, name, fallback, filtered, reviewProfile) {
+export function metadata(view, data, name, fallback, filtered, reviewProfile, signedIn = false) {
   const org = { '@id': site + '/#organization' };
   const website = { '@id': site + '/#website' };
   const identity = { name, url: site + '/', ...(name === 'Stock Markky' && { alternateName: ['Stockmarkky', 'stockmarkky.com'] }) };
@@ -81,7 +81,8 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile) {
     case 'nigeria':
       path = data.region_path;
       title = nigeriaSubject(data.brand, data.products) + ' prices in Nigeria';
-      description = 'Compare ' + (data.brand || 'digital subscription') + ' plans in Nigeria by term, ' +
+      description = data.brand && !signedIn ? shorten(priceFacts(data).summary + ' Check availability, naira payment options and activation in Nigeria.') :
+        'Compare ' + (data.brand || 'digital subscription') + ' plans in Nigeria by term, ' +
         (data.estimate_rate ? 'estimated naira cost, ' : '') + 'USD price and availability. Check payment and activation steps before ordering.';
       if (data.brand) crumbs.push(['Nigeria price guide', '/nigeria']);
       hidden = filtered || !data.products.length;

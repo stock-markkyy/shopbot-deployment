@@ -39,3 +39,30 @@ export function nigeriaSubject(brand, products) {
       products.length && products.every(p => p.name.toLowerCase().includes(label.toLowerCase())));
   return tier || brand;
 }
+
+export function naira(value) {
+  return '₦' + Math.round(value).toLocaleString('en-US');
+}
+
+export function planMonths(product) {
+  const term = /^(\d+) (month|year)s?$/.exec(product.term);
+  return term ? Number(term[1]) * (term[2] === 'year' ? 12 : 1) : 0;
+}
+
+export function priceFacts({ products, maintenance, estimate_rate: rate }) {
+  if (maintenance) return { summary: 'Checkout is currently paused.' };
+  const options = products.filter(p => p.available && !p.safety_notice && !p.seo_hidden &&
+    p.price > 0 && p.min > 0).sort((a,b) => a.price * a.min - b.price * b.min);
+  const first = options[0];
+  if (!first) return { summary: products.some(p => p.safety_notice)
+    ? 'Check the activation warning before choosing a plan. Never share private session data.'
+    : 'All listed plans are currently sold out.' };
+  const total = first.price * first.min;
+  const amount = total.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:6}) + ' USD' + (rate ? ' (about ' + naira(total * rate) + ')' : '');
+  const summary = first.name + ' costs ' + amount + (first.min > 1 ? ' for ' + first.min + ' units' : '') + ' at Stock Markky.';
+  const comparable = options.filter(p => p.min === 1 && planMonths(p));
+  const monthly = p => p.price / planMonths(p);
+  const best = new Set(comparable.map(planMonths)).size > 1 &&
+    comparable.sort((a,b) => monthly(a) - monthly(b))[0];
+  return { first, summary, best, monthly: best && monthly(best) };
+}
