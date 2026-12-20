@@ -8,6 +8,7 @@
   ('Inventory', [
     dict(page='products', title='Products & stock', badge=true, tip=('Open an assigned product to add or remove your own stock.' if current_admin_role == 'stock_manager' else 'Choose a product to change stock, prices or descriptions. Order settings control sold-out sales, manual delivery time in minutes and larger website orders.'),
          links=([('Find a product','product-list'),('Add product','add-product'),('Check a stock item','lookup')] if current_admin_role == 'owner' else [])),
+    dict(page='website_settings',view='supply',title='Suppliers & drafts',role='owner',tip='Verify seller applications, compare offers and prepare private catalogue drafts.',links=[('Private drafts','drafts'),('Supplier applications','businesses'),('Offers','offers')]),
     dict(page='product_requests', title='Product requests', tip='See which products customers want you to add or restock.'),
     dict(page='supplier_apis', title='Suppliers & APIs', role='owner', tip='Connect backup suppliers for products that run low.')
   ]),
@@ -57,7 +58,7 @@
     website_product_form='website_settings', website_product_save='website_settings') %}
 {% set page = parents.get(request.endpoint, request.endpoint) %}
 {% set view = request.args.get('view') if request.endpoint == 'website_settings' else '' %}
-{% set view = view if view in ['content','operations','seo'] else '' %}
+{% set view = view if view in ['content','operations','seo','supply'] else '' %}
 {% set sections = [] %}
 {% for label, entries in directory %}
   {% set visible = [] %}

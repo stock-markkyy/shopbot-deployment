@@ -6,7 +6,7 @@ from urllib.parse import quote
 from hashlib import sha256
 import unicodedata
 
-from web_admin import website_operations
+from web_admin import website_operations, supply
 from web_admin.answer_review import answer_questions, missed_searches
 from web_admin.product_defaults import brand_for, SAFETY_OPTIONS
 from web_admin.listing_review import (automatic_category, category_choices, subgroup_choices,
@@ -183,6 +183,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @login_required
     @owner_required
     def website_settings():
+        if request.args.get("view")=="supply":
+            return supply.dashboard(db,shop)
         if request.args.get("view")=="operations":
             return website_operations.dashboard(db,shop)
         if request.args.get("view") == "content":
@@ -228,6 +230,8 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @owner_required
     @csrf_required
     def website_settings_save():
+        if "supply_action" in request.form:
+            return supply.update(db,shop,log_admin_action)
         if "operation" in request.form:
             return website_operations.update(db,shop,log_admin_action)
         if request.form.get("content_action") == "copy":
@@ -284,6 +288,10 @@ def register_website_routes(app, shop, login_required, owner_required, csrf_requ
     @owner_required
     def website_product_form(product_id):
         return listing_editor(product_record(product_id), product_id)
+
+    @app.template_global()
+    def catalogue_prefill(key):
+        return supply.prefill(db,key) if shop.is_owner_role() and key else {}
 
     @app.template_global()
     def manual_order_count():

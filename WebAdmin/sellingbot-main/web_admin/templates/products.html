@@ -19,13 +19,17 @@
   <a href="#product-list">Find a product</a>
   <a href="#add-product">Add product</a>
   {% if current_admin_role == 'owner' %}
+  <a href="{{ url_for('website_settings', view='supply') }}">Suppliers &amp; drafts</a>
   <a href="#lookup">Check a stock item</a>
   <a href="{{ url_for('orders',filter='status:manual_paid') }}">Manual delivery</a>
   <a href="{{ url_for('pending_orders') }}">Waiting for stock</a>
   {% endif %}
 </nav>
-<details class="panel task-fold" id="add-product" {% if product_review or request.method=='POST' %}open{% endif %}>
+{% set prepared = catalogue_prefill(request.args.get('draft')) if request.method=='GET' else {} %}
+{% if prepared %}{% set draft=prepared %}{% endif %}
+<details class="panel task-fold" id="add-product" {% if prepared or product_review or request.method=='POST' %}open{% endif %}>
   <summary>Add product</summary>
+  {% if prepared %}<p class="warning">Private draft loaded. Check all details and preview before publishing. Add product creates a live listing and may notify customers.</p>{% endif %}
   <p class="muted">Set a USDT price above zero to list online. Preview checks your text without publishing. After saving, open Manage to add stock.</p>
   {% if not payment_currencies %}
     <p class="warning">Enable at least one payment method in Payment Settings before adding product prices.</p>
