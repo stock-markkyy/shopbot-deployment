@@ -21,6 +21,7 @@
 
 <nav class="task-home" aria-label="Common tasks">
   <div><h2>Products &amp; stock</h2>
+    <a href="{{ url_for('website_settings',view='supply') }}">Supplier offers &amp; drafts</a>
     <a href="{{ url_for('products',_anchor='add-product') }}">Add a product</a>
     <a href="{{ url_for('products',_anchor='product-list') }}">Stock, prices &amp; order settings</a>
     <a href="{{ url_for('products',_anchor='lookup') }}">Check a stock item</a>

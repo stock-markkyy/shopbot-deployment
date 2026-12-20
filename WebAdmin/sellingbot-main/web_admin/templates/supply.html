@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Suppliers &amp; drafts{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static',filename='website-admin.css') }}?v=7">{% endblock %}
+{% block content %}
+{% macro token(key) %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ key }}">
+{% endmacro %}
+{% macro draft(key,name,category='',group='',tip='',offer=None) %}
+{% set d=drafts.get(key,{}) %}
+<details class="panel task-fold" id="draft-{{ key }}" {% if offer %}open{% endif %}>
+  <summary>{{ d.name or name }} · {{ 'Reviewed' if d.ready else 'Private draft' }}</summary>
+  {% if tip %}<p class="muted">{{ tip }}</p>{% endif %}
+  <form method="post" action="{{ url_for('website_settings_save') }}" class="stacked-form">
+    {% if offer %}<input type="hidden" name="version" value="{{ offer.created }}">{% endif %}
+    {{ token(key) }}<input type="hidden" name="supply_action" value="draft">
+    <input type="hidden" name="offer_page" value="{{ bids.n }}">
+    <div class="settings-grid">
+      <label>Product name<input name="name" required maxlength="100" value="{{ d.name or name }}"></label>
+      <label>Website category<input name="website_category" maxlength="48" required value="{{ d.website_category or category }}"></label>
+      <label>Subgroup<input name="website_subgroup" maxlength="48" value="{{ d.website_subgroup|default(group) }}"></label>
+      <label>Private unit cost · USD<input type="number" name="cost" min="0.001" max="999999.999" step="0.001" value="{{ offer.cost if offer else d.cost or '' }}" {% if offer %}readonly{% endif %}></label>
+      <label>Selling price · USDT<input type="number" name="price_usdt" min="0.001" max="999999.999" step="0.001" value="{{ d.price_usdt or '' }}"></label>
+    </div>
+    {% if d.spread %}<p>Last saved difference before fees · {{ d.spread }} USD at the store’s 1:1 rate.</p>{% endif %}
+    <label>Public description<textarea name="supplier_notes" rows="3" maxlength="1500" placeholder="Verified duration, eligible regions, activation and replacement terms. Never enter delivery codes.">{{ d.supplier_notes or '' }}</textarea></label>
+    <label class="website-check"><input type="checkbox" name="ready" value="1" {% if d.ready %}checked{% endif %}> I checked the supply, resale rights, price and terms.</label>
+    <div class="toolbar-actions"><button class="primary">Save private draft</button>
+    {% if d.ready %}<a href="{{ url_for('products',draft=key,_anchor='add-product') }}">Open saved version in Add product →</a>{% endif %}</div>
+  </form>
+</details>
+{% endmacro %}
+{% macro filters(tab,anchor) %}
+<nav class="panel-jumps" aria-label="{{ anchor }} status">
+{% for state in tab.states %}<a href="{{ url_for('website_settings',view='supply',_anchor=anchor,**{tab.field:state}) }}" {% if state==tab.state %}aria-current="page"{% endif %}>{{ state }}{% if state=='Pending' %} ({{ tab.pending }}){% endif %}</a>{% endfor %}
+{% for n,label in [(tab.n-1,'Previous'),(tab.n+1,'Next')] if n>0 and (n<tab.n or tab.more) %}
+<a href="{{ url_for('website_settings',view='supply',_anchor=anchor,**{tab.field:tab.state,tab.field+'_page':n}) }}">{{ label }}</a>{% endfor %}
+</nav>
+{% endmacro %}
+<header class="page-header"><div><h1>Suppliers &amp; drafts</h1><p>Owner only. Saving a draft or accepting an offer keeps it private. Only Add product publishes a listing.</p></div>
+<a href="{{ url_for('products') }}">Products &amp; stock</a></header>
+<nav class="panel-jumps"><a href="#drafts">Private drafts</a><a href="#businesses">Applications · {{ sellers.pending }}</a><a href="#offers">Offers · {{ bids.pending }}</a><a href="https://stockmarkky.com/sell">Supplier portal ↗</a></nav>
+<section id="businesses" class="panel">
+  <h2>Supplier applications · {{ sellers.state }}</h2>
+  <p>Check the public business register, the applicant’s authority and source documents before approval. Approved suppliers can propose products.</p>
+  {{ filters(sellers,'businesses') }}
+  {% for item in sellers.rows %}<article>
+    <h3>{{ item.company }}</h3><p>{{ item.country }} · {{ item.reference }} · {{ item.email }}</p>
+    <form method="post" action="{{ url_for('website_settings_save') }}" class="toolbar-actions">{{ token(item._id) }}
+      {% if item.state in ['Pending','Suspended'] %}
+      <label class="website-check"><input type="checkbox" name="verified" value="1"> Business and supply rights verified</label>
+      <button name="supply_action" value="{{ 'approve' if item.state=='Pending' else 'restore' }}">Approve supplier</button>
+      {% if item.state=='Pending' %}<button name="supply_action" value="decline">Decline</button>{% endif %}
+      {% elif item.state=='Approved' %}<button name="supply_action" value="suspend">Suspend new offers</button>{% endif %}
+    </form>
+  </article>{% else %}<p class="muted">No applications in this view.</p>{% endfor %}
+</section>
+<section id="offers" class="panel">
+  <h2>Private offers · {{ bids.state }}</h2>
+  <p>Check cost per unit, regions and replacement terms. Agree fulfilment and payment separately. Supplier text never publishes automatically.</p>
+  {{ filters(bids,'offers') }}
+  {% for offer in bids.rows %}{% set owner=owners.get(offer.supplier,{}) %}
+  <article class="panel">
+    <h3>{{ offer.name }} · {{ offer.cost }} USD</h3>
+    <p>{{ owner.company }} ({{ owner.state }}) · {{ offer.region }}</p><p>{{ offer.terms }}</p>
+    <form method="post" action="{{ url_for('website_settings_save') }}" class="toolbar-actions">{{ token(offer._id) }}
+      <input type="hidden" name="version" value="{{ offer.created }}">
+      {% if offer.state=='Pending' %}
+      {% if owner.state=='Approved' %}<label class="website-check"><input type="checkbox" name="verified" value="1"> Source and terms verified</label>
+      <button name="supply_action" value="accept_offer">Accept for drafting</button>{% endif %}
+      <button name="supply_action" value="decline_offer">Decline</button>
+      {% elif offer.state=='Accepted' %}<button name="supply_action" value="close_offer">Close offer</button>{% endif %}
+    </form>
+    {% if offer.state=='Accepted' and owner.state=='Approved' %}{{ draft(offer._id,offer.name,offer=offer) }}{% endif %}
+  </article>{% else %}<p class="muted">No offers in this view.</p>{% endfor %}
+</section>
+<section id="drafts"><h2>Private catalogue drafts</h2>
+  <p>Starting ideas only. Add confirmed details and pricing, then save. Only reviewed drafts can open in the product editor.</p>
+  {% for key,idea in ideas.items() %}{{ draft(key,*idea) }}{% endfor %}
+</section>
+{% endblock %}
