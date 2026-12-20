@@ -87,11 +87,11 @@ function Footer({ context, guest }) {
     <div><Brand name={context.shop_name} /><p>Digital subscriptions and products.</p></div>
     <nav aria-label="Shop links"><h2>Shop</h2><a href="/catalogue">Browse products</a>
       {!guest && <><a href="/wallet">My wallet</a><a href="/orders">Order history</a></>}
-      <a href="/nigeria">Nigeria price guide</a>
+      <a href="/plan-finder">Budget finder</a><a href="/nigeria">Nigeria price guide</a>
       <a href="/compare">Compare plans</a><a href="/saved">Saved &amp; recent</a>
       <a href="/blog">Buying guides</a><a href="/guest/orders">{context.account ? "Find an order" : "Find guest order"}</a>
     </nav>
-    <nav aria-label="Support links"><h2>Support</h2><a href="/about">About {context.shop_name}</a><a href="/help">Help centre</a>
+    <nav aria-label="Support links"><h2>Support</h2><a href="/sell">Supply Stock Markky</a><a href="/about">About {context.shop_name}</a><a href="/help">Help centre</a>
       {context.trust && <a href={context.trust} target="_blank" rel="noopener noreferrer">Reviews on Trustpilot ↗</a>}
       {context.community && <a href={context.community} target="_blank" rel="noopener noreferrer">Telegram community ↗</a>}
       {context.bot_url && <a href={context.bot_url} rel="noopener noreferrer">Telegram bot <Arrow direction="up" /></a>}

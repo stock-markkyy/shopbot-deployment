@@ -1286,3 +1286,47 @@ def test_stale_reference_is_not_shown():
         assert get("/nigeria")["estimate_rate"] is None
         assert get("/")["products"][0]["ngn"] is None
         assert fetch.call_count == 1
+
+
+def test_plan_finder_privacy_minimum_order_and_safety():
+    key = db.products.find_one()["_id"]
+    db.products.update_one({"_id":key},{"$set":{"min_order_quantity":2}})
+    db.products.insert_one(dict(name="Sold out", enabled=True, price_usdt=1, stock=[]))
+    db.products.insert_one(dict(name="Unsafe", description="/api/auth/session", enabled=True, price_usdt=1, stock=["x"]))
+    data = get("/plan-finder")
+    assert [p["min"] for p in data["products"]] == [2]
+    assert "/plan-finder" in client.get("/sitemap.xml").text
+    assert "/sell" not in client.get("/sitemap.xml").text
+    register(False)
+    assert client.post("/plan-finder", data={"amount":"15"}).status_code == 403
+    post("/plan-finder",amount="15000",currency="NGN")
+    assert get("/plan-finder")["budget"] == {"amount":"15000","currency":"NGN"}
+    assert get("/plan-finder",app.test_client())["budget"] is None
+    post("/plan-finder",amount="nan",currency="USD")
+    assert get("/plan-finder")["budget"]["amount"] == "15000"
+    post("/plan-finder",amount="19",currency="USD",selected=pid)
+    assert get("/plan-finder")["budget"]["plans"]==[pid]
+    post("/plan-finder",amount="10",currency="USD",selected="unknown")
+    assert get("/plan-finder")["budget"]["amount"]=="19"
+    post("/plan-finder",clear="1")
+    assert not get("/plan-finder")["budget"]
+
+
+def test_supplier_requires_approval_and_never_publishes():
+    assert get("/sell")["supplier"] is None
+    assert client.post("/sell", data={"csrf":client.csrf,"action":"apply"}).status_code == 403
+    register(False)
+    post("/sell",action="apply",company="Example test",reference="RC123",country="NG",rights="1")
+    assert get("/sell")["supplier"]["state"] == "Pending"
+    offer=dict(action="offer",name="Example voucher",region="Nigeria",cost="3.10",terms="One voucher",rights="1")
+    assert client.post("/sell",data=dict(offer,csrf=client.csrf)).status_code==403
+    db.market_suppliers.update_one({},{"$set":{"state":"Approved"}})
+    post("/sell",**offer)
+    post("/sell",**offer)
+    assert db.market_offers.count_documents({})==1
+    assert not get("/sell",app.test_client())["offers"]
+    ref=get("/sell")["offers"][0]["_id"]
+    db.market_offers.update_one({},{"$set":{"supplier":"other"}})
+    assert client.post("/sell",data={"csrf":client.csrf,"action":"withdraw","offer":ref}).status_code==404
+    assert not get("/sell")["offers"]
+    assert db.products.count_documents({})==1

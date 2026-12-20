@@ -78,6 +78,12 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile, si
       description = name + ' is a digital subscription store at stockmarkky.com. Learn how to compare plans, receive your purchase and get order support.';
       entity = { '@type':'AboutPage', url: site + path, name: title, description, mainEntity: org, isPartOf: website };
       break;
+    case 'finder':
+      path = '/plan-finder';
+      title = 'Subscription budget calculator in USD and naira';
+      description = 'Find plans within your budget, add up minimum order costs and compare upfront prices with monthly averages on Stock Markky.';
+      hidden = signedIn || !data.products.length || data.maintenance;
+      break;
     case 'nigeria':
       path = data.region_path;
       title = nigeriaSubject(data.brand, data.products) + ' prices in Nigeria';
@@ -148,7 +154,7 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile, si
   if (path !== '/') graph.push(merchant);
   if (['index', 'about', 'help', 'product'].includes(view)) graph.push({ '@type': 'WebSite', ...website, ...identity, publisher: org });
   if (view === 'index') graph.push({ '@type': 'WebPage', url: site + '/', name: title, about: org, isPartOf: website });
-  if (!hidden && ['catalogue','collection','nigeria'].includes(view)) {
+  if (!hidden && ['catalogue','collection','nigeria','finder'].includes(view)) {
     const items = data.products.filter(p => !p.seo_hidden && p.public_path);
     if (items.length) graph.push({ '@type': 'CollectionPage', url: site + path, name: title, publisher: org,
       mainEntity: { '@type':'ItemList', itemListElement:items.map((p,i) =>
