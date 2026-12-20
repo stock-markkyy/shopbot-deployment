@@ -8,8 +8,8 @@ const shorten = text => {
   return value.length <= 160 ? value : value.slice(0, 156).replace(/\s+\S*$/, '') + '…';
 };
 
-// Online fulfillment has no transit delay. Round the displayed estimate up
-// to whole days for Google and omit timing when there is no estimate.
+// Digital delivery has no shipping charge or transit delay. Only publish
+// handling times backed by an estimate on the product page.
 function nigeriaDelivery(minutes) {
   const days = maxValue => ({ '@type': 'QuantitativeValue', minValue: 0, maxValue, unitCode: 'DAY' });
   return {
@@ -17,7 +17,10 @@ function nigeriaDelivery(minutes) {
     shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'NG' },
     shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: 'USD' },
     deliveryTime: { '@type': 'ShippingDeliveryTime',
-      handlingTime: days(Math.ceil(minutes / 1440)), transitTime: days(0) },
+      transitTime: days(0),
+      ...(Number.isInteger(minutes) && minutes > 0 && {
+        handlingTime: days(Math.ceil(minutes / 1440)),
+      }) },
   };
 }
 
@@ -40,8 +43,7 @@ function listingEntity(p, reviews, details, org, paused) {
         returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
       },
       availability: 'https://schema.org/' + (inStock ? 'InStock' : 'OutOfStock'),
-      ...(inStock && Number.isInteger(p.delivery_minutes) && p.delivery_minutes > 0 &&
-        { shippingDetails: nigeriaDelivery(p.delivery_minutes) }),
+      shippingDetails: nigeriaDelivery(inStock ? p.delivery_minutes : null),
       ...(minimum > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: minimum } }),
     } }),
     ...(ratings.length && { aggregateRating: { '@type': 'AggregateRating', ratingCount: ratings.length,
@@ -134,6 +136,12 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile, si
       title = guide?.title || 'Software buying guides';
       description = guide?.intro || 'Learn how to compare subscriptions, choose a plan and find your digital purchases.';
       path = guide ? '/blog/' + data.article : '/blog';
+      if (!guide) {
+        const entries = Object.entries(data.guides);
+        entity = { '@type': 'Blog', url: site + path, name: title, description, publisher: org,
+          blogPost: entries.map(([slug, post]) => ({ '@type': 'Article', headline: post.title,
+            url: site + '/blog/' + slug })) };
+      }
       if (guide) {
         crumbs.push(['Buying guides', '/blog']);
         entity = { '@type': 'Article', '@id': site + path, headline: title, url: site + path, description, author: org, publisher: org,

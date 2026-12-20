@@ -605,6 +605,16 @@ def test_public_availability_omits_inventory():
     assert "available_count" not in product and not product["available"]
 
 
+def test_cache_only_shared_store_assets():
+    for path, age in (("/assets/shop.css?v=37", 3600), ("/assets/shop.js?v=18", 3600),
+                      ("/assets/shop-sans.woff", 604800)):
+        response = client.get(path)
+        assert response.status_code == 200 and response.cache_control.public
+        assert response.cache_control.max_age == age
+    for path in ("/", "/blog", "/catalogue", checkout):
+        assert client.get(path, headers={"X-Storefront-View": "next"}).cache_control.no_store
+
+
 def test_automatic_guides_and_editorial_overrides():
     key = db.products.find_one()["_id"]
     db.products.update_one({}, {"$set": {"description": "Do not repeat source text"}})
