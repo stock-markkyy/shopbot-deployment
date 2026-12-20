@@ -16,6 +16,8 @@ METHOD = ("id", "label", "unit", "kind")
 INSTRUCTIONS = ("destination", "network_label", "instructions")
 
 PAGE_FIELDS = {
+    "finder": ("budget","saved","estimate_rate","maintenance"),
+    "supplier": ("supplier","offers","countries"),
     "nigeria": ("guides", "brand", "region_path", "maintenance", "estimate_rate"),
     "library": ("compare","options","alerts","cases"),
     "guides": ("article", "guides", "brands"),

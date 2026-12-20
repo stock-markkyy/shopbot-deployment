@@ -75,6 +75,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
         {brands.map(brand => <a href={brand.path} key={brand.path}>{brand.name}</a>)}
       </nav>}
       <p>Prices are in USD at a fixed store rate of 1 USD = 1 USDT. After delivery, open Orders or the private link in your guest receipt.</p>
+      <p><a className="text-link" href="/plan-finder">Find plans within my budget <Arrow /></a></p>
       <p><a className="text-link" href="/nigeria">Compare subscription prices in Nigeria <Arrow /></a></p>
       <a className="text-link" href="/about">About {context.shop_name} and digital delivery <Arrow /></a>
     </section>

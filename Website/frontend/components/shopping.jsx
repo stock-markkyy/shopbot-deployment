@@ -103,7 +103,7 @@ export function Library({compare,options,products,recent,alerts,cases,context:c}
         <p>{p.group}</p><p>{p.warranty||'Ask support about warranty terms.'}</p>
         <Action href={p.public_path}>View plan</Action></section>)}</div>
     </> : <>
-      <h2>Wishlist</h2>{products.length?grid(products):<p>{c.account?'Save plans from their product pages.':<a href="/login">Sign in to use your wishlist</a>}</p>}
+      <a className="text-link" href="/plan-finder">Check my wishlist against a budget →</a><h2>Wishlist</h2>{products.length?grid(products):<p>{c.account?'Save plans from their product pages.':<a href="/login">Sign in to use your wishlist</a>}</p>}
       <h2>Recently viewed on this device</h2>{recent.length?<>{grid(recent)}<button className="text-link" onClick={()=>{document.cookie='recent_plans=; Max-Age=0; Path=/; Secure';location.reload();}}>Clear history</button></>:<p>Products you open will appear here.</p>}
       <h2>Email alerts</h2>{alerts.length?alerts.map(a=><Form key={a.id} className="variant-row" csrf={c.csrf_token} action={path('/alerts/cancel',a.id)}>
         {a.label} · {a.date||'Restock'} <button className="text-link">Cancel</button></Form>):<p>No active alerts.</p>}

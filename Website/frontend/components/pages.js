@@ -1,3 +1,4 @@
+import { Finder, Supplier } from './market';
 import { Nigeria } from './nigeria';
 import { Library } from './shopping';
 import { About, Collection, Guides } from './discover';
@@ -11,6 +12,8 @@ function screen(Component, title, soft = false) {
 }
 
 export const pages = {
+  finder: screen(Finder, 'Subscription budget finder'),
+  supplier: screen(Supplier, 'Supplier applications'),
   nigeria: screen(Nigeria, "Subscription prices in Nigeria"),
   library: screen(Library, data => data.compare?'Compare plans':'Saved & recent'),
   collection: screen(Collection, data => data.collection),

@@ -470,7 +470,7 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
 
     def display_rate():
         # Public estimates never set account country or grant access to a payment method.
-        if request.endpoint != "nigeria" and ((g.account and g.account.get("country") != "NG") or request.endpoint not in
+        if request.endpoint not in ("nigeria", "plan_finder") and ((g.account and g.account.get("country") != "NG") or request.endpoint not in
                 {"index", "catalogue", "collection", "product_by_slug", "product_detail"}):
             return tools.rate(db, shop)
         if not hasattr(g, "estimate_rate"):
@@ -1932,6 +1932,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         items = (order.get("items") or []) if delivered else []
         return render_page("order_detail.html", order=order, items=items, **receipt(order,order.get("api_product_id")))
 
+    from web_admin import market
+    market.register(app, shop, render_page, listed_products, mark_safety, check_csrf, client_ip, display_rate)
     tools.register(app,shop,render_page,listed_products,check_csrf,guest,guest_owns)
 
     @app.errorhandler(403)
@@ -1939,6 +1941,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
     @app.errorhandler(405)
     @app.errorhandler(503)
     def error_page(error):
+        if request.method == "POST" and request.endpoint in {"supplier_submit", "save_budget"}:
+            return "Request could not be completed. Reload the page and try again.", error.code
         if request.endpoint in {"product_image", "my_avatar"}:
             return "", error.code
         return render_page("error.html", code=error.code), error.code

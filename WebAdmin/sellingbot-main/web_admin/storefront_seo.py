@@ -130,7 +130,7 @@ def collections(products):
 def sitemap(products, guides=GUIDES):
     published = [p for p in products if not p['seo_hidden']]
     groups = collections(products)
-    paths = ['/', '/nigeria', '/catalogue', '/about', '/help', '/blog', *('/blog/' + k for k in guides)]
+    paths = ['/', '/plan-finder', '/nigeria', '/catalogue', '/about', '/help', '/blog', *('/blog/' + k for k in guides)]
     paths.extend(path for path, g in groups.items() if any(not p['seo_hidden'] for p in g['products']))
     paths.extend('/nigeria/' + p['brand_path'].split('/')[-1] for p in published if p.get('brand_path'))
     paths.extend(p['public_path'] for p in published)
