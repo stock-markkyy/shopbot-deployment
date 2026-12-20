@@ -37,7 +37,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
         <div className="home-copy">
           <div className="kicker">{context.shop_name} · stockmarkky.com</div>
           <h1>{homepage.headline || <>Digital subscriptions<br className="desktop-break" /> and <span className="hero-accent">products.</span></>}</h1>
-          <p>{homepage.intro || 'Compare AI tools, streaming plans, design software and VPNs in Nigeria and worldwide.'}</p>
+          <p>{homepage.intro || 'Compare AI tools, streaming plans, design software and VPNs worldwide.'}</p>
           <div className="hero-actions">
             <a className="button primary hero-cta" href="#catalogue">Explore products ↓</a>
             <a className="text-link" href={allProducts}>Browse all products <Arrow /></a>
@@ -76,7 +76,7 @@ export function Home({ context, products, featured, groups, homepage, maintenanc
       </nav>}
       <p>Prices are in USD at a fixed store rate of 1 USD = 1 USDT. After delivery, open Orders or the private link in your guest receipt.</p>
       <p><a className="text-link" href="/plan-finder">Find plans within my budget <Arrow /></a></p>
-      <p><a className="text-link" href="/nigeria">Compare subscription prices in Nigeria <Arrow /></a></p>
+      {context.country === 'NG' && <p><a className="text-link" href="/nigeria">Compare subscription prices in Nigeria <Arrow /></a></p>}
       <a className="text-link" href="/about">About {context.shop_name} and digital delivery <Arrow /></a>
     </section>
   </>;
@@ -200,7 +200,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           {plan_details && <p className="multiline">{plan_details}</p>}
           {!plan_details && warranty && <p>Warranty · {warranty}</p>}
         </details>}
-        {!product.seo_hidden && <details><summary>Buying {product.name} in Nigeria?</summary>
+        {context.country === 'NG' && !product.seo_hidden && <details><summary>Buying {product.name} in Nigeria?</summary>
           <p>The minimum order costs {money(product.price * product.min)} USD{product.min > 1 ? ' for ' + product.min + ' units' : ''}.
             {product.ngn && <> That’s approximately ₦{Math.round(product.ngn * product.price * product.min).toLocaleString('en-US')} at the displayed rate.</>}
             {' '}Check account region and activation requirements before paying. Your checkout shows the final amount and payment options.</p>
@@ -210,7 +210,7 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           <p>Delivery is online. There’s no parcel or shipping charge. After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>
         </details>
         <details><summary>What if I need a replacement or refund?</summary>
-          <p>In Nigeria, we don’t accept change-of-mind returns after digital delivery. We review faulty purchases separately. <a className="text-link" href="/about#returns">Read our return policy</a>.</p>
+          {context.country === 'NG' && <p>In Nigeria, we don’t accept change-of-mind returns after digital delivery. We review faulty purchases separately. <a className="text-link" href="/about#returns">Read our return policy</a>.</p>}
           <p>Check the warranty and terms on this plan before you pay. If your purchase doesn’t work, open the receipt and choose “Request a replacement” where available. For refund questions, <a className="text-link" href="/help#support-contact">contact support</a> with your order reference. Keep passwords and activation codes private.</p>
         </details>
         {available && <PlanTools product={product} context={context} waiting={waiting} variants={variants} />}

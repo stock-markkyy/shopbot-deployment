@@ -88,7 +88,10 @@ def register(app, shop, render, listed, mark_safety, csrf, client_ip, rate):
         rows = [p for p in listed() if not p["seo_hidden"] and (p["available"] or p["manual_minutes"])]
         mark_safety(rows)
         rows = sorted((p for p in rows if not p.get("safety_notice")),key=lambda p:p["price"]*p["min"])
-        return render("finder.html", products=rows, budget=(g.account or {}).get("plan_budget"),
+        budget = (g.account or {}).get("plan_budget")
+        if budget and budget.get("currency") == "NGN" and not rate():
+            budget = None
+        return render("finder.html", products=rows, budget=budget,
                       saved=(g.account or {}).get("wishlist",[]), estimate_rate=rate(),
                       maintenance=shop.get_setting(db,"maintenance_mode",False))
 
@@ -102,8 +105,11 @@ def register(app, shop, render, listed, mark_safety, csrf, client_ip, rate):
             update = {"$unset":{"plan_budget":""}}
         else:
             amount, currency = request.form.get("amount",""), request.form.get("currency","")
-            if currency not in ("USD","NGN") or not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,3})?",amount) or float(amount)<=0:
-                flash("Enter a positive budget in USD or NGN.")
+            if currency != "USD" and not (currency == "NGN" and rate()):
+                flash("Choose an available currency.")
+                return redirect("/plan-finder")
+            if not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,3})?",amount) or float(amount)<=0:
+                flash("Enter a positive budget.")
                 return redirect("/plan-finder")
             budget = {"amount":amount,"currency":currency}
             selected = list(dict.fromkeys(request.form.getlist("selected")))

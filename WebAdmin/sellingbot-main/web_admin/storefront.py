@@ -468,10 +468,15 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
             g.reference_date = datetime.fromtimestamp(fx["updated"], timezone.utc).date().isoformat()
             return fx["value"]
 
+    def naira_account():
+        return bool(g.account and g.account.get("country") == "NG")
+
     def display_rate():
-        # Public estimates never set account country or grant access to a payment method.
-        if request.endpoint not in ("nigeria", "plan_finder") and ((g.account and g.account.get("country") != "NG") or request.endpoint not in
-                {"index", "catalogue", "collection", "product_by_slug", "product_detail"}):
+        # Gate both configured estimates and the reference feed before any lookup.
+        if not naira_account():
+            return None
+        if request.endpoint not in {"index", "catalogue", "collection", "product_by_slug",
+                                    "product_detail", "nigeria", "plan_finder"}:
             return tools.rate(db, shop)
         if not hasattr(g, "estimate_rate"):
             settings = shop.get_setting(db, "website_naira", {}) or {}
@@ -1192,6 +1197,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         settings = shop.get_payment_settings(db)
         manual = shop.get_setting(db, deposits.METHODS_KEY, [])
         methods = deposits.deposit_methods(settings, manual, crypto_ready=app.config["SHOP_CRYPTO_DEPOSITS"])
+        if not naira_account():
+            methods = {k: m for k, m in methods.items() if m.get("unit") != "NGN"}
         kora = korapay.method(app.config, g.account, tools.rate(db, shop))
         if kora:
             methods[kora["id"]] = kora

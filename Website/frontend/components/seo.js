@@ -68,7 +68,7 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile, si
   switch (view) {
     case 'index':
       path = '/';
-      title = name + ' | Digital subscriptions in Nigeria & worldwide';
+      title = name + ' | Digital subscriptions worldwide';
       description = summary;
       entity = merchant;
       break;
@@ -80,14 +80,14 @@ export function metadata(view, data, name, fallback, filtered, reviewProfile, si
       break;
     case 'finder':
       path = '/plan-finder';
-      title = 'Subscription budget calculator in USD and naira';
+      title = data.estimate_rate ? 'Subscription budget calculator in USD and naira' : 'Subscription budget calculator in USD';
       description = 'Find plans within your budget, add up minimum order costs and compare upfront prices with monthly averages on Stock Markky.';
       hidden = signedIn || !data.products.length || data.maintenance;
       break;
     case 'nigeria':
       path = data.region_path;
       title = nigeriaSubject(data.brand, data.products) + ' prices in Nigeria';
-      description = data.brand && !signedIn ? shorten(priceFacts(data).summary + ' Check availability, naira payment options and activation in Nigeria.') :
+      description = data.brand && !signedIn ? shorten(priceFacts(data).summary + ' Check availability, payment options and activation in Nigeria.') :
         'Compare ' + (data.brand || 'digital subscription') + ' plans in Nigeria by term, ' +
         (data.estimate_rate ? 'estimated naira cost, ' : '') + 'USD price and availability. Check payment and activation steps before ordering.';
       if (data.brand) crumbs.push(['Nigeria price guide', '/nigeria']);

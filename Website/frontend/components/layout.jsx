@@ -87,7 +87,7 @@ function Footer({ context, guest }) {
     <div><Brand name={context.shop_name} /><p>Digital subscriptions and products.</p></div>
     <nav aria-label="Shop links"><h2>Shop</h2><a href="/catalogue">Browse products</a>
       {!guest && <><a href="/wallet">My wallet</a><a href="/orders">Order history</a></>}
-      <a href="/plan-finder">Budget finder</a><a href="/nigeria">Nigeria price guide</a>
+      <a href="/plan-finder">Budget finder</a>{context.country === 'NG' && <a href="/nigeria">Nigeria price guide</a>}
       <a href="/compare">Compare plans</a><a href="/saved">Saved &amp; recent</a>
       <a href="/blog">Buying guides</a><a href="/guest/orders">{context.account ? "Find an order" : "Find guest order"}</a>
     </nav>
@@ -109,8 +109,8 @@ export function Storefront({ context, screen, data, seo, nonce, verification }) 
       {context.messages.map((message, index) => <p className="notice" key={index}>{message}</p>)}
     </div>}
     {context.account && !context.country && context.endpoint!=='profile' && <div className="wrap notices"><a className="notice" href="/profile">Confirm your country in Profile →</a></div>}
-    {context.reference_date && <div className="wrap notices"><p className="notice">Naira estimates only · {context.reference_date} · <a className="text-link" href="https://www.exchangerate-api.com" rel="noopener noreferrer">Rates By Exchange Rate API</a></p></div>}
-    {context.ngn && <div className="wrap notices"><p className="notice">Naira amounts are estimates.</p></div>}
+    {context.country === 'NG' && context.reference_date && <div className="wrap notices"><p className="notice">Naira estimates only · {context.reference_date} · <a className="text-link" href="https://www.exchangerate-api.com" rel="noopener noreferrer">Rates By Exchange Rate API</a></p></div>}
+    {context.country === 'NG' && context.ngn && <div className="wrap notices"><p className="notice">Naira amounts are estimates.</p></div>}
     <Screen {...data} context={context} />
   </main>;
   return <>

@@ -23,13 +23,13 @@ export function Collection({ collection, products, kind, maintenance, context })
         <a className="text-link" href={example.public_path}>{example.name}</a>. Check the listing for delivery and warranty details.</p> :
       <p>{collection} plans are currently unavailable at {context.shop_name}. Open a listing and sign in for a restock alert.</p>)}
     {maintenance && <p className="notice">Checkout is temporarily paused. You can still browse.</p>}
-    {brand && products.some(p => !p.seo_hidden) && <p><a className="text-link" href={parent.brand_path.replace('/brand/', '/nigeria/')}>Compare {collection} prices in Nigeria</a></p>}
+    {context.country === 'NG' && brand && products.some(p => !p.seo_hidden) && <p><a className="text-link" href={parent.brand_path.replace('/brand/', '/nigeria/')}>Compare {collection} prices in Nigeria</a></p>}
     <div className="bento-grid">{products.map(p => <Tile key={p.id} product={p} />)}</div>
     <div className="button-row"><Action href="/catalogue">Browse all products</Action><Action href="/blog">Buying guides</Action></div>
   </div>;
 }
 
-export function Guides({ article, guides, brands = [] }) {
+export function Guides({ context, article, guides, brands = [] }) {
   const chatgpt = brands.find(b => b.name.toLowerCase() === 'chatgpt');
   const guide = guides[article];
   return <div className="wrap page compact-page">
@@ -41,7 +41,7 @@ export function Guides({ article, guides, brands = [] }) {
         <h2><a href={'/blog/' + key}>{item.title}</a></h2><p>{item.intro}</p>
         <Action href={'/blog/' + key}>Read guide</Action>
       </section>)}
-    <div className="button-row">{article?.endsWith('-in-nigeria') && <><Action href="/nigeria">Compare prices in Nigeria</Action><Action href="/help#support-contact">Contact support</Action></>}{guide?.product_path && <Action href={guide.product_path}>View plan and stock</Action>}<Action href="/catalogue">Browse products</Action>
+    <div className="button-row">{context.country === 'NG' && article?.endsWith('-in-nigeria') && <><Action href="/nigeria">Compare prices in Nigeria</Action><Action href="/help#support-contact">Contact support</Action></>}{guide?.product_path && <Action href={guide.product_path}>View plan and stock</Action>}<Action href="/catalogue">Browse products</Action>
       {article === 'choosing-a-chatgpt-plan' && chatgpt && <Action href={chatgpt.path}>See ChatGPT prices and availability</Action>}
       {article === 'choosing-a-chatgpt-plan' && <Action href="https://chatgpt.com/pricing/">Check plans on ChatGPT ↗</Action>}
       {article === 'finding-a-digital-order'  && <Action href="/guest/orders">Find guest order</Action>}

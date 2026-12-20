@@ -1014,6 +1014,20 @@ def set_up_korapay():
     shop.set_setting(db, "website_naira", {"enabled": True, "rate": 1500})
 
 
+def test_manual_ngn_method_requires_nigerian_account():
+    shop.set_setting(db, pay.METHODS_KEY, [
+        dict(id="local", label="Local transfer", unit="NGN", rate="1500", instructions="Test")
+    ])
+    guest = get(checkout)
+    assert "local" not in {m["id"] for m in guest["guest_methods"]}
+    assert direct(method="local", ticket=guest["guest_ticket"]) == checkout
+    assert not db.pending_payments.find_one({"method": "local"})
+    register()
+    assert "local" in {m["id"] for m in get("/deposit")["methods"]}
+    db.storefront_accounts.update_one({"_id": EMAIL}, {"$set": {"country": "US"}})
+    assert "local" not in {m["id"] for m in get("/deposit")["methods"]}
+
+
 def test_korapay_requires_a_nigeria_account_for_payment_selection():
     set_up_korapay()
     anonymous = app.test_client()
@@ -1228,20 +1242,22 @@ def test_public_directory_respects_search_visibility():
     assert "/brand/chatgpt" not in client.get("/llms.txt").text
 
 
-def test_nigeria_prices_public_but_checkout_country_unchanged():
+def test_naira_prices_only_for_nigerian_accounts():
     set_up_korapay()
     key = db.products.find_one()["_id"]
     db.storefront_listings.insert_one(dict(_id=key, seo_brand="Telegram"))
     row = get("/nigeria")["products"][0]
-    assert row["ngn"] == 1500 and row["price"] == 1.8
-    assert get(row["public_path"])["product"]["ngn"] == 1500
+    assert row["ngn"] is None and row["price"] == 1.8
+    assert get(row["public_path"])["product"]["ngn"] is None
+    assert get("/plan-finder")["estimate_rate"] is None
     assert get("/nigeria/telegram")["brand"] == "Telegram"
     assert "/nigeria/telegram" in client.get("/sitemap.xml").text
     assert "korapay" not in {m["id"] for m in get(checkout)["guest_methods"]}
     register()
     db.storefront_accounts.update_one({"_id": EMAIL}, {"$set": {"country": "GH"}})
     assert get(row["public_path"])["product"]["ngn"] is None
-    assert get("/nigeria")["estimate_rate"] == 1500
+    assert get("/nigeria")["estimate_rate"] is None
+    assert get("/plan-finder")["estimate_rate"] is None
     assert "korapay" not in {m["id"] for m in get(checkout)["guest_methods"]}
 
 
@@ -1258,6 +1274,7 @@ def test_nigeria_index_covers_new_products_and_removes_hidden_brands():
     db.products.insert_one(dict(name="Telegram Premium 3m", price_usdt=11, enabled=True, stock=["x"]))
     shop.set_setting(db, "storefront_catalogue_revision", "updated")
     assert get("/nigeria/telegram")["products"][0]["term"] == "3 months"
+    register()
     for rate in ("NaN", -1, None):
         shop.set_setting(db, "website_naira", {"enabled": True, "rate": rate})
         assert get("/nigeria")["estimate_rate"] is None
@@ -1268,9 +1285,13 @@ def test_daily_naira_fallback_is_cached_and_never_used_for_checkout():
     with patch.object(sf.requests, "get") as fetch:
         fetch.return_value.json.return_value = dict(result="success", base_code="USD",
             rates={"NGN":1400.50}, time_last_update_unix=int(sf.time.time()))
+        assert get("/nigeria")["estimate_rate"] is None
+        assert get("/")["products"][0]["ngn"] is None
+        assert get("/plan-finder")["estimate_rate"] is None
+        fetch.assert_not_called()
+        register()
         assert get("/nigeria")["estimate_rate"] == 1400.50
         assert get("/")["products"][0]["ngn"] == 1400.50
-        register()
         assert "korapay" not in {m["id"] for m in get(checkout)["guest_methods"]}
         assert get("/nigeria")["estimate_rate"] == 1400.50
         shop.set_setting(db, "website_naira", {"enabled": True, "rate": 1600})
@@ -1279,6 +1300,7 @@ def test_daily_naira_fallback_is_cached_and_never_used_for_checkout():
 
 
 def test_stale_reference_is_not_shown():
+    register()
     app.config["PUBLIC_REFERENCE_ENABLED"] = True
     with patch.object(sf.requests, "get") as fetch:
         fetch.return_value.json.return_value = dict(result="success", base_code="USD",
@@ -1288,7 +1310,25 @@ def test_stale_reference_is_not_shown():
         assert fetch.call_count == 1
 
 
+@pytest.mark.parametrize("country", ["", "US", "GH"])
+def test_naira_is_account_scoped_after_country_change(country):
+    set_up_korapay()
+    register()
+    row = get("/")["products"][0]
+    assert row["ngn"] == get(row["public_path"])["product"]["ngn"] == 1500
+    assert get("/plan-finder")["estimate_rate"] == 1500
+    post("/plan-finder", amount="15000", currency="NGN")
+    db.storefront_accounts.update_one({"_id": EMAIL}, {"$set": {"country": country}})
+    for url in ["/", "/catalogue", "/nigeria", "/plan-finder"]:
+        assert all(p["ngn"] is None for p in get(url)["products"])
+    assert get("/plan-finder")["budget"] is None
+    post("/plan-finder", amount="12", currency="USD")
+    post("/plan-finder", amount="900", currency="NGN")
+    assert get("/plan-finder")["budget"] == {"currency":"USD", "amount":"12"}
+
+
 def test_plan_finder_privacy_minimum_order_and_safety():
+    set_up_korapay()
     key = db.products.find_one()["_id"]
     db.products.update_one({"_id":key},{"$set":{"min_order_quantity":2}})
     db.products.insert_one(dict(name="Sold out", enabled=True, price_usdt=1, stock=[]))

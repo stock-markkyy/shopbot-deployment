@@ -33,12 +33,12 @@ export function Finder({context:c, products, estimate_rate:rate, maintenance, sa
         {picked.map(id=><input type="hidden" key={id} name="selected" value={id}/>)}
         <label>Upfront budget<input type="number" min="0.001" max="9999999999" step="0.001" required name="amount" value={amount} placeholder="Any amount" onChange={e=>setAmount(e.target.value)}/></label>
         <label>Currency<select name="currency" value={currency} onChange={e=>{setCurrency(e.target.value);setAmount('');}}>
-          <option>USD</option><option disabled={!rate}>NGN</option></select></label>
+          <option>USD</option>{rate && <option>NGN</option>}</select></label>
         {c.account ? <button disabled={!factor} className="button primary">{picked.length?'Save budget & selection':'Save budget'}</button> : <a className="text-link" href="/login">Sign in to save your budget</a>}
       </form>
       {budget?.plans?.length>initial.length && <p>Some saved plans are unavailable. Only current options are included.</p>}
       {budget && <Form csrf={c.csrf_token} action="/plan-finder"><button name="clear" value="1" className="text-link">Forget saved limit of {budget.amount} {budget.currency}</button></Form>}
-      <p>Monthly figures are averages. Each plan is paid in full. {rate ? 'Naira estimates use ' + Number(rate).toLocaleString('en-US') + ' NGN per USD' + (c.reference_date ? ' on ' + c.reference_date : '') + '.' : 'Naira estimates are unavailable. Select USD.'} Confirm the amount and region at checkout.</p>
+      <p>Monthly figures are averages. Each plan is paid in full. {rate ? 'Naira estimates use ' + Number(rate).toLocaleString('en-US') + ' NGN per USD' + (c.reference_date ? ' on ' + c.reference_date : '') + '.' : null} Confirm the amount and region at checkout.</p>
     </section>
     {maintenance ? <p>Checkout is paused. Check back later for available plans.</p> : factor ? <>
       {chosen.length>0 && <section className="card plan-tools">
@@ -64,7 +64,7 @@ export function Finder({context:c, products, estimate_rate:rate, maintenance, sa
       </section>
     </> : null}
     <h2>Does selecting a plan reserve it?</h2>
-    <p>No. This calculator uses current minimum quantities and prices. Open the product to check its activation rules and place an order. <a className="text-link" href="/nigeria">See the Nigeria price guide</a>.</p>
+    <p>No. This calculator uses current minimum quantities and prices. Open the product to check its activation rules and place an order. {c.country === 'NG' && <a className="text-link" href="/nigeria">See the Nigeria price guide</a>}</p>
   </div>;
 }
 

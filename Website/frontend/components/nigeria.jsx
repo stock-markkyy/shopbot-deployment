@@ -39,7 +39,7 @@ export function Nigeria({ context, guides, products, brand, maintenance, estimat
       {best && <p>Among available single plans with a stated term in months or years, <a className="text-link" href={best.public_path}>{best.name}</a> has the lowest average monthly cost
         {' '}({monthly.toFixed(2)} USD{rate ? ', about ' + naira(monthly * rate) : ''}). You pay {money(best.price)} USD upfront for {best.term}. Features and eligibility can differ.</p>}
     </section>}
-    <p>{rate ? (context.reference_date ? 'Reference rate on ' + context.reference_date + ' · ' : 'Naira estimates use the store rate of ') + Number(rate).toLocaleString('en-US',{maximumFractionDigits:4}) + ' NGN per USD. ' : 'Naira estimates are currently unavailable. '}
+    <p>{rate ? (context.reference_date ? 'Reference rate on ' + context.reference_date + ' · ' : 'Naira estimates use the store rate of ') + Number(rate).toLocaleString('en-US',{maximumFractionDigits:4}) + ' NGN per USD. ' : ''}
       Prices cover the full term and minimum order. Monthly figures divide that total by the number of months. Check the final amount at checkout.</p>
     {!brand && brands.length > 0 && <nav className="shop-pills" aria-label="Nigeria prices by brand">
       {brands.map(([path, name]) => <a key={path} href={path.replace('/brand/', '/nigeria/')}>{name}</a>)}
@@ -54,7 +54,7 @@ export function Nigeria({ context, guides, products, brand, maintenance, estimat
     </section>
     <section className="store-section card">
       <h2>How to buy {brand ? subject : 'a subscription'} in Nigeria</h2>
-      <p>Open a plan to confirm its term and whether it works with your account in Nigeria. A naira estimate alone does not establish regional eligibility.</p>
+      <p>Open a plan to confirm its term and whether it works with your account in Nigeria.</p>
       {brand?.toLowerCase() === 'chatgpt' && <>
         <h3 id="api">Does ChatGPT Plus include API credits?</h3>
         <p>No. OpenAI bills API usage separately. If you need an API for an app, a Plus subscription alone will not cover that usage. See <a className="text-link" href="https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus">OpenAI’s Plus guide</a>.</p>
@@ -65,8 +65,8 @@ export function Nigeria({ context, guides, products, brand, maintenance, estimat
         <h3 id="gift">How long does a Telegram Premium gift last?</h3>
         <p><a className="text-link" href="https://telegram.org/faq_premium">Telegram’s Premium FAQ</a> lists prepaid gifts of 3, 6 and 12 months. Check the table for the terms Stock Markky currently offers. Confirm the recipient before sending a gift.</p>
       </>}
-      <h3 id="naira">Can I pay in naira with KoraPay as a guest?</h3>
-      <p>No. To use KoraPay, sign in with a Nigerian profile and check whether it appears at checkout. The naira figures above are estimates. For USDT payments, Stock Markky uses 1 USDT per USD.</p>
+      {context.country === 'NG' && <><h3 id="naira">Can I pay in naira with KoraPay as a guest?</h3>
+      <p>No. To use KoraPay, sign in with a Nigerian profile and check whether it appears at checkout. The naira figures above are estimates. For USDT payments, Stock Markky uses 1 USDT per USD.</p></>}
       <h3 id="delivery">Where will I find my purchase?</h3>
       <p>After fulfilment, open Orders in the account you used at checkout. If you checked out as a guest, use the private link in your receipt.</p>
       <div className="button-row">{guides.map(slug =>
