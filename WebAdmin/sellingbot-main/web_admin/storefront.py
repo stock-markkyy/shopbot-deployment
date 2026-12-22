@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import xml.etree.ElementTree as ET
 from ipaddress import ip_address
 import os
 import re
@@ -217,6 +218,8 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         PERMANENT_SESSION_LIFETIME=timedelta(days=7), SESSION_REFRESH_EACH_REQUEST=False,
         SHOP_SECRET_CONFIGURED=len(secret) >= 32, SHOP_NAME=_display_shop_name(os.getenv("STOREFRONT_NAME", "").strip() or "Stock Markky"),
         SHOP_URL=shop_url,
+        # Comma-separated, individually reviewed public slugs only.
+        GOOGLE_PRODUCTS=os.getenv("STOREFRONT_GOOGLE_PRODUCTS", ""),
         SHOP_KORAPAY_ENABLED=os.getenv("STOREFRONT_KORAPAY_ENABLED") == "1",
         SHOP_KORAPAY_SECRET=os.getenv("STOREFRONT_KORAPAY_SECRET_KEY", "").strip(),
         SHOP_TELEGRAM_REDIRECT_URI=shop_url + telegram_callback_path if shop_url else "",
@@ -594,6 +597,43 @@ def create_storefront_app(db, shop, mount=SHOP_PATH, *, telegram_callback_path=T
         if links:
             lines.extend(["", "## Browse by brand", "", *links])
         return app.response_class("\n".join(lines) + "\n", mimetype="text/plain")
+
+    @app.get("/google-products.xml")
+    def google_products():
+        # Keep Merchant Center's scheduled fetch isolated from customer
+        # prices, order data, editorial drafts and private supplier offers.
+        g.account = g.wallet = None
+        allowed = {slug.strip() for slug in app.config["GOOGLE_PRODUCTS"].split(",") if slug.strip()}
+        rss = ET.Element("rss", {"version": "2.0", "xmlns:g": "http://base.google.com/ns/1.0"})
+        channel = ET.SubElement(rss, "channel")
+        ET.SubElement(channel, "title").text = "Stock Markky"
+        ET.SubElement(channel, "link").text = seo.ORIGIN + "/"
+        ET.SubElement(channel, "description").text = "Digital products from Stock Markky"
+        paused = shop.get_setting(db, "maintenance_mode", False)
+        rows = [p for p in listed_products() if p["public_path"].split("/")[-1] in allowed
+                and not p["seo_hidden"] and p["min"] == 1 and p["image_url"]] if allowed else []
+        mark_safety(rows)
+        for p in rows:
+            if p.get("safety_notice") or not p.get("brand_name"):
+                continue
+            description = p.get("seo_description") or p.get("plan_details")
+            if not description or session_risk(description):
+                continue
+            price = _money(p["price"])
+            if not re.fullmatch(r"[0-9]+[.][0-9]{2}", price) or price == "0.00":
+                continue
+            ready = not paused and (p["available"] or p["manual_minutes"])
+            item = ET.SubElement(channel, "item")
+            for field, value in {
+                "id": seo.key(p["id"]), "title": p["name"][:150],
+                "description": description[:5000], "brand": p["brand_name"][:70],
+                "link": seo.ORIGIN + p["public_path"], "image_link": seo.ORIGIN + p["image_url"],
+                "price": price + " USD", "availability": "in_stock" if ready else "out_of_stock",
+                "excluded_destination": "Shopping_ads",
+            }.items():
+                ET.SubElement(item, "g:" + field).text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", value)
+        return app.response_class(ET.tostring(rss, encoding="utf-8", xml_declaration=True),
+                                  mimetype="application/xml", headers={"X-Robots-Tag": "noindex"})
 
     @app.get("/sitemap.xml")
     def sitemap():

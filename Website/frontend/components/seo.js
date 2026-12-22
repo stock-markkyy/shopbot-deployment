@@ -18,9 +18,10 @@ function nigeriaDelivery(minutes) {
     shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: 'USD' },
     deliveryTime: { '@type': 'ShippingDeliveryTime',
       transitTime: days(0),
-      ...(Number.isInteger(minutes) && minutes > 0 && {
-        handlingTime: days(Math.ceil(minutes / 1440)),
-      }) },
+      businessDays: { '@type': 'OpeningHoursSpecification',
+        dayOfWeek: ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+          .map(day => 'https://schema.org/' + day) },
+      handlingTime: days(Number.isInteger(minutes) && minutes > 0 ? Math.ceil(minutes / 1440) : 0) },
   };
 }
 
@@ -43,7 +44,7 @@ function listingEntity(p, reviews, details, org, paused) {
         returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
       },
       availability: 'https://schema.org/' + (inStock ? 'InStock' : 'OutOfStock'),
-      shippingDetails: nigeriaDelivery(inStock ? p.delivery_minutes : null),
+      shippingDetails: nigeriaDelivery(p.delivery_minutes),
       ...(minimum > 1 && { eligibleQuantity: { '@type': 'QuantitativeValue', minValue: minimum } }),
     } }),
     ...(ratings.length && { aggregateRating: { '@type': 'AggregateRating', ratingCount: ratings.length,

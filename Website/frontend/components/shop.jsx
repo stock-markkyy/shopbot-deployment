@@ -208,6 +208,9 @@ export function Product({ product, saved, waiting, variants, related, maintenanc
           <a className="text-link" href={product.brand_path?.replace('/brand/', '/nigeria/') || '/nigeria'}>Compare prices in Nigeria</a>
         </details>}
         <details><summary>How do I get my purchase?</summary>
+          <p>{product.delivery_minutes > 0
+            ? `Estimated delivery within ${product.delivery_minutes} minutes of payment confirmation.`
+            : 'Standard in-stock orders are delivered the same day payment is confirmed, including weekends.'}</p>
           <p>Delivery is online. There’s no parcel or shipping charge. After payment is confirmed and your order is fulfilled, open <a className="text-link" href="/orders">Orders</a> to see your delivery. For guest checkout, use the private link sent to your checkout email.</p>
         </details>
         <details><summary>What if I need a replacement or refund?</summary>

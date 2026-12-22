@@ -61,12 +61,25 @@ const server = createServer(async (req, res) => {
       return;
     }
     const pathname = new URL(req.url, 'http://storefront.invalid').pathname;
+    // Keep the apex as the only indexable storefront. Never build a
+    // redirect origin from request data or forward a POST across origins.
+    if (/^www\.stockmarkky\.com(?::(?:80|443))?$/i.test(req.headers.host || '') &&
+        ['GET', 'HEAD'].includes(req.method)) {
+      const target = new URL(req.url, 'https://stockmarkky.com');
+      if (target.origin !== 'https://stockmarkky.com') {
+        res.writeHead(400).end();
+        return;
+      }
+      res.writeHead(301, { Location: target.href, 'Cache-Control': 'public, max-age=300' });
+      res.end();
+      return;
+    }
     if (pathname === '/robots.txt') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('User-agent: *\nAllow: /\nSitemap: https://stockmarkky.com/sitemap.xml\n');
       return;
     }
-    const directory = pathname === '/sitemap.xml' || pathname === '/llms.txt';
+    const directory = pathname === '/sitemap.xml' || pathname === '/llms.txt' || pathname === '/google-products.xml';
     if (directory) delete req.headers.cookie;
     if (pathname === '/browse-data' || directory || flaskPath.test(pathname) || !['GET', 'HEAD'].includes(req.method)) {
       proxy(req, res);

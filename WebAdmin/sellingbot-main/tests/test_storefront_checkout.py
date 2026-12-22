@@ -1380,3 +1380,34 @@ def test_supplier_requires_approval_and_never_publishes():
     assert client.post("/sell",data={"csrf":client.csrf,"action":"withdraw","offer":ref}).status_code==404
     assert not get("/sell")["offers"]
     assert db.products.count_documents({})==1
+
+
+def test_merchant_feed_approved_public_products_only():
+    from xml.etree import ElementTree
+    ns = {"g":"http://base.google.com/ns/1.0"}
+    def feed():
+        response = client.get("/google-products.xml")
+        assert response.status_code == 200 and response.headers["X-Robots-Tag"] == "noindex"
+        return ElementTree.fromstring(response.data).findall("channel/item")
+    key = db.products.find_one()["_id"]
+    db.storefront_listings.insert_one(dict(_id=key, seo_brand="Sample", image_version="a"*28,
+                                           seo_description="One month & one device"))
+    product = get("/")["products"][0]
+    assert feed() == []
+    app.config["GOOGLE_PRODUCTS"] = product["public_path"].split("/")[-1]
+    item, = feed()
+    assert item.findtext("g:price", namespaces=ns) == "1.80 USD"
+    assert item.findtext("g:availability", namespaces=ns) == "in_stock"
+    assert item.findtext("g:description", namespaces=ns) == "One month & one device"
+    assert item.findtext("g:link", namespaces=ns) == "https://stockmarkky.com"+product["public_path"]
+    assert item.findtext("g:excluded_destination", namespaces=ns) == "Shopping_ads"
+    db.products.update_one({}, {"$set":{"stock":[], "price_usdt":4}})
+    shop.set_setting(db,"storefront_catalogue_revision","new")
+    item, = feed()
+    assert item.findtext("g:price", namespaces=ns) == "4.00 USD"
+    assert item.findtext("g:availability", namespaces=ns) == "out_of_stock"
+    db.website_copy.insert_one(dict(_id=key, copy="/api/auth/session"))
+    assert feed() == []
+    db.website_copy.delete_many({})
+    db.storefront_listings.update_one({}, {"$set":{"seo_hidden":True}})
+    assert feed() == []
